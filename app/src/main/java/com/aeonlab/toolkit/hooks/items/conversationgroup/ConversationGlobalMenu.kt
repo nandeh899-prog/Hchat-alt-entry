@@ -116,12 +116,15 @@ internal object ConversationGlobalMenu {
      * 只刷一次会得到一个中间态——分组内的行（我们自己读状态）已经变了，
      * 未分组的原生行（微信 adapter 读自己的数据）还是旧图标。
      */
-    internal fun refreshAfterContactChange(activity: Activity) {
+    internal fun refreshAfterContactChange(activity: Activity, repeatNative: Boolean = true, timingContext: String? = null) {
         if (activity.isFinishing || activity.isDestroyed) return
         refreshHome()
-        // 群聊免打扰走异步落库：原生会话 adapter 需要覆盖落库前后的多个时点。
-        // 复用首页已有的多波重绑，避免只在中间态刷新一次。
-        notifyHomeList(activity)
+        // 批处理中按落库通知合并单轮刷新，完成后保留多波校正。
+        if (repeatNative) notifyHomeList(activity, timingContext)
+        else {
+            timingContext?.let { trace("$TAG $it native-refresh uptime=${android.os.SystemClock.uptimeMillis()}ms") }
+            refreshHomeListOnce(activity)
+        }
     }
 
     private fun scheduleHomeRefresh(activity: Activity) {
@@ -924,7 +927,8 @@ private fun hasOwnEntry(activity: Activity): Boolean {
      * 直接追加到 /sdcard/AeonLab-debug/globalmenu.log。LSPosed 的日志会轮转、也会被宿主刷屏盖掉，
      * 排查刷新链路时不可靠，落到文件里最直观。
      */
-    private fun trace(message: String) {
+    @Synchronized
+    internal fun trace(message: String) {
         HLog.i(message)
         runCatching {
             val dir = java.io.File("/sdcard/AeonLab-debug")
@@ -938,10 +942,15 @@ private fun hasOwnEntry(activity: Activity): Boolean {
     }
 
     /** 让微信原生会话列表自己刷新一次（免打扰 / 未读等图标由它的 adapter 绘制）。 */
-    private fun notifyHomeList(activity: Activity) {
+    private fun notifyHomeList(activity: Activity, timingContext: String? = null) {
         // 免打扰是异步落库的（群聊走 RoomSDK 异步提交），所以分几波催，谁先拿到新状态谁生效。
         for (delay in longArrayOf(0L, 300L, 900L, 2000L)) {
-            main.postDelayed({ refreshHomeListOnce(activity) }, delay)
+            main.postDelayed({
+                if (!activity.isFinishing && !activity.isDestroyed) {
+                    timingContext?.let { trace("$TAG $it native-refresh delay=${delay}ms uptime=${android.os.SystemClock.uptimeMillis()}ms") }
+                    refreshHomeListOnce(activity)
+                }
+            }, delay)
         }
     }
 

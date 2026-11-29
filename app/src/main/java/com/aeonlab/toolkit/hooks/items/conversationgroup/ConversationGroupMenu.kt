@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.widget.Toast
 import com.aeonlab.toolkit.hooks.api.core.WeChatApis
 import com.aeonlab.toolkit.hooks.items.customfriendavatar.CustomFriendAvatarPicker
@@ -260,20 +261,32 @@ internal object ConversationGroupMenu {
                     action,
                     "正在处理 ${ids.size} 个会话...",
                     task = { canceled ->
-                        val refresh = ConversationDndRefresh.watch(activity, ids, canceled)
+                        val startedAt = SystemClock.uptimeMillis()
+                        val batchId = SystemClock.elapsedRealtimeNanos().toString()
+                        fun logTiming(message: String) = ConversationGlobalMenu.trace(
+                            "$TAG DND batch=$batchId t=${SystemClock.uptimeMillis() - startedAt}ms $message"
+                        )
+                        logTiming("start total=${ids.size} enabled=$enabled interval=${BATCH_INTERVAL_MS}ms")
+                        val refresh = ConversationDndRefresh.watch(activity, ids, canceled, batchId, startedAt)
+                        logTiming("watch=${refresh != null}")
                         var completed = false
                         try {
                             val api = WeChatApis.conversations()
                             var success = 0
-                            ids.forEach { talker ->
-                                if (canceled.get()) return@forEach
+                            for ((index, talker) in ids.withIndex()) {
+                                if (canceled.get()) break
                                 refresh?.keepAlive()
-                                if (api?.setWechatDoNotDisturb(talker, enabled) == true) success++
-                                if (!canceled.get()) Thread.sleep(BATCH_INTERVAL_MS)
+                                val callStartedAt = SystemClock.uptimeMillis()
+                                val submitted = api?.setWechatDoNotDisturb(talker, enabled) == true
+                                val callMs = SystemClock.uptimeMillis() - callStartedAt
+                                if (submitted) success++
+                                logTiming("submit item=${index + 1}/${ids.size} accepted=$submitted call=${callMs}ms")
+                                if (index < ids.lastIndex && !canceled.get()) Thread.sleep(BATCH_INTERVAL_MS)
                             }
                             completed = !canceled.get()
                             BatchResult(success, ids.size, action)
                         } finally {
+                            logTiming("finish completed=$completed canceled=${canceled.get()}")
                             refresh?.finish(completed)
                         }
                     },
