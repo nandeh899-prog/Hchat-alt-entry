@@ -256,6 +256,7 @@ internal object ConversationGroupMenu {
             message = "将对 ${ids.size} 个会话执行此操作。",
             onResult = { confirmed ->
                 if (!confirmed) return@showConfirm
+                val stateWatchActive = AtomicBoolean(false)
                 runBatch(
                     activity,
                     action,
@@ -267,11 +268,13 @@ internal object ConversationGroupMenu {
                             "$TAG DND batch=$batchId t=${SystemClock.uptimeMillis() - startedAt}ms $message"
                         )
                         logTiming("start total=${ids.size} enabled=$enabled interval=${BATCH_INTERVAL_MS}ms")
-                        val refresh = ConversationDndRefresh.watch(activity, ids, canceled, batchId, startedAt)
+                        val api = WeChatApis.conversations()
+                        val baseline = ids.associateWith { api?.getWechatDoNotDisturbState(it) }
+                        val refresh = ConversationDndRefresh.watch(activity, baseline, enabled, canceled, batchId, startedAt)
+                        stateWatchActive.set(refresh != null)
                         logTiming("watch=${refresh != null}")
                         var completed = false
                         try {
-                            val api = WeChatApis.conversations()
                             var success = 0
                             for ((index, talker) in ids.withIndex()) {
                                 if (canceled.get()) break
@@ -280,6 +283,7 @@ internal object ConversationGroupMenu {
                                 val submitted = api?.setWechatDoNotDisturb(talker, enabled) == true
                                 val callMs = SystemClock.uptimeMillis() - callStartedAt
                                 if (submitted) success++
+                                refresh?.submitted(talker, submitted)
                                 logTiming("submit item=${index + 1}/${ids.size} accepted=$submitted call=${callMs}ms")
                                 if (index < ids.lastIndex && !canceled.get()) Thread.sleep(BATCH_INTERVAL_MS)
                             }
@@ -291,7 +295,7 @@ internal object ConversationGroupMenu {
                         }
                     },
                     onComplete = { result ->
-                        onChanged()
+                        if (!stateWatchActive.get()) onChanged()
                         toastBatch(activity, result)
                     }
                 )
