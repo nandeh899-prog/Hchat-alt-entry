@@ -257,16 +257,16 @@ internal object ConversationGroupMenu {
             onResult = { confirmed ->
                 if (!confirmed) return@showConfirm
                 val stateWatchActive = AtomicBoolean(false)
+                val startedAt = SystemClock.uptimeMillis()
+                val batchId = SystemClock.elapsedRealtimeNanos().toString()
+                fun logTiming(message: String) = ConversationGlobalMenu.trace(
+                    "$TAG DND batch=$batchId t=${SystemClock.uptimeMillis() - startedAt}ms $message"
+                )
                 runBatch(
                     activity,
                     action,
                     "正在处理 ${ids.size} 个会话...",
                     task = { canceled ->
-                        val startedAt = SystemClock.uptimeMillis()
-                        val batchId = SystemClock.elapsedRealtimeNanos().toString()
-                        fun logTiming(message: String) = ConversationGlobalMenu.trace(
-                            "$TAG DND batch=$batchId t=${SystemClock.uptimeMillis() - startedAt}ms $message"
-                        )
                         logTiming("start total=${ids.size} enabled=$enabled interval=${BATCH_INTERVAL_MS}ms")
                         val api = WeChatApis.conversations()
                         val baseline = ids.associateWith { api?.getWechatDoNotDisturbState(it) }
@@ -295,7 +295,16 @@ internal object ConversationGroupMenu {
                         }
                     },
                     onComplete = { result ->
-                        if (!stateWatchActive.get()) onChanged()
+                        // runBatch delivers on the main thread after closing the progress UI.
+                        // The state watch may already have closed; never depend on it here.
+                        logTiming("ui-complete progress-closed=true uptime=${SystemClock.uptimeMillis()}ms failed=${result.failed}")
+                        if (stateWatchActive.get()) {
+                            ConversationGlobalMenu.refreshAfterContactChange(
+                                activity, false, "DND batch=$batchId ui-complete"
+                            )
+                        } else {
+                            onChanged()
+                        }
                         toastBatch(activity, result)
                     }
                 )

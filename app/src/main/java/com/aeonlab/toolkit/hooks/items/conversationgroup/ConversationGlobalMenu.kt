@@ -100,26 +100,24 @@ internal object ConversationGlobalMenu {
     /**
      * 批量动作之后的统一刷新入口。
      *
-     * 分组内的行由我们自己投影绘制（[refreshHome] 就够），但「没被收进分组」的行
-     * 是微信原生 adapter 画的，必须让它自己 `notifyDataSetChanged()` 一次，
-     * 否则会出现「分组内的免打扰图标会变、分组外的不变」。
+     * [refreshHome] 通知已捕获的原生会话投影刷新入口；
+     * 首页还需要刷新当前 ListView 的真实 adapter，并清理已核验版本的行状态缓存。
+     * 此处不据此推断分组内外的状态来源或绘制时序。
      */
     private fun refreshAllFor(activity: Activity): () -> Unit = {
         scheduleHomeRefresh(activity)
     }
 
     /**
-     * 多轮延迟刷新。
+     * 联系人状态变化后的首页刷新。
      *
-     * 非要延迟好几轮的原因：群聊免打扰走的是 RoomSDK 异步提交，私聊走联系人更新，
-     * 两条路都是「先落库、再回调」，我们调用返回时微信自己的会话数据往往还没变。
-     * 只刷一次会得到一个中间态——分组内的行（我们自己读状态）已经变了，
-     * 未分组的原生行（微信 adapter 读自己的数据）还是旧图标。
+     * 群聊免打扰提交与可读状态确认分开处理；调用返回不代表原生行已更新。
+     * 状态监听和免打扰完成回调使用单轮刷新；其他既有调用可保留多轮刷新。
      */
     internal fun refreshAfterContactChange(activity: Activity, repeatNative: Boolean = true, timingContext: String? = null) {
         if (activity.isFinishing || activity.isDestroyed) return
         refreshHome()
-        // 批处理中按落库通知合并单轮刷新，完成后保留多波校正。
+        // 免打扰按逐项状态确认合并刷新，并在进度关闭后的完成回调补一次单轮刷新。
         if (repeatNative) notifyHomeList(activity, timingContext)
         else {
             timingContext?.let { trace("$TAG $it native-refresh uptime=${android.os.SystemClock.uptimeMillis()}ms") }

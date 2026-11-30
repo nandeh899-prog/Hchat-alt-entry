@@ -99,7 +99,6 @@ internal object ConversationDndRefresh {
                     (accepted - confirmed).toList()
                 }
                 val api = WeChatApis.conversations()
-                var changed = false
                 var unreadable = 0
                 for (talker in pending) {
                     if (synchronized(lock) { alive() == null }) return
@@ -115,14 +114,15 @@ internal object ConversationDndRefresh {
                         if (alive() == null) return
                         if (state == null) unreadable++
                         else if (state == enabled && confirmed.add(talker)) {
-                            changed = true
                             timing("state-confirmed count=${confirmed.size}/${accepted.size} changed=${baseline[talker]?.let { it != state }}")
+                            // Let confirmed rows refresh while later database reads are still running.
+                            queueRefresh()
                         }
                     }
                 }
                 synchronized(lock) {
                     if (alive() == null) return
-                    if (changed || (completed && confirmed.containsAll(accepted))) queueRefresh()
+                    if (completed && confirmed.containsAll(accepted)) queueRefresh()
                     if (completed && unreadable > 0 && !reportedUnreadable) {
                         reportedUnreadable = true
                         timing("state-unreadable count=$unreadable; bounded-wait")
