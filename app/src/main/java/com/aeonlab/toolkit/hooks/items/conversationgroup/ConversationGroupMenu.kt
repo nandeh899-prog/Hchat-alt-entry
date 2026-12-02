@@ -260,7 +260,8 @@ internal object ConversationGroupMenu {
                 val startedAt = SystemClock.uptimeMillis()
                 val batchId = SystemClock.elapsedRealtimeNanos().toString()
                 fun logTiming(message: String) = ConversationGlobalMenu.trace(
-                    "$TAG DND batch=$batchId t=${SystemClock.uptimeMillis() - startedAt}ms $message"
+                    "$TAG DND batch=$batchId t=${SystemClock.uptimeMillis() - startedAt}ms $message",
+                    activity.applicationContext
                 )
                 runBatch(
                     activity,
@@ -269,7 +270,15 @@ internal object ConversationGroupMenu {
                     task = { canceled ->
                         logTiming("start total=${ids.size} enabled=$enabled interval=${BATCH_INTERVAL_MS}ms")
                         val api = WeChatApis.conversations()
-                        val baseline = ids.associateWith { api?.getWechatDoNotDisturbState(it) }
+                        val baseline = linkedMapOf<String, Boolean?>()
+                        ids.forEachIndexed { index, talker ->
+                            val readStartedAt = SystemClock.uptimeMillis()
+                            val state = api?.getWechatDoNotDisturbState(talker)
+                            val readMs = SystemClock.uptimeMillis() - readStartedAt
+                            baseline[talker] = state
+                            val kind = if (talker.endsWith("@chatroom") || talker.endsWith("@im.chatroom")) "chatroom" else "contact"
+                            logTiming("state-read phase=baseline item=${index + 1}/${ids.size} kind=$kind duration=${readMs}ms result=$state")
+                        }
                         val refresh = ConversationDndRefresh.watch(activity, baseline, enabled, canceled, batchId, startedAt)
                         stateWatchActive.set(refresh != null)
                         logTiming("watch=${refresh != null}")

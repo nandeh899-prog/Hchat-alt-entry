@@ -58,7 +58,8 @@ internal object ConversationDndRefresh {
         private val confirmed = mutableSetOf<String>()
         private var expiresAt = SystemClock.uptimeMillis() + TIMEOUT_MS
         private fun timing(message: String) = ConversationGlobalMenu.trace(
-            "[AeonLab:ConversationGroup] DND batch=$batchId t=${SystemClock.uptimeMillis() - startedAt}ms $message"
+            "[AeonLab:ConversationGroup] DND batch=$batchId t=${SystemClock.uptimeMillis() - startedAt}ms $message",
+            application
         )
         private fun alive(): Activity? {
             if (closed) return null
@@ -100,9 +101,10 @@ internal object ConversationDndRefresh {
                 }
                 val api = WeChatApis.conversations()
                 var unreadable = 0
-                for (talker in pending) {
+                for ((pendingIndex, talker) in pending.withIndex()) {
                     if (synchronized(lock) { alive() == null }) return
                     // Never hold the watch lock while calling into WeChat/database code.
+                    val readStartedAt = SystemClock.uptimeMillis()
                     val state = runCatching { api?.getWechatDoNotDisturbState(talker) }
                         .onFailure {
                             if (!reportedReadFailure) {
@@ -110,6 +112,9 @@ internal object ConversationDndRefresh {
                                 HLog.e("[AeonLab:ConversationGroup] 读取免打扰状态失败", it)
                             }
                         }.getOrNull()
+                    val readMs = SystemClock.uptimeMillis() - readStartedAt
+                    val kind = if (talker.endsWith("@chatroom") || talker.endsWith("@im.chatroom")) "chatroom" else "contact"
+                    timing("state-read phase=poll item=${pendingIndex + 1}/${pending.size} kind=$kind duration=${readMs}ms result=$state")
                     synchronized(lock) {
                         if (alive() == null) return
                         if (state == null) unreadable++

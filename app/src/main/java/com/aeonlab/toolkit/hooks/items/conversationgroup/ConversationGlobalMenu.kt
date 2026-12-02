@@ -120,8 +120,8 @@ internal object ConversationGlobalMenu {
         // 免打扰按逐项状态确认合并刷新，并在进度关闭后的完成回调补一次单轮刷新。
         if (repeatNative) notifyHomeList(activity, timingContext)
         else {
-            timingContext?.let { trace("$TAG $it native-refresh uptime=${android.os.SystemClock.uptimeMillis()}ms") }
-            refreshHomeListOnce(activity)
+            timingContext?.let { trace("$TAG $it native-refresh uptime=${android.os.SystemClock.uptimeMillis()}ms", activity.applicationContext) }
+            refreshHomeListOnce(activity, timingContext)
         }
     }
 
@@ -926,16 +926,17 @@ private fun hasOwnEntry(activity: Activity): Boolean {
      * 排查刷新链路时不可靠，落到文件里最直观。
      */
     @Synchronized
-    internal fun trace(message: String) {
+    internal fun trace(message: String, context: Context? = null) {
         HLog.i(message)
         runCatching {
-            val dir = java.io.File("/sdcard/AeonLab-debug")
+            val dir = context?.applicationContext?.filesDir?.let { java.io.File(it, "AeonLab-debug") }
+                ?: java.io.File("/sdcard/AeonLab-debug")
             if (!dir.exists()) dir.mkdirs()
             val file = java.io.File(dir, "globalmenu.log")
             if (file.length() > 512L * 1024L) file.delete()
             val stamp = java.text.SimpleDateFormat("MM-dd HH:mm:ss.SSS", java.util.Locale.US)
                 .format(java.util.Date())
-            file.appendText("$stamp [${Process.myPid()}] $message\n")
+            file.appendText("$stamp uptime=${android.os.SystemClock.uptimeMillis()}ms [${Process.myPid()}] $message\n")
         }
     }
 
@@ -945,79 +946,86 @@ private fun hasOwnEntry(activity: Activity): Boolean {
         for (delay in longArrayOf(0L, 300L, 900L, 2000L)) {
             main.postDelayed({
                 if (!activity.isFinishing && !activity.isDestroyed) {
-                    timingContext?.let { trace("$TAG $it native-refresh delay=${delay}ms uptime=${android.os.SystemClock.uptimeMillis()}ms") }
-                    refreshHomeListOnce(activity)
+                    timingContext?.let { trace("$TAG $it native-refresh delay=${delay}ms uptime=${android.os.SystemClock.uptimeMillis()}ms", activity.applicationContext) }
+                    refreshHomeListOnce(activity, timingContext)
                 }
             }, delay)
         }
     }
 
-    private fun refreshHomeListOnce(activity: Activity) {
-        if (activity.isFinishing || activity.isDestroyed) return
-        runCatching {
-            val root: View = activity.window?.decorView ?: return
-            val list = findConversationList(root) ?: run {
-                trace("$TAG 找不到首页会话列表，跳过原生列表刷新")
-                return
-            }
-            // 用反射调 adapter.notifyDataSetChanged()，这样 ListView / RecyclerView 都能覆盖，
-            // 也不用为了一个刷新方法去引入 recyclerview 依赖。
-            val adapter = runCatching {
-                list.javaClass.getMethod("getAdapter").invoke(list)
-            }.getOrNull()
-            var target: Any? = null
-            if (adapter != null) {
-                // 关键：ListView 加过 header 时拿到的是 HeaderViewListAdapter，
-                // 它的 notifyDataSetChanged() 是**空实现**（observer 注册在内层 adapter 上），
-                // 所以要一路 getWrappedAdapter 解包，通知真正干活的 adapter。
-                var candidate: Any = adapter
-                var depth = 0
-                while (depth < 8) {
-                    val wrapped = runCatching {
-                        candidate.javaClass.getMethod("getWrappedAdapter").invoke(candidate)
-                    }.getOrNull()
-                    if (wrapped == null || wrapped === candidate) break
-                    candidate = wrapped
-                    depth++
+    private fun refreshHomeListOnce(activity: Activity, timingContext: String? = null) {
+        val startedAt = android.os.SystemClock.uptimeMillis()
+        fun refreshTrace(message: String) =
+            trace("$TAG ${timingContext ?: "native-refresh"} $message", activity.applicationContext)
+        refreshTrace("enter")
+        try {
+            if (activity.isFinishing || activity.isDestroyed) return
+            runCatching {
+                val root: View = activity.window?.decorView ?: return
+                val list = findConversationList(root) ?: run {
+                    refreshTrace("$TAG 找不到首页会话列表，跳过原生列表刷新")
+                    return
                 }
-                target = candidate
-                // WeChat 8.0.49: q3.y caches username -> n3, including mute state.
-                // Native MainUI/z9 clear it before rebinding; notify alone clears positions.
-                // Restrict this compatibility path to the bytecode-verified adapter/schema.
-                val clearedRows = runCatching {
-                    if (Looper.myLooper() != Looper.getMainLooper()) return@runCatching null
-                    if (candidate.javaClass.name != "com.tencent.mm.ui.conversation.q3") return@runCatching null
-                    val field = KavaReflector.findDeclaredField(candidate.javaClass, "y")
-                        ?: return@runCatching null
-                    if (java.lang.reflect.Modifier.isStatic(field.modifiers) ||
-                        field.type != java.util.HashMap::class.java) return@runCatching null
-                    val cache = KavaReflector.readField(field, candidate)
-                        as? java.util.HashMap<*, *> ?: return@runCatching null
-                    check(cache.entries.all {
-                        it.key is String &&
-                            it.value?.javaClass?.name == "com.tencent.mm.ui.conversation.n3"
-                    }) { "Unexpected native conversation row cache schema" }
-                    cache.size.also { cache.clear() }
-                }.onFailure { HLog.e("$TAG 清理原生行状态缓存失败", it) }.getOrNull()
-                if (clearedRows != null) trace("$TAG 清理原生行状态缓存 rows=$clearedRows")
-                runCatching { candidate.javaClass.getMethod("notifyDataSetChanged").invoke(candidate) }
-                    .onFailure { trace("$TAG notifyDataSetChanged 失败: ${it.message}") }
-            }
-            // 再让 ListView 自己把可见行重新 bind 一次（invalidateViews 会清掉视觉缓存、
-            // 重新调 adapter.getView），这是把行内「免打扰图标」这种状态刷出来的最直接手段。
-            runCatching { list.javaClass.getMethod("invalidateViews").invoke(list) }
-                .onFailure { trace("$TAG invalidateViews 失败: ${it.message}") }
-            // 保留宿主 Adapter 和头部结构，禁止强制重绑。
-            trace(
-                "$TAG 刷新首页列表 list=${list.javaClass.name} " +
-                    "adapter=${adapter?.javaClass?.name} target=${target?.javaClass?.name} " +
-                    "childCount=${list.childCount} pid=${Process.myPid()}"
-            )
-            // 刷新过程中微信可能把头部行的两个图标重新显示出来，紧跟一次压制。
-            main.postDelayed({ runCatching { hideGhostTitleIcons(activity) } }, 150L)
-        }.onFailure { trace("$TAG 刷新首页会话列表失败: ${it.message}") }
+                // 用反射调 adapter.notifyDataSetChanged()，这样 ListView / RecyclerView 都能覆盖，
+                // 也不用为了一个刷新方法去引入 recyclerview 依赖。
+                val adapter = runCatching {
+                    list.javaClass.getMethod("getAdapter").invoke(list)
+                }.getOrNull()
+                var target: Any? = null
+                if (adapter != null) {
+                    // 关键：ListView 加过 header 时拿到的是 HeaderViewListAdapter，
+                    // 它的 notifyDataSetChanged() 是**空实现**（observer 注册在内层 adapter 上），
+                    // 所以要一路 getWrappedAdapter 解包，通知真正干活的 adapter。
+                    var candidate: Any = adapter
+                    var depth = 0
+                    while (depth < 8) {
+                        val wrapped = runCatching {
+                            candidate.javaClass.getMethod("getWrappedAdapter").invoke(candidate)
+                        }.getOrNull()
+                        if (wrapped == null || wrapped === candidate) break
+                        candidate = wrapped
+                        depth++
+                    }
+                    target = candidate
+                    // WeChat 8.0.49: q3.y caches username -> n3, including mute state.
+                    // Native MainUI/z9 clear it before rebinding; notify alone clears positions.
+                    // Restrict this compatibility path to the bytecode-verified adapter/schema.
+                    val clearedRows = runCatching {
+                        if (Looper.myLooper() != Looper.getMainLooper()) return@runCatching null
+                        if (candidate.javaClass.name != "com.tencent.mm.ui.conversation.q3") return@runCatching null
+                        val field = KavaReflector.findDeclaredField(candidate.javaClass, "y")
+                            ?: return@runCatching null
+                        if (java.lang.reflect.Modifier.isStatic(field.modifiers) ||
+                            field.type != java.util.HashMap::class.java) return@runCatching null
+                        val cache = KavaReflector.readField(field, candidate)
+                            as? java.util.HashMap<*, *> ?: return@runCatching null
+                        check(cache.entries.all {
+                            it.key is String &&
+                                it.value?.javaClass?.name == "com.tencent.mm.ui.conversation.n3"
+                        }) { "Unexpected native conversation row cache schema" }
+                        cache.size.also { cache.clear() }
+                    }.onFailure { HLog.e("$TAG 清理原生行状态缓存失败", it) }.getOrNull()
+                    if (clearedRows != null) refreshTrace("$TAG 清理原生行状态缓存 rows=$clearedRows")
+                    runCatching { candidate.javaClass.getMethod("notifyDataSetChanged").invoke(candidate) }
+                        .onFailure { refreshTrace("$TAG notifyDataSetChanged 失败: ${it.message}") }
+                }
+                // 再让 ListView 自己把可见行重新 bind 一次（invalidateViews 会清掉视觉缓存、
+                // 重新调 adapter.getView），这是把行内「免打扰图标」这种状态刷出来的最直接手段。
+                runCatching { list.javaClass.getMethod("invalidateViews").invoke(list) }
+                    .onFailure { refreshTrace("$TAG invalidateViews 失败: ${it.message}") }
+                // 保留宿主 Adapter 和头部结构，禁止强制重绑。
+                refreshTrace(
+                    "$TAG 刷新首页列表 list=${list.javaClass.name} " +
+                        "adapter=${adapter?.javaClass?.name} target=${target?.javaClass?.name} " +
+                        "childCount=${list.childCount} pid=${Process.myPid()}"
+                )
+                // 刷新过程中微信可能把头部行的两个图标重新显示出来，紧跟一次压制。
+                main.postDelayed({ runCatching { hideGhostTitleIcons(activity) } }, 150L)
+            }.onFailure { refreshTrace("$TAG 刷新首页会话列表失败: ${it.message}") }
+        } finally {
+            refreshTrace("return duration=${android.os.SystemClock.uptimeMillis() - startedAt}ms")
+        }
     }
-
     private fun findConversationList(view: View?): android.widget.ListView? =
         findListView(view, requireConversationName = true)
             ?: findListView(view, requireConversationName = false)
