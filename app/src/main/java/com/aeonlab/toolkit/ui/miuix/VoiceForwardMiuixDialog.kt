@@ -99,7 +99,6 @@ import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.NumberPicker
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.window.WindowDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 import top.yukonga.miuix.kmp.theme.lightColorScheme
@@ -310,7 +309,7 @@ object VoiceForwardMiuixDialog {
         message: String = "正在载入好友和群聊..."
     ): DialogHandle {
         return show(activity, onDismiss) { close ->
-            WindowDialog(
+            PositionedWindowDialog(
                 show = true,
                 title = title,
                 onDismissRequest = close,
@@ -348,7 +347,7 @@ object VoiceForwardMiuixDialog {
         showClearSelectionAction: Boolean = false
     ): DialogHandle {
         return show(activity, onDismiss) { close ->
-            WindowDialog(
+            PositionedWindowDialog(
                 show = true,
                 title = title,
                 onDismissRequest = close,
@@ -853,7 +852,7 @@ object VoiceForwardMiuixDialog {
         onDismiss: () -> Unit
     ): DialogHandle {
         return show(activity, onDismiss) { close ->
-            WindowDialog(
+            PositionedWindowDialog(
                 show = true,
                 title = title,
                 onDismissRequest = close,
@@ -967,7 +966,7 @@ object VoiceForwardMiuixDialog {
         onDismiss: () -> Unit
     ): DialogHandle {
         return show(activity, onDismiss) { close ->
-            WindowDialog(
+            PositionedWindowDialog(
                 show = true,
                 title = title,
                 onDismissRequest = close,
@@ -1126,7 +1125,7 @@ object VoiceForwardMiuixDialog {
         onDismiss: () -> Unit
     ): DialogHandle {
         return show(activity, onDismiss) { close ->
-            WindowDialog(
+            PositionedWindowDialog(
                 show = true,
                 title = "转发语音",
                 onDismissRequest = close,
@@ -1167,7 +1166,7 @@ object VoiceForwardMiuixDialog {
         onDismiss: () -> Unit
     ): DialogHandle {
         return show(activity, onDismiss) { close ->
-            WindowDialog(
+            PositionedWindowDialog(
                 show = true,
                 title = "发送收藏语音",
                 onDismissRequest = close,
@@ -1242,7 +1241,7 @@ object VoiceForwardMiuixDialog {
         onDismiss: () -> Unit
     ): DialogHandle {
         return show(activity, onDismiss) { close ->
-            WindowDialog(
+            PositionedWindowDialog(
                 show = true,
                 title = "语音消息预览",
                 onDismissRequest = close,
@@ -1883,22 +1882,11 @@ object VoiceForwardMiuixDialog {
     private fun PositionedWindowDialog(
         show: Boolean,
         title: String,
-        position: DialogPosition,
+        position: DialogPosition = DialogPosition.BOTTOM,
         onDismissRequest: () -> Unit,
         content: @Composable () -> Unit
     ) {
-        if (position != DialogPosition.TOP) {
-            WindowDialog(
-                show = show,
-                title = title,
-                onDismissRequest = onDismissRequest,
-                maxWidth = 560.dp,
-                largeScreen = position == DialogPosition.CENTER,
-                cornerRadius = if (position == DialogPosition.CENTER) 32.dp else null,
-                content = content
-            )
-            return
-        }
+        // 弹窗与宿主共用窗口，避免独立 Dialog 窗口和嵌入式 Composition 分开释放。
         if (!show) return
 
         val navigationState = rememberNavigationEventState(currentInfo = NavigationEventInfo.None)
@@ -1928,7 +1916,7 @@ object VoiceForwardMiuixDialog {
             Column(
                 modifier = Modifier
                     .align(alignment)
-                    .widthIn(max = 420.dp)
+                    .widthIn(max = if (position == DialogPosition.TOP) 420.dp else 560.dp)
                     .fillMaxWidth()
                     .heightIn(max = maxHeight)
                     .pointerInput(Unit) { detectTapGestures { } }
@@ -2059,6 +2047,20 @@ object VoiceForwardMiuixDialog {
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         )
+        root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            private fun logState(event: String) {
+                HLog.e(
+                    "[AeonLab:Dialog] id=${System.identityHashCode(root)} event=$event" +
+                        " activity=${activity.javaClass.name} closed=${closed.get()}" +
+                        " attached=${root.isAttachedToWindow} windowFocus=${decor.hasWindowFocus()}" +
+                        " lifecycle=${owner.lifecycle.currentState}" +
+                        " finishing=${activity.isFinishing} destroyed=${activity.isDestroyed}"
+                )
+            }
+
+            override fun onViewAttachedToWindow(view: View) = logState("attach")
+            override fun onViewDetachedFromWindow(view: View) = logState("detach")
+        })
         decor.addView(root)
         root.requestFocus()
         return object : DialogHandle {
