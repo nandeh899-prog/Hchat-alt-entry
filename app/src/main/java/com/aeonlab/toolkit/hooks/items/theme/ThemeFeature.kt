@@ -1151,7 +1151,7 @@ private class ThemeRuntime(private val context: FeatureContext) {
      */
     private fun isStatusBarLayer(view: View, height: Int): Boolean {
         if (view.id == android.R.id.statusBarBackground) return true
-        val name = runCatching { view.resources.getResourceEntryName(view.id) }.getOrNull()
+        val name = idName(view)
         if (name == "statusBarBackground") return true
         val barHeight = statusBarHeightOf(view)
         return barHeight > 0 && height == barHeight
@@ -2477,7 +2477,7 @@ private class ThemeRuntime(private val context: FeatureContext) {
         for (view in candidates) {
             if (!view.isAttachedToWindow) continue
             val want = desiredBackgroundFor(view) ?: continue
-            if (view.background === want) continue
+            if (sameBackground(view.background, want)) continue
             runCatching { view.setBackgroundDrawable(want) }.onSuccess { fixed++ }
         }
         if (fixed > 0 && SystemClock.uptimeMillis() - lastGuardLogAt >= 5000L) {
@@ -8434,9 +8434,11 @@ private class ThemeRuntime(private val context: FeatureContext) {
             .getPackageInfo(HOST_PACKAGE, 0).versionName ?: "?"
     }.getOrDefault("?")
 
-    private fun idName(view: View): String = runCatching {
-        if (view.id == 0) "-" else view.resources.getResourceEntryName(view.id)
-    }.getOrDefault("-")
+    private fun idName(view: View): String {
+        val id = view.id
+        if (id == View.NO_ID || id == 0) return "-"
+        return runCatching { view.resources.getResourceEntryName(id) }.getOrDefault("-")
+    }
 
     private fun bitmap(path: String): Bitmap? {
         bitmapCache[path]?.let { if (!it.isRecycled) return it }
@@ -9049,8 +9051,10 @@ private class ThemeRuntime(private val context: FeatureContext) {
                     if (isWhite635(color)) {
                         param.args[0] = ColorDrawable(Color.TRANSPARENT)
                         statusWhiteBlocked636++
-                        HLog.i("$TAG 状态栏白底已拦(636) " + view.javaClass.simpleName + "#" + idName(view) +
-                            " -> #" + Integer.toHexString(color) + " 累计=" + statusWhiteBlocked636)
+                        if (statusWhiteBlocked636 <= 40 || statusWhiteBlocked636 % 500 == 0) {
+                            HLog.i("$TAG 状态栏白底已拦(636) " + view.javaClass.simpleName + "#" + idName(view) +
+                                " -> #" + Integer.toHexString(color) + " 累计=" + statusWhiteBlocked636)
+                        }
                         return
                     }
                 }
@@ -9090,8 +9094,10 @@ private class ThemeRuntime(private val context: FeatureContext) {
                     if (color != Color.TRANSPARENT && isWhite635(color)) {
                         param.setResult(null)
                         statusWhiteBlocked636++
-                        HLog.i("$TAG 状态栏白底已拦(636) " + view.javaClass.simpleName + "#" + idName(view) +
-                            " -> #" + Integer.toHexString(color) + " 累计=" + statusWhiteBlocked636)
+                        if (statusWhiteBlocked636 <= 40 || statusWhiteBlocked636 % 500 == 0) {
+                            HLog.i("$TAG 状态栏白底已拦(636) " + view.javaClass.simpleName + "#" + idName(view) +
+                                " -> #" + Integer.toHexString(color) + " 累计=" + statusWhiteBlocked636)
+                        }
                         return
                     }
                 }
