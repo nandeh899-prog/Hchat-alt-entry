@@ -42,7 +42,7 @@ public class DexFinder {
     private static final String CACHE_COMPLETE = "cache.complete";
     private static final String CACHE_KEY = "cache.key";
     private static final String CACHE_SNAPSHOT_VERSION_KEY = "cache.snapshot.version";
-    private static final String CACHE_SNAPSHOT_VERSION = "2";
+    private static final String CACHE_SNAPSHOT_VERSION = "3";
     private static final String LOCATOR_WISH_COMPLETE = "locator.wish.complete";
     private static final String LOCATOR_PACKET_COMPLETE = "locator.packet.complete";
     private static final String LOCATOR_ECS_COMPLETE = "locator.ecs.complete";
@@ -222,6 +222,8 @@ public class DexFinder {
     public Method chatroomMuteServiceGetterMethod;
     public Method chatroomMuteBuildMethod;
     public Method chatroomMuteSubmitMethod;
+    public Method chatroomMuteLocalSetterMethod;
+    public Method chatroomMuteLocalUpdateMethod;
     public Method groupMemberDisplayNameMethod;
     public Class<?> addChatroomMemberClass;
     public Constructor<?> addChatroomMemberCtor;
@@ -2705,7 +2707,7 @@ public class DexFinder {
     }
 
     public void resolveConversationMuteApi() {
-        if (ensureSnapshotLoaded()) return;
+        if (ensureSnapshotLoaded() && isConversationMuteApiReady()) return;
         try {
             if (!isServiceGetterMethod(serviceGetterMethod)) {
                 resolveServiceManagerApi();
@@ -2727,6 +2729,9 @@ public class DexFinder {
             if (!isChatroomMuteApiReady()) {
                 resolveChatroomMuteApi();
             }
+            if (!isChatroomMuteLocalApiReady()) {
+                resolveChatroomMuteLocalApi();
+            }
             logDetail("原生免打扰API: state=" + methodName(contactMuteStateMethod)
                     + " enable=" + methodName(contactMuteEnableMethod)
                     + " disable=" + methodName(contactMuteDisableMethod)
@@ -2734,7 +2739,10 @@ public class DexFinder {
                     + " contactStorageQuery=" + methodName(contactStorageQueryMethod)
                     + " roomGetter=" + methodName(chatroomMuteServiceGetterMethod)
                     + " roomBuild=" + methodName(chatroomMuteBuildMethod)
-                    + " roomSubmit=" + methodName(chatroomMuteSubmitMethod));
+                    + " roomSubmit=" + methodName(chatroomMuteSubmitMethod)
+                    + " roomLocalSetter=" + methodName(chatroomMuteLocalSetterMethod)
+                    + " roomLocalUpdate=" + methodName(chatroomMuteLocalUpdateMethod));
+            if (resolvedAll) saveCache();
         } catch (Throwable e) {
             com.aeonlab.toolkit.utils.HLog.e(TAG + " resolveConversationMuteApi 失败: " + e.getMessage(), e);
         }
@@ -2746,6 +2754,66 @@ public class DexFinder {
                 && isContactMuteMethod(contactMuteDisableMethod)
                 && isContactMuteStateMethod(contactMuteStateMethod, contactMuteEnableMethod)
                 && isContactStorageLookupApiReady();
+    }
+
+    public boolean isConversationMuteApiReady() {
+        return isPrivateConversationMuteApiReady()
+                && isChatroomMuteApiReady()
+                && isChatroomMuteLocalApiReady();
+    }
+
+    public boolean isChatroomMuteLocalApiReady() {
+        return isContactStorageLookupApiReady()
+                && isChatroomMuteLocalSetter(chatroomMuteLocalSetterMethod)
+                && isChatroomMuteLocalUpdate(chatroomMuteLocalUpdateMethod);
+    }
+
+    private boolean isChatroomMuteLocalSetter(Method method) {
+        if (method == null || contactStorageQueryMethod == null
+                || KavaReflector.isStatic(method) || method.getReturnType() != void.class) return false;
+        Class<?>[] params = method.getParameterTypes();
+        return params.length == 1 && params[0] == int.class
+                && method.getDeclaringClass().isAssignableFrom(contactStorageQueryMethod.getReturnType())
+                && method.getDeclaringClass().getName().startsWith("com.tencent.mm.");
+    }
+
+    private boolean isChatroomMuteLocalUpdate(Method method) {
+        if (method == null || contactStorageQueryMethod == null
+                || KavaReflector.isStatic(method) || method.getReturnType() != int.class) return false;
+        Class<?>[] params = method.getParameterTypes();
+        return params.length == 2 && params[0] == String.class
+                && params[1] == contactStorageQueryMethod.getReturnType()
+                && method.getDeclaringClass().isAssignableFrom(
+                        contactStorageQueryMethod.getDeclaringClass());
+    }
+
+    private void resolveChatroomMuteLocalApi() {
+        chatroomMuteLocalSetterMethod = null;
+        chatroomMuteLocalUpdateMethod = null;
+        if (!isContactStorageLookupApiReady()) return;
+        List<Method> setters = new ArrayList<>();
+        List<Method> updates = new ArrayList<>();
+        for (MethodData entry : dexKit.findMethod(mkMethodUsingStrings("room_notify_new_msg"))) {
+            if (!"com.tencent.mm.chatroom.ui.ChatroomInfoUI".equals(entry.getClassName())) continue;
+            for (MethodData invokeData : entry.getInvokes()) {
+                try {
+                    Method method = invokeData.getMethodInstance(classLoader);
+                    if (isChatroomMuteLocalSetter(method) && !setters.contains(method)) {
+                        setters.add(method);
+                    }
+                    if (isChatroomMuteLocalUpdate(method) && !updates.contains(method)) {
+                        updates.add(method);
+                    }
+                } catch (Throwable ignored) {}
+            }
+        }
+        if (setters.size() == 1 && updates.size() == 1) {
+            chatroomMuteLocalSetterMethod = KavaReflector.accessible(setters.get(0));
+            chatroomMuteLocalUpdateMethod = KavaReflector.accessible(updates.get(0));
+        } else {
+            com.aeonlab.toolkit.utils.HLog.e(TAG + " chatroom local mute lookup failed: setters="
+                    + setters.size() + " updates=" + updates.size() + " key=" + shortKey(runtimeCacheKey));
+        }
     }
 
     private Method findUniqueMethodUsingString(String anchor) {
@@ -3661,6 +3729,8 @@ public class DexFinder {
             chatroomMuteServiceGetterMethod = loadMethod("chatroomMuteServiceGetterMethod");
             chatroomMuteBuildMethod = loadMethod("chatroomMuteBuildMethod");
             chatroomMuteSubmitMethod = loadMethod("chatroomMuteSubmitMethod");
+            chatroomMuteLocalSetterMethod = loadMethod("chatroomMuteLocalSetterMethod");
+            chatroomMuteLocalUpdateMethod = loadMethod("chatroomMuteLocalUpdateMethod");
 
             receiveCtor = findFirstCtorByArgCounts(receiveLuckyMoneyClass, 7, 10, 8);
             unionReceiveCtor = findCtorByArgCount(receiveLuckyMoneyUnionClass, 6);
@@ -4900,6 +4970,8 @@ public class DexFinder {
             putMethod(editor, "chatroomMuteServiceGetterMethod", chatroomMuteServiceGetterMethod);
             putMethod(editor, "chatroomMuteBuildMethod", chatroomMuteBuildMethod);
             putMethod(editor, "chatroomMuteSubmitMethod", chatroomMuteSubmitMethod);
+            putMethod(editor, "chatroomMuteLocalSetterMethod", chatroomMuteLocalSetterMethod);
+            putMethod(editor, "chatroomMuteLocalUpdateMethod", chatroomMuteLocalUpdateMethod);
             putMethod(editor, "groupMemberDisplayNameMethod", groupMemberDisplayNameMethod);
             putClass(editor, "addChatroomMemberClass", addChatroomMemberClass);
             putClass(editor, "inviteChatroomMemberClass", inviteChatroomMemberClass);

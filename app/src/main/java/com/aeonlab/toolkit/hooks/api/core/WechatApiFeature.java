@@ -170,12 +170,12 @@ public class WechatApiFeature implements Feature {
                 });
         DexInstallScheduler.scheduleTask(
                 "wechat_api:private_conversation_mute",
-                "私聊免打扰API补定位",
+                "会话免打扰API补定位",
                 DexInstallScheduler.Stage.WARMUP,
                 0,
                 () -> {
                     context.dexFinder().resolveConversationMuteApi();
-                    return context.dexFinder().isPrivateConversationMuteApiReady();
+                    return context.dexFinder().isConversationMuteApiReady();
                 });
     }
 

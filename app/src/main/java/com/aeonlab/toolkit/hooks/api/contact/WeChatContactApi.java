@@ -757,6 +757,52 @@ public final class WeChatContactApi {
         return handle != null ? handle.contact : null;
     }
 
+    /**
+     * Applies the native local contact update after the RoomSDK request is submitted.
+     * The caller must still read back the persisted notification state.
+     */
+    public boolean applyChatroomDoNotDisturbNative(String username, boolean enabled) {
+        if (TextUtils.isEmpty(username)
+                || (!username.endsWith("@chatroom") && !username.endsWith("@im.chatroom"))) return false;
+        String stage = "storage";
+        Method setter = dexFinder != null ? dexFinder.chatroomMuteLocalSetterMethod : null;
+        Method update = dexFinder != null ? dexFinder.chatroomMuteLocalUpdateMethod : null;
+        try {
+            if (dexFinder == null || !dexFinder.isChatroomMuteLocalApiReady()) {
+                throw new IllegalStateException("local mute API unavailable");
+            }
+            Method storageGetter = dexFinder.contactStorageGetterMethod;
+            Method query = dexFinder.contactStorageQueryMethod;
+            Object service = WeChatInternalServices.getService(dexFinder, storageGetter.getDeclaringClass());
+            Object storage = KavaReflector.invokeOrThrow(storageGetter, service);
+            if (storage == null || !query.getDeclaringClass().isInstance(storage)
+                    || !update.getDeclaringClass().isInstance(storage)) {
+                throw new IllegalStateException("contact storage type mismatch");
+            }
+            stage = "contact-query";
+            Object contact = KavaReflector.invokeOrThrow(query, storage, username, Boolean.TRUE);
+            if (contact == null || !username.equals(KavaReflector.readField(contact, "field_username"))
+                    || !setter.getDeclaringClass().isInstance(contact)
+                    || !update.getParameterTypes()[1].isInstance(contact)) {
+                throw new IllegalStateException("contact identity or type mismatch");
+            }
+            stage = "notify-setter";
+            KavaReflector.invokeOrThrow(setter, contact, enabled ? 0 : 1);
+            stage = "storage-update";
+            Object result = KavaReflector.invokeOrThrow(update, storage, username, contact);
+            if (!(result instanceof Integer) || (Integer) result < 0) {
+                throw new IllegalStateException("contact update result=" + result);
+            }
+            return true;
+        } catch (Throwable e) {
+            com.aeonlab.toolkit.utils.HLog.e("chatroom local mute failed: stage=" + stage
+                    + " setter=" + (setter != null ? setter.toGenericString() : "")
+                    + " update=" + (update != null ? update.toGenericString() : "")
+                    + " talker=" + username + " enabled=" + enabled, e);
+            return false;
+        }
+    }
+
     private NativeContactHandle nativeContactHandle(String username) {
         Object storage = nativeContactStorage;
         Method getter = nativeContactGetterMethod;

@@ -187,6 +187,10 @@ public final class WeChatConversationApi {
                 return false;
             }
             KavaReflector.invokeOrThrow(submit, operation);
+            if (contactApi == null || !contactApi.applyChatroomDoNotDisturbNative(talker, enabled)) {
+                com.aeonlab.toolkit.utils.HLog.e("chatroom mute submitted; local update unavailable: talker="
+                        + talker + " enabled=" + enabled);
+            }
             return true;
         } catch (Throwable e) {
             log("群聊免打扰设置失败: " + e.getMessage()
