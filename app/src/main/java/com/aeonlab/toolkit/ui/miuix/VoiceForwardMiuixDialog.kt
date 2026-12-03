@@ -87,6 +87,7 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import com.aeonlab.toolkit.hooks.items.roundavatar.RoundAvatarSettings
 import com.aeonlab.toolkit.hooks.items.conversationgroup.ConversationGroupPickerSupport
+import com.aeonlab.toolkit.utils.HLog
 import java.util.Calendar
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
@@ -1968,6 +1969,7 @@ object VoiceForwardMiuixDialog {
         content: @Composable (() -> Unit) -> Unit
     ): DialogHandle {
         val decor = activity.window?.decorView as? ViewGroup ?: return EmptyHandle
+        val previousFocus = java.lang.ref.WeakReference(decor.findFocus())
         val owner = DialogComposeOwner()
         val closed = AtomicBoolean(false)
         val root = FrameLayout(activity).apply {
@@ -1986,11 +1988,50 @@ object VoiceForwardMiuixDialog {
         val closeDialog = close@{
             if (!closed.compareAndSet(false, true)) return@close
             val cleanup = {
+                val tag = "[AeonLab:Dialog] id=${System.identityHashCode(root)} activity=${activity.javaClass.name}"
+                // 即使后续释放异常，旧遮罩也不能继续绘制或接收输入。
+                runCatching {
+                    root.isClickable = false
+                    root.isFocusable = false
+                    root.isFocusableInTouchMode = false
+                    root.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                    root.clearFocus()
+                    root.visibility = View.GONE
+                }.onFailure { HLog.e("$tag disableRoot 失败", it) }
                 runCatching { compose.disposeComposition() }
+                    .onFailure { HLog.e("$tag disposeComposition 失败", it) }
                 runCatching { (root.parent as? ViewGroup)?.removeView(root) }
+                    .onFailure { HLog.e("$tag removeView 失败", it) }
+                if (root.parent != null) {
+                    runCatching { (root.parent as? ViewGroup)?.removeView(root) }
+                        .onFailure { HLog.e("$tag retryRemoveView 失败", it) }
+                    if (root.parent != null) HLog.e("$tag 旧遮罩仍有父视图，已禁用并隐藏")
+                }
                 runCatching { owner.clear(root) }
+                    .onFailure { HLog.e("$tag clearOwner 失败", it) }
                 runCatching { owner.destroy() }
+                    .onFailure { HLog.e("$tag destroyOwner 失败", it) }
+                runCatching {
+                    if (!activity.isFinishing && !activity.isDestroyed &&
+                        decor.isAttachedToWindow && decor.findFocus() == null
+                    ) {
+                        val target = previousFocus.get()
+                        if (target == null || !target.isAttachedToWindow ||
+                            target.rootView !== decor.rootView || !target.isShown ||
+                            !target.requestFocus()
+                        ) {
+                            decor.requestFocus()
+                        }
+                    }
+                    previousFocus.clear()
+                }.onFailure { HLog.e("$tag 恢复宿主焦点失败", it) }
+                HLog.e(
+                    "$tag cleanup closed=${closed.get()} parent=${root.parent?.javaClass?.name}" +
+                        " attached=${root.isAttachedToWindow} finishing=${activity.isFinishing}" +
+                        " destroyed=${activity.isDestroyed} windowFocus=${decor.hasWindowFocus()}"
+                )
                 runCatching { onDismiss() }
+                    .onFailure { HLog.e("$tag onDismiss 失败", it) }
                 Unit
             }
             if (Looper.myLooper() == Looper.getMainLooper()) {
