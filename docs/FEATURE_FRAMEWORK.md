@@ -1183,6 +1183,9 @@ private fun FeatureSettingsPage(
 - 平板模式只能 Hook 通过 `Lenovo TB-9707F` 锚点定位到的微信内部平板检测方法，以及通过 `loginAsOtherDeviceBtn` 定位到的登录按钮可见性方法。不要全局伪造 `Build.*` 或设备指纹。方法 descriptor 缓存必须按当前微信版本、clientVersion 和 Tinker 标识区分，升级或降级后不能回退使用其它版本的 descriptor。
 - 设置页嵌入当前微信 `Activity` 的 decor view，不能启动模块 app。
 - 保持 page/ComposeView 上安装 `EmbeddedComposeOwner`，并给 ComposeView 绑定当前页面独立的 `Recomposer`；不在 decor 上安装 owner，不复用窗口级 `WindowRecomposer`，页面关闭时同步销毁自己的 composition、Recomposer、lifecycle、saved-state、ViewModel 和 navigation owner。
+- `VoiceForwardMiuixDialog` 的选择、输入和加载弹窗同样只在自身根视图与 ComposeView 上安装 owner，复用 `EmbeddedComposeRuntime` 绑定独立 Recomposer；关闭时移除自身遮罩并释放运行时，不安装或清空宿主 decor 的 owner。此项为发送后黑屏的候选修正，仍需 user 999 真机复测。
+- 全局批量发送入口在真实聊天页提供“当前聊天”和“指定目标”：进入选择时固定当前会话 ID；非聊天页、空 ID 或模块虚拟会话直接进入指定目标选择。选择弹窗完整关闭后，下一帧进入后续内容或目标选择；新入口尚待编译及 user 999 真机验收。
+- 本轮相关 JVM 回归为四项直接通过、两项在仓库外适配旧夹具后通过：父分组运行时通过 71 项断言，会话标签页生命周期通过 23 个场景、156 项检查。适配仅涉及旧源码路径、失败历史容器声明与常量、存储类名和普通根 tag 预期；未修改仓库测试或生产方法，不能代替发送入口的完整 APK 编译与真机验收。
 - 没有右上角关闭按钮。返回行为是：详情页返回主列表，主列表关闭 overlay。
 
 `MiuixSettingsPage.kt` 已经统一处理的可复用 UI 行为：

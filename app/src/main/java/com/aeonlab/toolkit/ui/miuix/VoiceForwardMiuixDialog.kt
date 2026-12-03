@@ -1980,7 +1980,6 @@ object VoiceForwardMiuixDialog {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         }
-        owner.install(decor)
         owner.install(root)
         owner.attach()
         lateinit var compose: ComposeView
@@ -1990,7 +1989,6 @@ object VoiceForwardMiuixDialog {
                 runCatching { compose.disposeComposition() }
                 runCatching { (root.parent as? ViewGroup)?.removeView(root) }
                 runCatching { owner.clear(root) }
-                runCatching { owner.clear(decor) }
                 runCatching { owner.destroy() }
                 runCatching { onDismiss() }
                 Unit
@@ -2003,6 +2001,7 @@ object VoiceForwardMiuixDialog {
         }
         compose = ComposeView(activity).apply {
             owner.install(this)
+            owner.installComposition(this)
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent {
                 CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides owner) {
@@ -2045,6 +2044,9 @@ object VoiceForwardMiuixDialog {
         private val savedStateRegistryController = SavedStateRegistryController.create(this)
         private val store = ViewModelStore()
         private val navigationDispatcher = NavigationEventDispatcher()
+        private val composeRuntime = lazy(LazyThreadSafetyMode.NONE) {
+            EmbeddedComposeRuntime(lifecycleRegistry)
+        }
         private var restored = false
 
         override val lifecycle: Lifecycle
@@ -2067,6 +2069,9 @@ object VoiceForwardMiuixDialog {
             EmbeddedComposeOwnerInstaller.clear(view)
         }
 
+        fun installComposition(view: ComposeView) {
+            composeRuntime.value.install(view)
+        }
         fun attach() {
             if (!restored) {
                 savedStateRegistryController.performRestore(Bundle.EMPTY)
@@ -2081,6 +2086,7 @@ object VoiceForwardMiuixDialog {
             if (lifecycleRegistry.currentState != Lifecycle.State.DESTROYED) {
                 lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
             }
+            if (composeRuntime.isInitialized()) composeRuntime.value.destroy()
             navigationDispatcher.dispose()
             store.clear()
         }

@@ -185,9 +185,7 @@ internal object ConversationGlobalMenu {
                     KEY_BLOCK -> ConversationGroupMenu.blockActionFor(activity, ids)
                     KEY_DND_ON -> pickDoNotDisturbTargets(activity, ids, enabled = true)
                     KEY_DND_OFF -> pickDoNotDisturbTargets(activity, ids, enabled = false)
-                    KEY_SEND -> pickTargets(activity, ids, "发送") { chosen ->
-                        ConversationGroupMenu.sendTo(activity, chosen)
-                    }
+                    KEY_SEND -> chooseSendTarget(activity, ids)
                     KEY_REGROUP -> regroup(activity, ids)
                     else -> Unit
                 }
@@ -234,6 +232,40 @@ internal object ConversationGlobalMenu {
                     ConversationGroupMenu.setDoNotDisturbFor(activity, chosen, enabled, refreshAllFor(activity))
                 }
             }
+        )
+    }
+
+    /** 进入选择时固定当前会话，避免后续页面变化改写收件人。 */
+    private fun chooseSendTarget(activity: Activity, ids: List<String>) {
+        val chatPage = WeChatApis.chatPage()
+        val currentTalker = if (chatPage?.isInChatPage() == true) {
+            chatPage.currentTalker()?.trim().orEmpty()
+        } else ""
+        val chooseOther = {
+            pickTargets(activity, ids, "指定发送目标") { chosen ->
+                ConversationGroupMenu.sendTo(activity, chosen)
+            }
+        }
+        if (currentTalker.isBlank() || ConversationGroupRuntime.isVirtualTalker(currentTalker)) {
+            chooseOther()
+            return
+        }
+        val title = chatPage?.currentTitle().orEmpty().ifBlank { "当前聊天" }
+        VoiceForwardMiuixDialog.showListChoices(
+            activity = activity,
+            title = "发送目标",
+            summary = "选择本次发送的会话",
+            choices = listOf(
+                "当前聊天" to title,
+                "指定目标" to "从会话列表选择一个或多个目标"
+            ),
+            onSelected = { index ->
+                when (index) {
+                    0 -> ConversationGroupMenu.sendTo(activity, listOf(currentTalker))
+                    1 -> chooseOther()
+                }
+            },
+            onDismiss = {}
         )
     }
 
