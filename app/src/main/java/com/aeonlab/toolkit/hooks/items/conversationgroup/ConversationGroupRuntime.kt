@@ -147,8 +147,23 @@ object ConversationGroupRuntime {
      * 刚退出分组页、可能残留虚拟会话空白聊天视图。用于在 LauncherUI 重新回到前台时再兜一次，
      * 避免微信被系统切到后台期间轮询窗口已经过期。
      */
-    @Volatile
-    private var pendingVirtualChatExit = false
+    private val groupNavigation = ConversationGroupNavigationState()
+
+    // 容器交给真实会话后，由微信管理该 Activity 后续的聊天层可见性。
+    private val realChatActivities = Collections.synchronizedSet(
+        Collections.newSetFromMap(WeakHashMap<Activity, Boolean>())
+    )
+
+    private fun cancelPendingGroupExit() {
+        groupNavigation.cancelExit()
+        suspendingParentExtra = false
+    }
+
+    private fun prepareRealConversation(activity: Activity?) {
+        cancelPendingGroupExit()
+        if (activity != null) realChatActivities.add(activity)
+        showChattingLayer(activity)
+    }
 
     /** 临时诊断：EditText 构造探针是否已安装，以及本次退出已记录的次数。 */
     @Volatile
@@ -729,7 +744,10 @@ object ConversationGroupRuntime {
                     HLog.e("$TAG 微信原生分组列表无法解析会话: item=${item.javaClass.name}")
                     return
                 }
+                cancelPendingGroupExit()
+                val protectedHere = !isVirtualTalker(talker) && realChatActivities.add(activity)
                 main.post {
+                    if (activity.isFinishing || activity.isDestroyed) return@post
                     val child = ConversationGroupStore.load(activity)
                         .firstOrNull { virtualTalker(it.id) == talker }
                     if (child != null) {
@@ -741,6 +759,7 @@ object ConversationGroupRuntime {
                         if (!openNativeGroupConversation(fragment, talker) &&
                             WeChatApis.conversations()?.openChat(talker) != true
                         ) {
+                            if (protectedHere) realChatActivities.remove(activity)
                             HLog.e("$TAG 打开分组内会话失败: talker=$talker")
                         }
                     }
@@ -777,6 +796,7 @@ object ConversationGroupRuntime {
     private fun showGroup(activity: Activity, groupId: String) {
         val group = ConversationGroupStore.load(activity).firstOrNull { it.id == groupId } ?: return
         val talker = virtualTalker(group.id)
+        cancelPendingGroupExit()
         runCatching {
             activity.startActivity(
                 Intent().setClassName(activity, NATIVE_GROUP_ACTIVITY).apply {
@@ -796,12 +816,14 @@ object ConversationGroupRuntime {
         // 分组页退出前先切断“父会话”：清 intent 并让 getStringExtra 在退出窗口内返回 null。
         fun beginGroupPageExit(activity: Activity) {
             suspendingParentExtra = true
-            pendingVirtualChatExit = true
+            val exitGeneration = groupNavigation.beginExit()
             editTextProbeCount.set(0)
             runCatching { activity.intent?.removeExtra(GROUP_TALKER_EXTRA) }
             runCatching { activity.intent?.removeExtra(CONTACT_USER_EXTRA) }
-            main.postDelayed({ suspendingParentExtra = false }, 5000)
-            main.postDelayed({ pendingVirtualChatExit = false }, 20000)
+            main.postDelayed({
+                if (groupNavigation.generation == exitGeneration) suspendingParentExtra = false
+            }, 5000)
+            main.postDelayed({ groupNavigation.finishExit(exitGeneration) }, 20000)
             // 微信在折叠页销毁后会把 LauncherUI 切到“父会话”聊天视图（实测是内嵌视图，容器是
             // com.tencent.mm.ui.tools.TestTimeForChatting，不是独立 ChattingUI Activity）。我们的
             // 父会话是虚拟 talker，所以那是一张空白页。
@@ -814,6 +836,7 @@ object ConversationGroupRuntime {
             var chainLogged = false
             val sweepAction = object : Runnable {
                 override fun run() {
+                    if (!groupNavigation.isCurrentExit(exitGeneration)) return
                     sweepTries++
                     val resumed = runCatching {
                         WeChatApis.currentActivity()?.currentActivity()
@@ -853,36 +876,19 @@ object ConversationGroupRuntime {
                             // 这个内嵌聊天视图不在 LauncherUI 的返回栈里，但返回键对它有效
                             // （实测：空白页按一次返回即回到会话列表）。按一次复查一次，最多 3 次。
                             if (hitStreak >= 2 && backAttempts < 3 &&
-                                (resumed == null || resumed === launcher)
+                                resumed === launcher
                             ) {
                                 backAttempts++
                                 hitStreak = 0
                                 HLog.e(
-                                    "$TAG 下发返回键关闭空白聊天视图 attempt=$backAttempts",
+                                    "$TAG 调用宿主接口关闭空白聊天视图 attempt=$backAttempts",
                                     RuntimeException("pressBackForVirtualChat")
                                 )
-                                if (backAttempts < 3) {
-                                    val how = closeVirtualChattingView(
-                                        launcher,
-                                        backAttempts
-                                    )
-                                    HLog.e(
-                                        "$TAG 关闭空白聊天视图 attempt=$backAttempts 方式=$how",
-                                        RuntimeException("closeVirtualChattingView")
-                                    )
-                                } else {
-                                    // 兜底：直接派发按键事件。
-                                    main.post {
-                                        runCatching {
-                                            launcher.dispatchKeyEvent(
-                                                KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK)
-                                            )
-                                            launcher.dispatchKeyEvent(
-                                                KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK)
-                                            )
-                                        }
-                                    }
-                                }
+                                val how = closeVirtualChattingView(launcher, backAttempts)
+                                HLog.e(
+                                    "$TAG 关闭空白聊天视图 attempt=$backAttempts 方式=$how",
+                                    RuntimeException("closeVirtualChattingView")
+                                )
                             }
                         } else {
                             hitStreak = 0
@@ -891,7 +897,7 @@ object ConversationGroupRuntime {
                                     "$TAG 空白聊天视图已关闭，回到会话列表",
                                     RuntimeException("observedChattingGone")
                                 )
-                                pendingVirtualChatExit = false
+                                groupNavigation.finishExit(exitGeneration)
                                 return
                             }
                         }
@@ -917,7 +923,8 @@ object ConversationGroupRuntime {
                     // 首页顶部「全局批量操作」入口。LauncherUI 是四个 Tab 共用容器，
                     // ActionBar 可能被重建，所以每次 onCreate/onResume/onNewIntent 都幂等补挂一次。
                     runCatching { ConversationGlobalMenu.ensureTopEntry(activity) }
-                    if (!pendingVirtualChatExit || activity.isFinishing) return
+                    if (!groupNavigation.pendingExit || activity.isFinishing) return
+                    val exitGeneration = groupNavigation.generation
                     // 退出分组页时 LauncherUI 会把虚拟父会话的空白聊天视图挂上来。先在恢复这一帧
                     // 把它藏掉，用户就不会看到「空白页闪一下再被返回键关掉」；返回键仍按原逻辑下发，
                     // 用来把这个不在返回栈里的内嵌视图真正销毁。
@@ -926,7 +933,8 @@ object ConversationGroupRuntime {
                     }
                     // 刚退出分组页：如果 LauncherUI 恢复时已经挂着空白聊天视图，直接下发一次返回键。
                     main.postDelayed({
-                        if (!pendingVirtualChatExit || activity.isFinishing) return@postDelayed
+                        if (!groupNavigation.isCurrentExit(exitGeneration) || activity.isFinishing) return@postDelayed
+                        if (WeChatApis.currentActivity()?.currentActivity() !== activity) return@postDelayed
                         val edit = findChattingEditText(activity.window?.decorView)
                             ?: return@postDelayed
                         HLog.e(
@@ -976,7 +984,7 @@ object ConversationGroupRuntime {
                         }.getOrDefault("?")
                         HLog.e(
                             "$TAG editTextProbe#$index host=$host " +
-                                "pending=$pendingVirtualChatExit outer=$outer",
+                                "pending=${groupNavigation.pendingExit} outer=$outer",
                             RuntimeException("editTextProbe")
                         )
                     }
@@ -1110,7 +1118,10 @@ object ConversationGroupRuntime {
                         override fun afterHookedMethod(param: MethodHookParam) {
                             val activity = param.thisObject as? Activity ?: return
                             val talker = activity.intent?.getStringExtra(CHAT_USER_EXTRA) ?: return
-                            if (!isVirtualTalker(talker)) return
+                            if (!isVirtualTalker(talker)) {
+                                cancelPendingGroupExit()
+                                return
+                            }
                             val callers = Throwable().stackTrace
                                 .drop(1).take(6)
                                 .joinToString(" | ") { it.className.substringAfterLast('.') + "." + it.methodName }
@@ -1154,7 +1165,7 @@ object ConversationGroupRuntime {
                         if (!isVirtualTalker(talker)) {
                             // 真实会话：进入前把退出分组页时被隐藏的聊天层恢复回来，
                             // 否则 LauncherUI 上打开的任何聊天都会落在一层 GONE 里。
-                            showChattingLayer(param.thisObject as? Activity)
+                            prepareRealConversation(param.thisObject as? Activity)
                             return
                         }
                         HLog.e(
@@ -1184,7 +1195,10 @@ object ConversationGroupRuntime {
                     override fun beforeHookedMethod(param: MethodHookParam) {
                         val talker = param.args?.firstOrNull { it is String } as? String
                             ?: return
-                        if (!isVirtualTalker(talker)) return
+                        if (!isVirtualTalker(talker)) {
+                            cancelPendingGroupExit()
+                            return
+                        }
                         HLog.e(
                             "$TAG 拦截打开虚拟分组会话聊天的请求: talker=$talker",
                             RuntimeException("blockVirtualGroupChat")
@@ -1275,6 +1289,7 @@ object ConversationGroupRuntime {
      */
     private fun hideChattingLayer(activity: Activity?): Boolean {
         val target = activity ?: return false
+        if (target in realChatActivities || target.isFinishing || target.isDestroyed) return false
         val decor = target.window?.decorView ?: return false
         val layer = findViewBySimpleClass(decor, "ChattingUILayout") ?: return false
         if (layer.visibility == View.GONE) return true
@@ -1542,10 +1557,12 @@ object ConversationGroupRuntime {
         }
         setNativeGroupTitle(target, talker, group.name, adapter)
         installNativeGroupPageMenu(target, context, group.id)
-        hideChattingLayer(
-            (KavaReflector.invokeMethod(target, "getActivity")
-                ?: KavaReflector.invokeMethod(target, "thisActivity")) as? Activity
-        )
+        if (nativeGroupListShown(target)) {
+            hideChattingLayer(
+                (KavaReflector.invokeMethod(target, "getActivity")
+                    ?: KavaReflector.invokeMethod(target, "thisActivity")) as? Activity
+            )
+        }
     }
 
     private fun installNativeGroupPageMenu(fragment: Any, context: Context, groupId: String) {
