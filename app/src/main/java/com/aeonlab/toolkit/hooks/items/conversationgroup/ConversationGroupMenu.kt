@@ -322,8 +322,18 @@ internal object ConversationGroupMenu {
         )
     }
 
-    private fun chooseSendType(activity: Activity, groupId: String) =
-        sendTo(activity, allConversationIds(activity, groupId))
+    private fun chooseSendType(activity: Activity, groupId: String) {
+        showConversationPicker(
+            activity = activity,
+            ids = allConversationIds(activity, groupId),
+            title = "选择要发送的会话",
+            confirmText = "下一步"
+        ) { selected ->
+            if (selected.isNotEmpty()) {
+                sendTo(activity, selected.map { it.id })
+            }
+        }
+    }
 
     internal fun sendTo(activity: Activity, ids: List<String>) {
         if (ids.isEmpty()) {
