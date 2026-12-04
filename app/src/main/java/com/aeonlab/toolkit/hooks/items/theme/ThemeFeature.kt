@@ -6950,25 +6950,59 @@ private class ThemeRuntime(private val context: FeatureContext) {
      * 说明清理仍是边沿触发：只有绘制/触摸才会跑 enforce，静止页面没人纠正。
      * 这里改成常驻低频轮询（500ms），只做已登记视图的状态断言与未清底页面的重试，不扫全树。
      */
+    private fun canRefreshTheme(activity: Activity, decor: ViewGroup): Boolean =
+        !activity.isFinishing && !activity.isDestroyed &&
+            decor.isAttachedToWindow && decor.windowVisibility == View.VISIBLE &&
+            decor.hasWindowFocus()
+
     private fun installPeriodicTick(activity: Activity, decor: ViewGroup) {
         if (!periodicTicked.add(activity)) return
+        var active = true
         val tick = object : Runnable {
             override fun run() {
-                if (!decor.isAttachedToWindow) return
-                runCatching { enforce(activity, decor, force = true) }
-                    .onFailure { HLog.e("$TAG 常驻补刷异常: ${it.message}", it) }
-                runCatching { refreshVisiblePageScrim() }
-                    .onFailure { HLog.e("$TAG 可见页分层补跑异常(678): ${it.message}", it) }
-                // 710：列表实例重建后（切页/回首页）再补一次清线；同一实例由 seamClearedLists710 挡住，不会重复清。
-                runCatching { clearSeamOnce710(decor) }
-                    .onFailure { HLog.e("$TAG 633 缝隙清线异常(710): ${it.message}", it) }
+                if (!active || activity.isDestroyed) return
+                if (canRefreshTheme(activity, decor) && !mountOff703()) {
+                    runCatching {
+                        enforce(activity, decor, force = true)
+                        refreshVisiblePageScrim()
+                        clearSeamOnce710(decor)
+                    }.onFailure { HLog.e("$TAG 前台补刷异常: ${it.message}", it) }
+                }
                 mainHandler.postDelayed(this, PERIODIC_TICK_MS)
             }
         }
+        val callbacks = object : android.app.Application.ActivityLifecycleCallbacks {
+            override fun onActivityCreated(a: Activity, b: android.os.Bundle?) {}
+            override fun onActivityStarted(a: Activity) {}
+            override fun onActivityResumed(a: Activity) {
+                if (a !== activity) return
+                active = true
+                mainHandler.removeCallbacks(tick)
+                mainHandler.postDelayed(tick, PERIODIC_TICK_MS)
+            }
+            override fun onActivityPaused(a: Activity) {
+                if (a !== activity) return
+                active = false
+                mainHandler.removeCallbacks(tick)
+            }
+            override fun onActivityStopped(a: Activity) {
+                if (a !== activity) return
+                active = false
+                mainHandler.removeCallbacks(tick)
+            }
+            override fun onActivitySaveInstanceState(a: Activity, b: android.os.Bundle) {}
+            override fun onActivityDestroyed(a: Activity) {
+                if (a !== activity) return
+                active = false
+                mainHandler.removeCallbacks(tick)
+                periodicTicked.remove(activity)
+                activity.application.unregisterActivityLifecycleCallbacks(this)
+            }
+        }
+        activity.application.registerActivityLifecycleCallbacks(callbacks)
         mainHandler.postDelayed(tick, PERIODIC_TICK_MS)
-        HLog.i("$TAG PeriodicTick armed ${PERIODIC_TICK_MS}ms 常驻补刷已启动（只做状态断言）")
+        HLog.i("$TAG 前台补刷已启动，暂停时取消 ${PERIODIC_TICK_MS}ms 定时任务")
     }
-
     /**
      * 5.5.71：补刷从「OnPreDraw 一次性」改为挂 Activity 生命周期。
      * 真机日志（18:54:12.282–.340）证明清底只发生在一个 58ms 窗口里，之后 4 分 56 秒再没有第二次；
@@ -7005,83 +7039,94 @@ private class ThemeRuntime(private val context: FeatureContext) {
     }
 
     private fun installLifecycleBumps(activity: Activity, decor: ViewGroup) {
-        if (mountOff703()) { dumpCounts703("mount-skip applyWindowBackground("); return }
+        if (mountOff703()) { dumpCounts703("mount-skip lifecycle"); return }
         if (!lifecycleBumped.add(activity)) return
+        val pendingToken = Any()
+        var destroyed = false
         val bump: (String) -> Unit = { tag ->
-            mainHandler.post {
-                runCatching {
-                    HLog.i("$TAG 生命周期补刷触发: $tag")
-                    enforce(activity, decor, force = true)
-                    decor.postInvalidateOnAnimation()
-                }.onFailure { HLog.e("$TAG 生命周期补刷异常($tag): ${it.message}", it) }
-                mainHandler.postDelayed({
-                    runCatching {
-                        enforce(activity, decor, force = true)
-                        decor.postInvalidateOnAnimation()
-                    }.onFailure { HLog.e("$TAG 生命周期补刷(80ms)异常($tag): ${it.message}", it) }
-                }, LIFECYCLE_BUMP_DELAY_MS)
+            if (!destroyed && canRefreshTheme(activity, decor) && !mountOff703()) {
+                mainHandler.removeCallbacksAndMessages(pendingToken)
+                val refresh = Runnable {
+                    if (!destroyed && canRefreshTheme(activity, decor) && !mountOff703()) {
+                        runCatching {
+                            enforce(activity, decor, force = true)
+                            decor.postInvalidateOnAnimation()
+                        }.onFailure { HLog.e("$TAG 生命周期补刷异常($tag): ${it.message}", it) }
+                    }
+                }
+                mainHandler.postAtTime(refresh, pendingToken, SystemClock.uptimeMillis())
+                mainHandler.postAtTime(refresh, pendingToken,
+                    SystemClock.uptimeMillis() + LIFECYCLE_BUMP_DELAY_MS)
             }
         }
-        if (false) runCatching { installNativeModeGuards() }
-        // 710：设置页/小程序等叠加页的壁纸撤销链路改由 Activity#onResume 驱动（焦点监听在 Android 15 不回调）。
         runCatching { installSettingsResumeHook684() }
-        if (false) runCatching { syncNativeOnlyMode(activity, decor, "生命周期补刷(onCreate)") }
-            .onFailure { HLog.e("$TAG 原生模式同步异常(682): ${it.message}") }
-        bump("onCreate")
-        runCatching {
-            activity.application.registerActivityLifecycleCallbacks(
-                object : android.app.Application.ActivityLifecycleCallbacks {
-                    override fun onActivityCreated(a: Activity, b: android.os.Bundle?) = bump("onCreate")
-                    override fun onActivityStarted(a: Activity) = bump("onStart")
-                    override fun onActivityResumed(a: Activity) {
-                        // 681：微信原生设置页是叠加页，宿主把主题壁纸铺在它的窗口底上，
-                        // 原生透明的分组头/卡片右侧就整片透出壁纸（1000142866/67.jpg）。
-                        runCatching { applyNativeGreyToSettingsPage(a, "onResume") }
-                            .onFailure { HLog.e("$TAG 设置页灰底异常(681): ${it.message}") }
-                        bump("onResume")
-                    }
-                    override fun onActivityPaused(a: Activity) {}
-                    override fun onActivityStopped(a: Activity) {}
-                    override fun onActivitySaveInstanceState(a: Activity, b: android.os.Bundle) {}
-                    override fun onActivityDestroyed(a: Activity) {}
-                }
-            )
-        }.onFailure { HLog.e("$TAG 生命周期回调注册失败: ${it.message}", it) }
-        // 5.5.74：切页后 ViewPager 会新建一套页面视图，pageScrim 里存的是启动时的占位引用
-        // （5.5.73 日志：页面 2/3/4 子项=2、分层计数恒 0），必须重新解析页面再跑一次完整背景/清底。
-        runCatching {
-            decor.viewTreeObserver.addOnGlobalLayoutListener {
+            .onFailure { HLog.e("$TAG 叠加页恢复钩子安装失败", it) }
+        val layoutListener = android.view.ViewTreeObserver.OnGlobalLayoutListener {
+            if (!destroyed && canRefreshTheme(activity, decor) && !mountOff703()) {
                 val now = SystemClock.uptimeMillis()
-                if (now - lastLayoutBumpAt < 200L) return@addOnGlobalLayoutListener
-                lastLayoutBumpAt = now
-                runCatching {
-                    val snap = ThemeSettings.snapshot(context.hostContext())
-                    if (snap.enabled) applyWindowBackground(activity, decor, snap)
-                }.onFailure { HLog.e("$TAG 布局变更重扫异常: ${it.message}", it) }
-                // 710j：页面切换 / 小程序面板弹出这类「整体布局变化」落定后再重录一次锚定宿主。
-                // 成因见 ScreenAnchoredBitmapDrawable 的 599/600 注释：动画期间录进 display list 的帧
-                // 会滞留（面板弹出后壁纸整体下沉、发现/我的页白色底衬错位），而触摸屏幕带来的重录
-                // 恰好把它修好 —— 用户这次报的「点一下又透明了」「图标偶发错位」就是这个滞留帧。
-                scheduleSettleReRecord710()
+                if (now - lastLayoutBumpAt >= 200L) {
+                    lastLayoutBumpAt = now
+                    runCatching {
+                        val snap = ThemeSettings.snapshot(context.hostContext())
+                        if (snap.enabled) applyWindowBackground(activity, decor, snap)
+                        scheduleSettleReRecord710()
+                    }.onFailure { HLog.e("$TAG 布局变更重扫异常: ${it.message}", it) }
+                }
             }
-        }.onFailure { HLog.e("$TAG 布局变更监听注册失败: ${it.message}", it) }
-        runCatching {
-            decor.viewTreeObserver.addOnWindowFocusChangeListener { focused ->
-                if (focused) bump("onWindowFocusChanged")
+        }
+        val focusListener = android.view.ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+            if (focused) bump("onWindowFocusChanged")
+            else mainHandler.removeCallbacksAndMessages(pendingToken)
+        }
+        val attachListener = object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = bump("覆盖层Attached")
+            override fun onViewDetachedFromWindow(v: View) {
+                mainHandler.removeCallbacksAndMessages(pendingToken)
             }
-        }.onFailure { HLog.e("$TAG 窗口焦点监听注册失败: ${it.message}", it) }
-        runCatching {
-            decor.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-                override fun onViewAttachedToWindow(v: View) = bump("覆盖层Attached")
-                override fun onViewDetachedFromWindow(v: View) {}
-            })
-        }.onFailure { HLog.e("$TAG AttachStateChange 监听注册失败: ${it.message}", it) }
-        runCatching {
-            ThemeSettings.preferences(context.hostContext())
-                .registerOnSharedPreferenceChangeListener { _, _ -> bump("设置变更") }
-        }.onFailure { HLog.e("$TAG 设置变更监听注册失败: ${it.message}", it) }
+        }
+        val preferences = ThemeSettings.preferences(context.hostContext())
+        val preferenceListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            bump("设置变更")
+        }
+        val callbacks = object : android.app.Application.ActivityLifecycleCallbacks {
+            override fun onActivityCreated(a: Activity, b: android.os.Bundle?) {}
+            override fun onActivityStarted(a: Activity) {
+                if (a === activity) bump("onStart")
+            }
+            override fun onActivityResumed(a: Activity) {
+                if (a !== activity) return
+                runCatching { applyNativeGreyToSettingsPage(a, "onResume") }
+                    .onFailure { HLog.e("$TAG 设置页灰底异常: ${it.message}", it) }
+                bump("onResume")
+            }
+            override fun onActivityPaused(a: Activity) {
+                if (a === activity) mainHandler.removeCallbacksAndMessages(pendingToken)
+            }
+            override fun onActivityStopped(a: Activity) {
+                if (a === activity) mainHandler.removeCallbacksAndMessages(pendingToken)
+            }
+            override fun onActivitySaveInstanceState(a: Activity, b: android.os.Bundle) {}
+            override fun onActivityDestroyed(a: Activity) {
+                if (a !== activity) return
+                destroyed = true
+                mainHandler.removeCallbacksAndMessages(pendingToken)
+                if (decor.viewTreeObserver.isAlive) {
+                    decor.viewTreeObserver.removeOnGlobalLayoutListener(layoutListener)
+                    decor.viewTreeObserver.removeOnWindowFocusChangeListener(focusListener)
+                }
+                decor.removeOnAttachStateChangeListener(attachListener)
+                preferences.unregisterOnSharedPreferenceChangeListener(preferenceListener)
+                activity.application.unregisterActivityLifecycleCallbacks(this)
+                lifecycleBumped.remove(activity)
+            }
+        }
+        activity.application.registerActivityLifecycleCallbacks(callbacks)
+        decor.viewTreeObserver.addOnGlobalLayoutListener(layoutListener)
+        decor.viewTreeObserver.addOnWindowFocusChangeListener(focusListener)
+        decor.addOnAttachStateChangeListener(attachListener)
+        preferences.registerOnSharedPreferenceChangeListener(preferenceListener)
+        bump("mount")
     }
-
     /**
      * 状态栏沉浸的「补注」：微信在 resume / 首帧会用 setSystemUiVisibility(0) 和
      * decorFitsSystemWindows(true) 把 5.5.61 设的全沉浸重置掉，只在 applyWindowBackground 里设一次不够。
@@ -7268,6 +7313,7 @@ private class ThemeRuntime(private val context: FeatureContext) {
     }
 
     private fun enforce(activity: Activity, decor: ViewGroup, force: Boolean = false) {
+        if (!canRefreshTheme(activity, decor)) return
         if (mountOff703()) { dumpCounts703("mount-skip if (snapshot.backgroundEnabled) reassertImmersive"); return }
         if (!decor.isAttachedToWindow) return
         val now = SystemClock.uptimeMillis()
