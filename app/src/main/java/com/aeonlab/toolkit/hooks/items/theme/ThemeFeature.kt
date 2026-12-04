@@ -130,6 +130,12 @@ private class ThemeRuntime(private val context: FeatureContext) {
         Collections.synchronizedMap(WeakHashMap<View, Int>())
     private val dumpedPages: MutableSet<View> =
         Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap<View, Boolean>()))
+    private val chatPausedDecors1088: MutableSet<View> =
+        Collections.newSetFromMap(WeakHashMap<View, Boolean>())
+    private val glOriginalVisibility1088: MutableMap<View, Int> =
+        Collections.synchronizedMap(WeakHashMap<View, Int>())
+    private val whiteClearedViews1088: MutableSet<View> =
+        Collections.newSetFromMap(WeakHashMap<View, Boolean>())
     private val enforcedDecors: MutableSet<ViewGroup> =
         Collections.newSetFromMap(WeakHashMap<ViewGroup, Boolean>())
     private val bitmapCache = object : LinkedHashMap<String, Bitmap>(4, 0.75f, true) {
@@ -550,6 +556,11 @@ private class ThemeRuntime(private val context: FeatureContext) {
         // 710：底栏开关不再挂在任何门控之后。708 的失效链是「关页态 → 本函数早退 → installEnforcement
         // 从未执行 → enforce 没有任何调用者」，所以底栏的隐藏/恢复必须先于 mountOff703() 与 enabled 判定跑一次。
         val snapshot = ThemeSettings.snapshot(context.hostContext())
+        if (snapshot.enabled && syncChatScene1088(decor)) {
+            installEnforcement(activity, decor)
+            applyChatStatusBarBand(activity, decor)
+            return
+        }
         runCatching { syncNativeTab710(decor, snapshot) }
             .onFailure { HLog.e("$TAG 底栏独立同步异常(710): ${it.message}", it) }
         // 710：633 缝隙清线同理独立挂载（每个列表实例首次布局清一次），不依赖巡检与页面背景开关。
@@ -638,6 +649,7 @@ private class ThemeRuntime(private val context: FeatureContext) {
      */
     private fun refreshVisiblePageScrim() {
         val pager = lastHomePager?.get() ?: return
+        if (chatPausedDecors1088.contains(pager.rootView)) return
         if (!pager.isAttachedToWindow || pager.width <= 0) return
         val page = visiblePageOfPager(pager) ?: return
         val spec = pageScrim[page] ?: return
@@ -665,6 +677,8 @@ private class ThemeRuntime(private val context: FeatureContext) {
      * 这里按 1 秒节流把状态栏/导航栏重新设回透明——改的是窗口属性，不是逐帧写宿主 View 属性。
      */
     private fun assertWindowColors(activity: Activity) {
+        val decor = activity.window?.decorView as? ViewGroup ?: return
+        if (syncChatScene1088(decor)) return
         if (gateWrite702()) return
         if (wallpaperHidden) return
         val now = SystemClock.uptimeMillis()
@@ -1537,6 +1551,7 @@ private class ThemeRuntime(private val context: FeatureContext) {
         log: Boolean,
         isHome: Boolean
     ) {
+        if (inChatTree1088(view)) return
         var scrimmed = underScrim
         if (view !== page && insideTaskBar(view, page)) return
         if (view !== page && !pageDrawables.containsKey(view)) {
@@ -1910,6 +1925,7 @@ private class ThemeRuntime(private val context: FeatureContext) {
      */
     @Suppress("DEPRECATION")
     private fun applyWindowBackground(activity: Activity, decor: ViewGroup, snapshot: ThemeSnapshot) {
+        if (syncChatScene1088(decor)) return
         if (mountOff703()) { dumpCounts703("mount-skip applyWindowBackground("); return }
         // 710：叠加页（微信设置页 / 小程序）在前台时壁纸层已撤下，enforce 每 400ms 跑一次会把壁纸
         // 重新铺回 decor+窗口底，结果叠加页又一帧一帧透出壁纸。这里直接不铺。
@@ -1975,6 +1991,7 @@ private class ThemeRuntime(private val context: FeatureContext) {
      */
     @Suppress("DEPRECATION")
     private fun applyImmersiveStatusBar(activity: Activity, decor: ViewGroup, image: Bitmap) {
+        if (syncChatScene1088(decor)) return
         lastHostActivity = java.lang.ref.WeakReference(activity)
         val stats = sampleImage(image)
         val luma = stats[3]
@@ -2328,6 +2345,8 @@ private class ThemeRuntime(private val context: FeatureContext) {
      * 首帧就是壁纸，onResume 那次 applyTheme 只做同图同锚定的校正。
      */
     private fun applyEarlyWindowBackground(activity: Activity) {
+        val currentDecor = activity.window?.decorView as? ViewGroup
+        if (currentDecor != null && syncChatScene1088(currentDecor)) return
         if (!earlyWindowApplied.add(activity)) return
         runCatching {
             val snapshot = ThemeSettings.snapshot(context.hostContext())
@@ -2386,6 +2405,7 @@ private class ThemeRuntime(private val context: FeatureContext) {
      * 不再各自维护一套判断，杜绝「两个登记表给出相反答案 → 每帧互写」的死循环。
      */
     private fun desiredBackgroundFor(view: View): Drawable? {
+        if (inChatTree1088(view) || chatPausedDecors1088.contains(view.rootView)) return null
         pageDrawables[view]?.let { return it }
         homeImageDrawables[view]?.let { return it }
         if (view is ViewGroup) pagerUnderlays[view]?.let { return it }
@@ -2421,6 +2441,7 @@ private class ThemeRuntime(private val context: FeatureContext) {
         return false
     }
     private fun guardedBackgroundFor(view: View, incoming: Drawable): Drawable? {
+        if (inChatTree1088(view) || chatPausedDecors1088.contains(view.rootView)) return null
         if (gateWrite702()) return null
         // 676：叠加页在前台时壁纸层已撤下，这段时间放行宿主自己写背景，别把壁纸又拉回来。
         if (wallpaperHidden) return null
@@ -5238,6 +5259,7 @@ private class ThemeRuntime(private val context: FeatureContext) {
         }.onFailure { HLog.e("$TAG 633 缝隙清线挂载失败(710): ${it.message}", it) }
     }
     private fun clearSeamOnce710(root: ViewGroup) {
+        if (syncChatScene1088(root)) return
         if (root.width <= 0 || root.height <= 0) return
         val now = SystemClock.uptimeMillis()
         if (now - lastSeamWalk710 < 1500L) return
@@ -6929,6 +6951,13 @@ private class ThemeRuntime(private val context: FeatureContext) {
         HLog.i("$TAG 首帧补刷已排程: ${FIRST_FRAME_DELAYS_MS.joinToString("/")}ms，每轮结束后强制 invalidate")
         decor.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
+                val chatVisible = runCatching { syncChatScene1088(decor) }
+                    .onFailure { HLog.e("$TAG 聊天页保护检查失败(1088)", it) }.getOrDefault(false)
+                if (chatVisible) {
+                    runCatching { applyChatStatusBarBand(activity, decor) }
+                        .onFailure { HLog.e("$TAG 聊天页状态栏保护失败(1088)", it) }
+                    return true
+                }
                 // 613：先做逐帧断言（纯引用比对，不受 400ms 节流限制），再跑常规 enforce。
                 runCatching { fastAssertBackgroundsBeforeDraw() }
                     .onFailure { HLog.e("$TAG 逐帧断言异常(613): ${it.message}", it) }
@@ -7133,6 +7162,7 @@ private class ThemeRuntime(private val context: FeatureContext) {
      * 这里每轮 enforce 比对一次，被改回就重新注入并打日志。
      */
     private fun reassertImmersive(activity: Activity, decor: ViewGroup, force: Boolean) {
+        if (syncChatScene1088(decor)) return
         if (!decor.isAttachedToWindow) return
         var flags = View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
             View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
@@ -7314,6 +7344,10 @@ private class ThemeRuntime(private val context: FeatureContext) {
 
     private fun enforce(activity: Activity, decor: ViewGroup, force: Boolean = false) {
         if (!canRefreshTheme(activity, decor)) return
+        if (syncChatScene1088(decor)) {
+            applyChatStatusBarBand(activity, decor)
+            return
+        }
         if (mountOff703()) { dumpCounts703("mount-skip if (snapshot.backgroundEnabled) reassertImmersive"); return }
         if (!decor.isAttachedToWindow) return
         val now = SystemClock.uptimeMillis()
@@ -7461,9 +7495,9 @@ private class ThemeRuntime(private val context: FeatureContext) {
                         // 06:39 实锤：GL surface 由 SurfaceFlinger 合成在窗口后面，窗口透区（顶部0~288）
                         // 透出微信默认白色聊天背景，壁纸位图盖住处不可见——画布探针/背景采样全 0 的原因。
                         // 判别实验：直接隐藏，白块应随之消失；若聊天页等背景异常再回退加开关。
-                        if (g.tag != GL_HIDDEN_TAG) {
+                        if (!inChatTree1088(g) && !glOriginalVisibility1088.containsKey(g)) {
                             runCatching {
-                                g.tag = GL_HIDDEN_TAG
+                                glOriginalVisibility1088[g] = g.visibility
                                 g.visibility = View.GONE
                                 HLog.i("$TAG GL动态背景层已隐藏(判别实验): ${g.javaClass.simpleName}#${idName(g)} ${g.width}x${g.height}")
                             }.onFailure { HLog.e("$TAG GL动态背景层隐藏失败: ${it.message}", it) }
@@ -8105,8 +8139,6 @@ private class ThemeRuntime(private val context: FeatureContext) {
         }
     }
 
-    private val WHITE_NINEPATCH_TAG = Any()
-    private val GL_HIDDEN_TAG = Any()
 
     /** 21:31 日志实锤：主页顶部白块= NinePatchDrawable 背景（View.drawBackground native 绘制，
      *  画布钩子看不到）。尺寸 1240x100（状态区）/1240x174（标题卡区）/1240x2772（列表项 .9 白色边条）。
@@ -8114,6 +8146,7 @@ private class ThemeRuntime(private val context: FeatureContext) {
     private var lastWhiteNinePatchLogAt = 0L
 
     private fun neutralizeWhiteNinePatch(decor: ViewGroup) {
+        if (syncChatScene1088(decor)) return
         val stack = ArrayList<View>()
         stack.add(decor)
         val inventory = ArrayList<String>()
@@ -8122,7 +8155,8 @@ private class ThemeRuntime(private val context: FeatureContext) {
         if (nowAll - lastWhiteNinePatchLogAt >= topDumpIntervalMs) inventoryLogged = true
         while (stack.isNotEmpty()) {
             val v = stack.removeAt(stack.size - 1)
-            if (v.tag != WHITE_NINEPATCH_TAG) {
+            if (inChatTree1088(v)) continue
+            if (!whiteClearedViews1088.contains(v)) {
                 var absTop = 0
                 runCatching {
                     var cur: View = v
@@ -8181,16 +8215,18 @@ private class ThemeRuntime(private val context: FeatureContext) {
                     }
                     if (absTop <= 300 && v.width >= 800 && nine != null) {
                         runCatching {
+                            if (!replacedBackgrounds.containsKey(v)) replacedBackgrounds[v] = v.background
                             v.background = ColorDrawable(Color.TRANSPARENT)
-                            v.tag = WHITE_NINEPATCH_TAG
+                            whiteClearedViews1088.add(v)
                             if (inventoryLogged) {
                                 HLog.i("$TAG 顶部白底九宫格已清$wrap: ${v.javaClass.simpleName}#${idName(v)} ${v.width}x${v.height} top=$absTop samples=$samples")
                             }
                         }
                     } else if (whiteHit && v.width >= 800) {
                         runCatching {
+                            if (!replacedBackgrounds.containsKey(v)) replacedBackgrounds[v] = v.background
                             v.background = ColorDrawable(Color.TRANSPARENT)
-                            v.tag = WHITE_NINEPATCH_TAG
+                            whiteClearedViews1088.add(v)
                             if (inventoryLogged) {
                                 HLog.i("$TAG 顶部白底已清透明: ${v.javaClass.simpleName}#${idName(v)} ${v.width}x${v.height} top=$absTop samples=$samples")
                             }
@@ -8212,6 +8248,14 @@ private class ThemeRuntime(private val context: FeatureContext) {
     }
 
     private fun restoreTouchedViews() {
+        chatPausedDecors1088.clear()
+        whiteClearedViews1088.clear()
+        gradientViewsBlocked.clear()
+        glOriginalVisibility1088.entries.toList().forEach { (view, visibility) ->
+            runCatching { view.visibility = visibility }
+                .onFailure { HLog.e("$TAG GL层原可见性恢复失败(1088)", it) }
+        }
+        glOriginalVisibility1088.clear()
         hiddenViews.toList().forEach { view ->
             runCatching { view.visibility = View.VISIBLE }
             val original = originalHeights.remove(view)
@@ -8642,6 +8686,7 @@ private class ThemeRuntime(private val context: FeatureContext) {
         if (now - pinBeforeDrawAt712 < 100L) return
         pinBeforeDrawAt712 = now
         val pg = lastScrimPage712?.get() ?: return
+        if (chatPausedDecors1088.contains(pg.rootView)) return
         if (!pg.isAttachedToWindow) return
         val w = pg.width
         if (w <= 0) return
@@ -9216,7 +9261,12 @@ private class ThemeRuntime(private val context: FeatureContext) {
             }
             val callback = object : XC_MethodHook() {
                 override fun beforeHookedMethod(param: MethodHookParam) {
-                    // 早退：GradientColorBackgroundView 是叶子自绘 View，跳过它自己的绘制不影响子节点
+                    val view = param.thisObject as? View ?: return
+                    val decor = view.rootView as? ViewGroup ?: return
+                    if (!enforcedDecors.contains(decor) || inChatTree1088(view)) return
+                    if (wallpaperHidden || settingsLikeHidden710.get() || gateWrite702() || mountOff703()) return
+                    val snapshot = ThemeSettings.snapshot(context.hostContext())
+                    if (!snapshot.enabled || !snapshot.backgroundEnabled || syncChatScene1088(decor)) return
                     param.result = null
                     gradientSkips++
                     val now = SystemClock.uptimeMillis()
@@ -9246,11 +9296,14 @@ private class ThemeRuntime(private val context: FeatureContext) {
     }
 
     private fun neutralizeGradientViews(decor: ViewGroup) {
+        if (syncChatScene1088(decor)) return
         val found = ArrayList<View>()
         runCatching { collectBySimpleName(decor, "GradientColorBackgroundView", found) }
         for (v in found) {
-            if (!gradientViewsBlocked.add(v)) continue
+            if (inChatTree1088(v) || !gradientViewsBlocked.add(v)) continue
             runCatching {
+                if (!originalWillNotDraw.containsKey(v)) originalWillNotDraw[v] = v.willNotDraw()
+                if (!originalViewAlphas.containsKey(v)) originalViewAlphas[v] = v.alpha
                 v.setWillNotDraw(true)
                 v.alpha = 0f
                 val now = SystemClock.uptimeMillis()
@@ -9546,10 +9599,56 @@ private class ThemeRuntime(private val context: FeatureContext) {
      * 同时把该条 background 设成同色、并按亮度钉住状态栏图标深浅；离开聊天页恢复 TRANSPARENT。
      * 只动状态栏这一条的颜色/图标，不等同于改 padding/insets，288px 内缩与 610 既有修复不动。
      */
+    private fun isChatLayout1088(view: View): Boolean {
+        val name = view.javaClass.name
+        return name == "ChattingUILayout" || name.endsWith(".ChattingUILayout")
+    }
+    private fun inChatTree1088(view: View): Boolean {
+        var current: View? = view
+        while (current != null) {
+            if (isChatLayout1088(current)) return true
+            current = current.parent as? View
+        }
+        return false
+    }
+    private fun findVisibleChat1088(root: View): View? {
+        if (root.visibility != View.VISIBLE || root.alpha <= 0f) return null
+        if (isChatLayout1088(root) && root.isShown && root.width > 0 && root.height > 0 &&
+            root.getGlobalVisibleRect(android.graphics.Rect())) return root
+        if (root is ViewGroup) {
+            for (index in root.childCount - 1 downTo 0) {
+                val child = root.getChildAt(index) ?: continue
+                findVisibleChat1088(child)?.let { return it }
+            }
+        }
+        return null
+    }
+    private fun syncChatScene1088(decor: ViewGroup): Boolean {
+        if (findVisibleChat1088(decor) == null) {
+            if (chatPausedDecors1088.remove(decor)) HLog.i("$TAG 聊天页保护退出(1088)")
+            return false
+        }
+        if (chatPausedDecors1088.add(decor)) {
+            gradientViewsBlocked.toList().filter { it.rootView === decor }.forEach { view ->
+                runCatching {
+                    originalWillNotDraw[view]?.let { view.setWillNotDraw(it) }
+                    originalViewAlphas[view]?.let { view.alpha = it }
+                }.onFailure { HLog.e("$TAG 聊天页渐变层恢复失败(1088)", it) }
+                gradientViewsBlocked.remove(view)
+            }
+            glOriginalVisibility1088.entries.toList().filter { it.key.rootView === decor }.forEach { (view, visibility) ->
+                runCatching { view.visibility = visibility }
+                    .onFailure { HLog.e("$TAG 聊天页GL层恢复失败(1088)", it) }
+                glOriginalVisibility1088.remove(view)
+            }
+            HLog.i("$TAG 聊天页保护进入(1088): 暂停主页主题回写")
+        }
+        return true
+    }
     private fun applyChatStatusBarBand(activity: Activity, decor: ViewGroup) {
         val window = activity.window ?: return
         val strip = runCatching { decor.findViewById<View>(android.R.id.statusBarBackground) }.getOrNull()
-        val chat = findViewByClassName(decor, "ChattingUILayout")
+        val chat = findVisibleChat1088(decor)
         val chatShown = chat != null && chat.isShown && chat.height > 0 && chat.width > 0
         val now = SystemClock.uptimeMillis()
         if (!chatShown) {
