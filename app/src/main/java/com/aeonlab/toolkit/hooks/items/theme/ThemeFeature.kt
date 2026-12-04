@@ -1493,12 +1493,7 @@ private class ThemeRuntime(private val context: FeatureContext) {
             // 5.5.88：AppBrandDesktopContainerView 面板打开时 top=0 全屏盖在图标区上层（14:35 日志实锤），
             // 它的壁纸底色让图标「看不见但可点」——清透明并禁止再铺图。
             if (name == "AppBrandDesktopContainerView") {
-                if (clearedViews.add(v)) {
-                    runCatching {
-                        v.setBackgroundColor(Color.TRANSPARENT)
-                        HLog.i("$TAG 小程序桌面容器底色已清透明: ${name}#${idName(v)} ${v.width}x${v.height}")
-                    }
-                }
+                clearDesktopWallpaper1092(v)
                 return
             }
             if (v !== page && insideTaskBar(v, page)) return
@@ -3492,20 +3487,91 @@ private class ThemeRuntime(private val context: FeatureContext) {
         HLog.i("$TAG 设置页背景转储(681): 类=${a.javaClass.simpleName} 窗口底=${a.window?.decorView?.background?.javaClass?.simpleName ?: "null"} " + sb.toString())
     }
 
+    /**
+     * 1092：先撤销小程序桌面子树的模块壁纸登记，再写透明，防止后续断言写回旧图。
+     * 只处理桌面根背景和模块壁纸，保留原生卡片、图标及其它内容。
+     */
+    private fun clearDesktopWallpaper1092(panel: View) {
+        fun walk(view: View) {
+            val registeredImage = homeImageDrawables.remove(view)
+            val registeredPage = pageDrawables[view]
+            val ownedWallpaper = registeredImage != null ||
+                view.background is ScreenAnchoredBitmapDrawable ||
+                (registeredPage != null && registeredPage !== guardTransparent)
+            if (view === panel || ownedWallpaper) {
+                if (homeImageHosts.containsKey(view)) {
+                    val original = homeImageHosts.remove(view)
+                    if (!replacedBackgrounds.containsKey(view)) replacedBackgrounds[view] = original
+                } else if (!replacedBackgrounds.containsKey(view) && !ownedWallpaper) {
+                    replacedBackgrounds[view] = view.background
+                }
+                pageDrawables.remove(view)
+                rowScrimDrawables.remove(view)
+                clearedViews.add(view)
+                if (!sameBackground(view.background, guardTransparent)) {
+                    view.setBackgroundDrawable(guardTransparent)
+                }
+            }
+            if (view.tag == HOME_IMAGE_TAG) {
+                if (!originalVisibilities.containsKey(view)) originalVisibilities[view] = view.visibility
+                if (view.visibility != View.GONE) view.visibility = View.GONE
+            }
+            if (view is ViewGroup) {
+                for (i in 0 until view.childCount) walk(view.getChildAt(i))
+            }
+        }
+        walk(panel)
+    }
+
+    /** 1092：按实际视口准备页面；布局改变时补处理深层延迟创建的内容。 */
+    private fun prepareVisiblePages1092(activity: Activity, decor: ViewGroup, layoutChanged: Boolean) {
+        if (gateWrite702() || wallpaperHidden || settingsLikeHidden710.get()) return
+        if (!canRefreshTheme(activity, decor) || chatPausedDecors1088.contains(decor)) return
+        val pager = lastHomePager?.get() ?: return
+        if (pager.rootView !== decor || !pager.isShown || pager.width <= 0) return
+        val snapshot = ThemeSettings.snapshot(context.hostContext())
+        if (!snapshot.enabled || !snapshot.backgroundEnabled) return
+        val paths = snapshot.pagePaths()
+        val left = pager.scrollX.toFloat()
+        val right = left + pager.width
+        for (index in 0 until minOf(pager.childCount, paths.size, 4)) {
+            if (paths[index].isBlank()) continue
+            val page = pager.getChildAt(index) ?: continue
+            if (page.visibility != View.VISIBLE || page.width <= 0) continue
+            if (page.x + page.width <= left || page.x >= right) continue
+            prepPageNow(activity, page, index, "可见页绘制前", beforeDraw = true, contentChanged = layoutChanged)
+        }
+        if (layoutChanged && !paths.firstOrNull().isNullOrBlank()) {
+            findViewByClassName(decor, "AppBrandDesktopContainerView")?.let {
+                clearDesktopWallpaper1092(it)
+            }
+        }
+    }
+
     /** 613：把某一页的背景与内容分层在它被看见之前做到位（切页回调 / 页面 layout 回调共用）。 */
-    private fun prepPageNow(activity: Activity, page: View, index: Int, reason: String) {
+    private fun prepPageNow(
+        activity: Activity,
+        page: View,
+        index: Int,
+        reason: String,
+        beforeDraw: Boolean = false,
+        contentChanged: Boolean = false
+    ) {
         // 710c：设置页可见期间不铺图（否则切页回调 = 把壁纸又铺回灰底上）。
-        if (settingsLikeHidden710.get()) return
+        if (gateWrite702() || wallpaperHidden || settingsLikeHidden710.get() || index !in 0..3) return
+        if (inChatTree1088(page) || chatPausedDecors1088.contains(page.rootView)) return
         val now = SystemClock.uptimeMillis()
-        if (now - (pagePrepAt[page] ?: 0L) < 150L) return
-        // 结构没变、页面背景也还是我们的那张 → 什么都不用做。
-        // 这一步是必需的：applyPageBitmap 里 setBackgroundDrawable 会 requestLayout，
-        // 在 layout 回调里无条件重铺会让页面每 150ms 重新布局一次。
         val sig = pageSignatureOf(page)
         val current = pageDrawables[page]
-        if (sig == pageSignatureAt[page] && current != null && page.background === current) return
-        pagePrepAt[page] = now
-        pageSignatureAt[page] = sig
+        if (sig == pageSignatureAt[page] && current != null && sameBackground(page.background, current)) {
+            // 深层内容可能在页面壳尺寸不变时延迟创建；只在布局变化后补一次内容清理。
+            if (contentChanged) pageScrim[page]?.let { spec ->
+                applyContentScrim(page, spec.bitmap, spec.overlayColor, spec.isHome, false)
+            }
+            return
+        }
+        // 绘制前不能等 150ms；其它入口保留防抖，稳定页面仍由签名挡住重复铺图。
+        if (!beforeDraw && now - (pagePrepAt[page] ?: 0L) < 150L) return
         val snapshot = ThemeSettings.snapshot(context.hostContext())
         if (!snapshot.enabled || !snapshot.backgroundEnabled) return
         val paths = snapshot.pagePaths()
@@ -3540,6 +3606,9 @@ private class ThemeRuntime(private val context: FeatureContext) {
         val overlay = ThemeSettings.parseColor(snapshot.backgroundOverlay[themeSlots[index]])
         pageSlots[page] = index
         applyPageBitmap(page, image, activity.resources, overlay, false, path, index == 0)
+        pagePrepAt[page] = now
+        pageSignatureAt[page] = pageSignatureOf(page)
+        installPageLayoutWatch(page, index)
         pagePrepCount++
         if (pagePrepCount <= 12 || pagePrepCount % 8 == 0) {
             HLog.i(
@@ -6951,6 +7020,8 @@ private class ThemeRuntime(private val context: FeatureContext) {
             }, delay)
         }
         HLog.i("$TAG 首帧补刷已排程: ${FIRST_FRAME_DELAYS_MS.joinToString("/")}ms，每轮结束后强制 invalidate")
+        var homeLayoutChanged1092 = true
+        decor.viewTreeObserver.addOnGlobalLayoutListener { homeLayoutChanged1092 = true }
         decor.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
                 val chatVisible = runCatching { syncChatScene1088(decor) }
@@ -6959,6 +7030,15 @@ private class ThemeRuntime(private val context: FeatureContext) {
                     runCatching { applyChatStatusBarBand(activity, decor) }
                         .onFailure { HLog.e("$TAG 聊天页状态栏保护失败(1088)", it) }
                     return true
+                }
+                // 1092：先准备实际可见页和新建桌面容器，再断言已登记背景，避免先画白底/重复图。
+                runCatching {
+                    val layoutChanged = homeLayoutChanged1092
+                    homeLayoutChanged1092 = false
+                    prepareVisiblePages1092(activity, decor, layoutChanged)
+                }.onFailure {
+                    homeLayoutChanged1092 = true
+                    HLog.e("$TAG 可见页绘制前准备异常(1092)", it)
                 }
                 // 613：先做逐帧断言（纯引用比对，不受 400ms 节流限制），再跑常规 enforce。
                 runCatching { fastAssertBackgroundsBeforeDraw() }
@@ -9386,17 +9466,13 @@ private class ThemeRuntime(private val context: FeatureContext) {
                     // 614：进页预热改挂在这个实测有输出的回调上（onPageSelected 在真机零触发）。
                     runCatching {
                         if (lastHomePager?.get() === pager && pager.width > 0) {
-                            val idx = ((pager.scrollX + pager.width / 2) / pager.width)
-                                .coerceIn(0, maxOf(0, pager.childCount - 1))
-                            if (idx != lastPagerIndex) {
-                                lastPagerIndex = idx
-                                val act = lastHostActivity?.get()
-                                val page = pager.getChildAt(idx)
-                                if (act != null && page != null) {
-                                    prepPageNow(act, page, idx, "切页滚动命中")
-                                    HLog.i("$TAG 进页预热(614): 第 ${idx + 1} 页 已在新页可见前铺底分层 scrollX=${pager.scrollX}")
-                                }
+                            val act = lastHostActivity?.get()
+                            val decor = act?.window?.decorView as? ViewGroup
+                            if (act != null && decor != null) {
+                                prepareVisiblePages1092(act, decor, layoutChanged = false)
                             }
+                            lastPagerIndex = ((pager.scrollX + pager.width / 2) / pager.width)
+                                .coerceIn(0, maxOf(0, pager.childCount - 1))
                         }
                     }
                     val now = SystemClock.uptimeMillis()
