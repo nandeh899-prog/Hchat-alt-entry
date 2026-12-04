@@ -132,6 +132,8 @@ private class ThemeRuntime(private val context: FeatureContext) {
         Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap<View, Boolean>()))
     private val chatPausedDecors1088: MutableSet<View> =
         Collections.newSetFromMap(WeakHashMap<View, Boolean>())
+    private val chatBarElevations1091: MutableMap<View, Float> =
+        Collections.synchronizedMap(WeakHashMap<View, Float>())
     private val glOriginalVisibility1088: MutableMap<View, Int> =
         Collections.synchronizedMap(WeakHashMap<View, Int>())
     private val whiteClearedViews1088: MutableSet<View> =
@@ -8248,6 +8250,7 @@ private class ThemeRuntime(private val context: FeatureContext) {
     }
 
     private fun restoreTouchedViews() {
+        restoreChatBarElevations1091(null)
         chatPausedDecors1088.clear()
         whiteClearedViews1088.clear()
         gradientViewsBlocked.clear()
@@ -9623,8 +9626,61 @@ private class ThemeRuntime(private val context: FeatureContext) {
         }
         return null
     }
+    // 8.0.49: style ia.eg=1px -> y0.G -> f3.r0.s -> View.setElevation.
+    // Only the visible chat title bar changes; restore on exit or theme disable.
+    private fun updateChatBarElevation1091(decor: ViewGroup, chat: View?, enabled: Boolean) {
+        if (chat == null || !enabled) {
+            restoreChatBarElevations1091(decor)
+            return
+        }
+        val chatRect = android.graphics.Rect()
+        if (!chat.getGlobalVisibleRect(chatRect)) return
+        val tolerance = (2 * decor.resources.displayMetrics.density).toInt().coerceAtLeast(1)
+        fun findChatBar(root: View): View? {
+            if (!root.isShown || root.alpha <= 0f) return null
+            val name = root.javaClass.name
+            if (name.endsWith(".ActionBarContainer")) {
+                val rect = android.graphics.Rect()
+                if (root.getGlobalVisibleRect(rect) && rect.width() > 0 && rect.height() > 0 &&
+                    kotlin.math.abs(rect.left - chatRect.left) <= tolerance &&
+                    kotlin.math.abs(rect.right - chatRect.right) <= tolerance &&
+                    rect.bottom >= chatRect.top - tolerance &&
+                    rect.bottom <= chatRect.top + rect.height() + tolerance) return root
+            }
+            if (root is ViewGroup) {
+                for (index in root.childCount - 1 downTo 0) {
+                    findChatBar(root.getChildAt(index))?.let { return it }
+                }
+            }
+            return null
+        }
+        // 标题栏与聊天布局可能是兄弟节点，兼容聊天区域包含或紧贴标题栏。
+        val bar = findChatBar(decor) ?: return
+        if (bar.elevation == 0f) return
+        runCatching {
+            if (!chatBarElevations1091.containsKey(bar)) {
+                chatBarElevations1091[bar] = bar.elevation
+                HLog.i("$TAG 聊天标题栏阴影原值(1091): elevation=${bar.elevation}")
+            }
+            bar.elevation = 0f
+        }.onFailure { HLog.e("$TAG 聊天标题栏阴影清除失败(1091)", it) }
+    }
+
+    private fun restoreChatBarElevations1091(decor: ViewGroup?) {
+        chatBarElevations1091.entries.toList().forEach { (bar, elevation) ->
+            if (decor == null || bar.rootView === decor) {
+                runCatching { bar.elevation = elevation }
+                    .onSuccess { chatBarElevations1091.remove(bar) }
+                    .onFailure { HLog.e("$TAG 聊天标题栏阴影恢复失败(1091)", it) }
+            }
+        }
+    }
+
     private fun syncChatScene1088(decor: ViewGroup): Boolean {
-        if (findVisibleChat1088(decor) == null) {
+        val chat = findVisibleChat1088(decor)
+        val theme = ThemeSettings.snapshot(context.hostContext())
+        updateChatBarElevation1091(decor, chat, theme.enabled && theme.backgroundEnabled)
+        if (chat == null) {
             if (chatPausedDecors1088.remove(decor)) HLog.i("$TAG 聊天页保护退出(1088)")
             return false
         }
