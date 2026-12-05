@@ -24994,7 +24994,7 @@ private fun ScheduledTaskMiuixPage(
     }
 
     fun persistTasks(next: List<ScheduledTaskItem>) {
-        settings.saveTasks(next)
+        settings.saveTasks(ScheduledTaskSettings.mergeTaskEdits(tasks, next, settings.tasks()))
         reloadTasks()
         ScheduledTaskRuntimeCoordinator.reload()
     }
@@ -25042,7 +25042,7 @@ private fun ScheduledTaskMiuixPage(
         }
         if (target.repeatType != ScheduledTaskSettings.REPEAT_NONE) {
             val nextPlanTimes = planTimes.map { planTime ->
-                ScheduledTaskSettings.resolveNextPlanTime(
+                ScheduledTaskSettings.resolveEditedPlanTime(
                     planTime,
                     target.repeatType,
                     target.repeatDays,
@@ -25490,7 +25490,7 @@ private fun ScheduledTaskEditorPage(
                     val planTimes = ScheduledTaskSettings.normalizedPlanTimes(task)
                     planTimes.forEachIndexed { index, planTime ->
                         if (index > 0) InsetDivider()
-                        ActionRow("计划时间 ${index + 1}", scheduledTaskTimeText(planTime)) {
+                        ActionRow("计划时间 ${index + 1}", scheduledTaskTimeText(planTime, task.repeatType)) {
                             val activity = context as? Activity
                             if (activity == null) {
                                 Toast.makeText(context, "当前页面无法打开时间选择器", Toast.LENGTH_SHORT).show()
@@ -25499,7 +25499,7 @@ private fun ScheduledTaskEditorPage(
                                     activity = activity,
                                     canDelete = planTimes.size > 1,
                                     onEdit = {
-                                        showScheduledTaskDateTimePicker(activity, planTime) { picked ->
+                                        showScheduledTaskDateTimePicker(activity, planTime, task.repeatType) { picked ->
                                             val next = planTimes.toMutableList().apply { set(index, picked) }
                                             onTaskChange(updateScheduledTaskPlanTimes(task, next))
                                         }
@@ -25525,7 +25525,7 @@ private fun ScheduledTaskEditorPage(
                             val initialTime = planTimes.lastOrNull()
                                 ?.let { it + 5 * 60 * 1000L }
                                 ?: (System.currentTimeMillis() + 5 * 60 * 1000L)
-                            showScheduledTaskDateTimePicker(activity, initialTime) { picked ->
+                            showScheduledTaskDateTimePicker(activity, initialTime, task.repeatType) { picked ->
                                 onTaskChange(updateScheduledTaskPlanTimes(task, planTimes + picked))
                             }
                         }
@@ -26144,9 +26144,9 @@ private fun scheduledTaskSummary(task: ScheduledTaskItem): String {
     }
     val planTimes = ScheduledTaskSettings.normalizedPlanTimes(task)
     val timeSummary = if (planTimes.size <= 1) {
-        scheduledTaskTimeText(task.planTime)
+        scheduledTaskTimeText(task.planTime, task.repeatType)
     } else {
-        "${scheduledTaskTimeText(task.planTime)} 等 ${planTimes.size} 个时间"
+        "${scheduledTaskTimeText(task.planTime, task.repeatType)} 等 ${planTimes.size} 个时间"
     }
     val state = if (task.enabled) "" else "已停用 / "
     val schedule = "$state$channel$timeSummary / $repeat$result"
@@ -26188,20 +26188,35 @@ private fun scheduledTaskRepeatDaysText(days: Set<Int>): String {
     return labels.ifBlank { "每周" }
 }
 
-private fun scheduledTaskTimeText(timeMillis: Long): String {
+private fun scheduledTaskTimeText(timeMillis: Long, repeatType: Int = ScheduledTaskSettings.REPEAT_NONE): String {
     if (timeMillis <= 0L) return "未设置"
     return runCatching {
-        SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date(timeMillis))
+        SimpleDateFormat(if (repeatType == ScheduledTaskSettings.REPEAT_NONE) "yyyy-MM-dd HH:mm:ss" else "HH:mm:ss", Locale.CHINA).format(Date(timeMillis))
     }.getOrDefault("未设置")
 }
 
 private fun showScheduledTaskDateTimePicker(
     activity: Activity,
     currentTimeMillis: Long,
+    repeatType: Int = ScheduledTaskSettings.REPEAT_NONE,
     onPicked: (Long) -> Unit
 ) {
     val base = Calendar.getInstance().apply {
         timeInMillis = if (currentTimeMillis > 0L) currentTimeMillis else System.currentTimeMillis()
+    }
+    if (repeatType != ScheduledTaskSettings.REPEAT_NONE) {
+        TimePickerDialog(activity, { _: TimePicker, hour: Int, minute: Int ->
+            showScheduledTaskSecondPicker(activity, base.get(Calendar.SECOND)) { second ->
+                val next = Calendar.getInstance().apply {
+                    set(Calendar.HOUR_OF_DAY, hour)
+                    set(Calendar.MINUTE, minute)
+                    set(Calendar.SECOND, second)
+                    set(Calendar.MILLISECOND, 0)
+                }
+                onPicked(next.timeInMillis)
+            }
+        }, base.get(Calendar.HOUR_OF_DAY), base.get(Calendar.MINUTE), true).show()
+        return
     }
     DatePickerDialog(
         activity,

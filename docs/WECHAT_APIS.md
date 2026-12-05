@@ -998,3 +998,8 @@ dist/Hchat-release-signed.apk
 ```
 
 `hasConversationMessagesOrNull(talker)` 返回三态：`true` 表示仍有消息，`false` 表示已核实的候选表均为空，`` 表示无法核实；候选表结构不符必须返回未知，不能把查询失败解释为空。后台公共服务 `ConversationCleanup.run(ids, deleteConversation, canceled)` 先验证全部目标，再串行清理并最多等待 120 秒确认消息为空，之后才按参数删除会话。未知、超时或取消时保留会话。返回值为完成所请求动作的目标数；取消不能撤销已提交的原生清理。本轮数据库行为尚待 User 999 实机验收。
+
+
+### 视频发送的源文件所有权（1096）
+
+`WeChatVideoApi.send(talker, videoPath[, thumbPath])` 的签名不变。入口先把视频和外部缩略图复制到独占缓存目录，再把副本交给微信异步任务；正常返回后调用方可清理自己的临时文件。返回 `true` 仅表示任务已提交，不代表消息送达。API 在任务状态为 `AsyncTask.Status.FINISHED` 时清理独占视频及缩略图，提交前失败立即清理；观察失败会记录错误并保留可能仍在使用的副本。每个目标独占一份副本，会增加短期磁盘占用和复制耗时。该变更不新增微信反射或定位入口。

@@ -378,10 +378,17 @@ public final class WeChatVideoApi {
             log("发送视频失败: API未就绪");
             return false;
         }
+        VideoSendSource source = null;
+        boolean submitted = false;
         try {
-            String realThumbPath = ensureThumbPath(videoPath, thumbPath);
+            source = VideoSendSource.copy(hostContext.getCacheDir(), file);
+            String ownedVideoPath = source.video.getAbsolutePath();
+            if (!TextUtils.isEmpty(thumbPath) && new File(thumbPath).isFile()) {
+                java.nio.file.Files.copy(new File(thumbPath).toPath(), source.thumbnail.toPath());
+            }
+            String realThumbPath = ensureThumbPath(ownedVideoPath, source.thumbnail.getAbsolutePath(), source.thumbnail);
             if (TextUtils.isEmpty(realThumbPath)) {
-                log("发送视频失败: 缩略图不可用");
+                com.aeonlab.toolkit.utils.HLog.e("[AeonLab:Video] 视频无法解码或缩略图不可用，字节数=" + source.video.length());
                 return false;
             }
             Object task = newTask();
@@ -391,8 +398,8 @@ public final class WeChatVideoApi {
             setField(task, "b", sendContext());
             setField(task, "c", false);
             setField(task, "d", 0);
-            setField(task, "e", videoDurationSeconds(videoPath));
-            setField(task, "f", videoPath);
+            setField(task, "e", videoDurationSeconds(ownedVideoPath));
+            setField(task, "f", ownedVideoPath);
             setField(task, "g", realThumbPath);
             setField(task, "h", talker);
             setField(task, "i", "");
@@ -404,10 +411,33 @@ public final class WeChatVideoApi {
             setField(task, "m", false);
 
             executeTask(task);
+            submitted = true;
+            watchVideoTask((AsyncTask<?, ?, ?>) task, source);
+            com.aeonlab.toolkit.utils.HLog.i("[AeonLab:Video] 视频任务已提交，独立源字节数=" + source.video.length());
             return true;
         } catch (Throwable e) {
-            log("发送视频异常: " + e.getMessage());
+            com.aeonlab.toolkit.utils.HLog.e("[AeonLab:Video] 发送视频异常", e);
             return false;
+        } finally {
+            if (!submitted && source != null) source.close();
+        }
+    }
+
+    /** FINISHED 表示后台执行及主线程完成回调都已结束；不按固定延时删除源文件。 */
+    private static void watchVideoTask(AsyncTask<?, ?, ?> task, VideoSendSource source) {
+        android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
+        Runnable check = new Runnable() {
+            @Override public void run() {
+                if (task.getStatus() == AsyncTask.Status.FINISHED) {
+                    source.close();
+                    com.aeonlab.toolkit.utils.HLog.i("[AeonLab:Video] 视频异步任务已结束，已释放独立源文件");
+                } else if (!handler.postDelayed(this, 250L)) {
+                    com.aeonlab.toolkit.utils.HLog.e("[AeonLab:Video] 视频任务清理回调提交失败，保留在用文件", null);
+                }
+            }
+        };
+        if (!handler.post(check)) {
+            com.aeonlab.toolkit.utils.HLog.e("[AeonLab:Video] 视频任务完成观察无法启动，保留在用文件", null);
         }
     }
 
@@ -459,11 +489,11 @@ public final class WeChatVideoApi {
         return KavaReflector.findFieldRecursive(clazz, name);
     }
 
-    private String ensureThumbPath(String videoPath, String thumbPath) {
+    private String ensureThumbPath(String videoPath, String thumbPath, File generatedThumb) {
         if (!TextUtils.isEmpty(thumbPath) && new File(thumbPath).isFile()) {
             return thumbPath;
         }
-        return generateThumb(videoPath);
+        return generateThumb(videoPath, generatedThumb);
     }
 
     private int videoDurationSeconds(String videoPath) {
@@ -481,7 +511,7 @@ public final class WeChatVideoApi {
         }
     }
 
-    private String generateThumb(String videoPath) {
+    private String generateThumb(String videoPath, File file) {
         MediaMetadataRetriever retriever = new MediaMetadataRetriever();
         Bitmap bitmap = null;
         FileOutputStream out = null;
@@ -490,15 +520,12 @@ public final class WeChatVideoApi {
             bitmap = retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
             if (bitmap == null) return "";
 
-            File dir = new File(hostContext.getCacheDir(), "AeonLab_media");
-            if (!dir.isDirectory() && !dir.mkdirs()) return "";
-            File file = new File(dir, "video_thumb_" + Integer.toHexString(videoPath.hashCode()) + ".jpg");
             out = new FileOutputStream(file);
             if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)) return "";
             out.flush();
             return file.getAbsolutePath();
         } catch (Throwable e) {
-            log("生成视频缩略图失败: " + e.getMessage());
+            com.aeonlab.toolkit.utils.HLog.e("[AeonLab:Video] 生成视频缩略图失败", e);
             return "";
         } finally {
             if (out != null) {

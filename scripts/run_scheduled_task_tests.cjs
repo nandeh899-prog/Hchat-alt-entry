@@ -33,6 +33,26 @@ fun main() {
     verify(ScheduledTaskSettings.normalizeForSave(task).targetIds == listOf("alice"))
     verify(ScheduledTaskSettings.normalizeForSave(task.copy(targetType = 3)).targetIds.isEmpty())
     verify(ScheduledTaskSettings.momentsValidationError(task) == null)
+    val pending = ScheduledTaskSettings.newDraft().copy(id = "running")
+    val another = pending.copy(id = "other")
+    val running = pending.copy(status = ScheduledTaskSettings.STATUS_RUNNING)
+    val merged = ScheduledTaskSettings.mergeTaskEdits(listOf(pending, another), listOf(pending, another.copy(remark = "edited")), listOf(running, another))
+    verify(merged.single { it.id == "running" }.status == ScheduledTaskSettings.STATUS_RUNNING)
+    verify(merged.single { it.id == "other" }.remark == "edited")
+    verify(ScheduledTaskSettings.mergeTaskEdits(listOf(pending, another), listOf(pending), listOf(another)).isEmpty())
+    val clock = java.util.Calendar.getInstance().apply {
+        set(2026, 11, 5, 10, 0, 0); set(java.util.Calendar.MILLISECOND, 0)
+    }
+    val now = clock.timeInMillis
+    val futureDate = (clock.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_MONTH, 10); set(java.util.Calendar.HOUR_OF_DAY, 11) }.timeInMillis
+    val todayEleven = (clock.clone() as java.util.Calendar).apply { set(java.util.Calendar.HOUR_OF_DAY, 11) }.timeInMillis
+    verify(ScheduledTaskSettings.resolveEditedPlanTime(futureDate, 1, emptySet(), now) == todayEleven)
+    verify(ScheduledTaskSettings.resolveEditedPlanTime(futureDate, 0, emptySet(), now) == futureDate)
+    val pastHour = (clock.clone() as java.util.Calendar).apply { set(java.util.Calendar.HOUR_OF_DAY, 9) }.timeInMillis
+    val tomorrowNine = (clock.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_MONTH, 1); set(java.util.Calendar.HOUR_OF_DAY, 9) }.timeInMillis
+    verify(ScheduledTaskSettings.resolveEditedPlanTime(pastHour, 1, emptySet(), now) == tomorrowNine)
+    val nextMonday = (clock.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_MONTH, 2); set(java.util.Calendar.HOUR_OF_DAY, 11) }.timeInMillis
+    verify(ScheduledTaskSettings.resolveEditedPlanTime(futureDate, 2, setOf(java.util.Calendar.MONDAY), now) == nextMonday)
     val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     server.createContext("/text") { exchange ->
         val data = """{"data":[{"text":"resolved"}]}""".toByteArray()

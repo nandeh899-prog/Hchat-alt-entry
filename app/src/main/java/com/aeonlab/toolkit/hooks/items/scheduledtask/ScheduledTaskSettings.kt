@@ -276,6 +276,18 @@ class ScheduledTaskSettings(context: Context?) {
             return array.toString()
         }
 
+        /** 设置页只提交实际增删改，保留后台新写入的运行状态和执行结果。 */
+        fun mergeTaskEdits(
+            previous: List<ScheduledTaskItem>,
+            edited: List<ScheduledTaskItem>,
+            current: List<ScheduledTaskItem>
+        ): List<ScheduledTaskItem> {
+            val before = previous.associateBy { it.id }
+            val after = edited.associateBy { it.id }
+            val changed = (before.keys + after.keys).filter { before[it] != after[it] }.toSet()
+            return current.filterNot { it.id in changed } + edited.filter { it.id in changed }
+        }
+
         fun normalizeForSave(task: ScheduledTaskItem): ScheduledTaskItem {
             val targetType = task.targetType.takeIf { targetTypeIsValid(it) } ?: TARGET_CHAT
             val momentsType = task.momentsType.takeIf { momentsTypeIsValid(it) } ?: MOMENTS_TEXT
@@ -334,6 +346,25 @@ class ScheduledTaskSettings(context: Context?) {
                 .distinct()
                 .sorted()
                 .toList()
+        }
+
+        /** 编辑重复任务时仅取钟点，忽略历史/未来日期；运行时推进仍用 resolveNextPlanTime。 */
+        fun resolveEditedPlanTime(
+            selectedTime: Long,
+            repeatType: Int,
+            repeatDays: Set<Int>,
+            now: Long = System.currentTimeMillis()
+        ): Long {
+            if (selectedTime <= 0L || repeatType == REPEAT_NONE) return selectedTime
+            val selected = Calendar.getInstance().apply { timeInMillis = selectedTime }
+            val today = Calendar.getInstance().apply {
+                timeInMillis = now
+                set(Calendar.HOUR_OF_DAY, selected.get(Calendar.HOUR_OF_DAY))
+                set(Calendar.MINUTE, selected.get(Calendar.MINUTE))
+                set(Calendar.SECOND, selected.get(Calendar.SECOND))
+                set(Calendar.MILLISECOND, 0)
+            }
+            return resolveNextPlanTime(today.timeInMillis, repeatType, repeatDays, now)
         }
 
         fun resolveNextPlanTime(
