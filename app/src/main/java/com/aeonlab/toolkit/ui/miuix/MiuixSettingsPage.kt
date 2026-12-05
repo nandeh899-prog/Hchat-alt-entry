@@ -464,6 +464,7 @@ import com.aeonlab.toolkit.hooks.items.scheduledtask.ScheduledTaskContentItem
 import com.aeonlab.toolkit.hooks.items.scheduledtask.ScheduledTaskFeature
 import com.aeonlab.toolkit.hooks.items.scheduledtask.ScheduledTaskItem
 import com.aeonlab.toolkit.hooks.items.scheduledtask.ScheduledTaskRuntimeCoordinator
+import com.aeonlab.toolkit.hooks.items.scheduledtask.ScheduledTaskConfigBridge
 import com.aeonlab.toolkit.hooks.items.scheduledtask.ScheduledTaskSettings
 import com.aeonlab.toolkit.hooks.items.selectedmessages.SelectedMessageSnapshot
 import com.aeonlab.toolkit.hooks.items.selectedmessages.SelectedMessagesFeature
@@ -25026,8 +25027,9 @@ private fun ScheduledTaskMiuixPage(
         val planTimes = ScheduledTaskSettings.normalizedPlanTimes(target)
         val error = when {
             target.targetType == ScheduledTaskSettings.TARGET_CHAT && target.targetIds.isEmpty() -> "请选择发送对象"
+            target.targetType == ScheduledTaskSettings.TARGET_CLEAN && !target.cleanAll && target.targetIds.isEmpty() -> "请选择清理会话"
             momentsError != null -> momentsError
-            normalizedItems.isEmpty() -> "请配置发送内容"
+            target.targetType < ScheduledTaskSettings.TARGET_CLEAN && normalizedItems.isEmpty() -> "请配置发送内容"
             channelError != null -> channelError
             planTimes.isEmpty() -> "请添加计划时间"
             target.repeatType == ScheduledTaskSettings.REPEAT_WEEKLY && target.repeatDays.isEmpty() -> "请选择每周重复日期"
@@ -25090,6 +25092,35 @@ private fun ScheduledTaskMiuixPage(
                         editingTaskId = task.id
                         draft = task
                         route = ScheduledTaskRoute.Editor
+                    },
+                    onExport = {
+                        (context as? Activity)?.let { activity ->
+                            ScheduledTaskConfigBridge.launchExport(activity, ScheduledTaskSettings.encodeTasks(settings.tasks())) { result ->
+                                if (result.message.isNotBlank()) Toast.makeText(context, result.message, Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
+                    onImport = {
+                        (context as? Activity)?.let { activity ->
+                            ScheduledTaskConfigBridge.launchImport(activity) { result ->
+                                val imported = result.tasks
+                                val sameAccount = result.account == com.aeonlab.toolkit.hooks.items.conversationgroup.ConversationGroupStore.accountKey()
+                                if (imported != null && sameAccount) {
+                                    val restored = imported.map { task ->
+                                        ScheduledTaskSettings.normalizeForSave(task).copy(
+                                            id = "import_" + java.util.UUID.randomUUID().toString(),
+                                            enabled = false,
+                                            lastExecutedTime = 0L,
+                                            lastSuccessCount = 0,
+                                            lastFailCount = 0
+                                        )
+                                    }
+                                    persistTasks(settings.tasks() + restored)
+                                }
+                                val message = if (imported != null && !sameAccount) "账号已切换，未导入任务" else result.message
+                                if (message.isNotBlank()) Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                            }
+                        }
                     }
                 )
             }
@@ -25169,7 +25200,7 @@ private fun ScheduledTaskMiuixPage(
                 )
             }
             ScheduledTaskRoute.ContactPicker -> {
-                val official = draft.sendChannel == ScheduledTaskSettings.SEND_CHANNEL_OFFICIAL
+                val official = draft.targetType == ScheduledTaskSettings.TARGET_CHAT && draft.sendChannel == ScheduledTaskSettings.SEND_CHANNEL_OFFICIAL
                 ContactPickerPage(
                     context = context,
                     request = ContactPickerRequest(
@@ -25206,7 +25237,9 @@ private fun ScheduledTaskMainPage(
     onBack: () -> Unit,
     onEnabledChange: (Boolean) -> Unit,
     onAdd: () -> Unit,
-    onEdit: (ScheduledTaskItem) -> Unit
+    onEdit: (ScheduledTaskItem) -> Unit,
+    onExport: () -> Unit,
+    onImport: () -> Unit
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     PageScaffold(
@@ -25236,10 +25269,14 @@ private fun ScheduledTaskMainPage(
                     SwitchRow(
                         checked = enabled,
                         title = "启用定时任务",
-                        summary = "开启后按计划时间发送聊天消息或发布朋友圈"
+                        summary = "按计划发送消息、发布朋友圈、清理记录或重启微信"
                     ) { onEnabledChange(it) }
                     InsetDivider()
                     InfoRow("当前任务", if (tasks.isEmpty()) "暂无任务" else "${tasks.size} 个")
+                    InsetDivider()
+                    ActionRow("导出任务配置", "保存任务设置；本地媒体文件需另行备份", onExport)
+                    InsetDivider()
+                    ActionRow("导入任务配置", "追加导入，保留现有任务；导入的任务默认停用", onImport)
                 }
             }
             item { SmallTitle(modifier = Modifier.padding(top = 10.dp), text = "任务列表") }
@@ -25377,7 +25414,26 @@ private fun ScheduledTaskEditorPage(
             }
             item {
                 SettingsCard {
-                    if (task.targetType == ScheduledTaskSettings.TARGET_MOMENTS) {
+                    if (task.targetType == ScheduledTaskSettings.TARGET_CLEAN) {
+                        SwitchRow(checked = task.cleanAll, title = "清理全部会话",
+                            summary = "关闭后仅处理选择的会话") {
+                            onTaskChange(task.copy(cleanAll = it))
+                        }
+                        if (!task.cleanAll) {
+                            InsetDivider()
+                            ActionRow("选择清理会话", scheduledTaskTargetSummary(task.targetIds)) {
+                                onPickTargets()
+                            }
+                        }
+                        InsetDivider()
+                        SwitchRow(checked = task.deleteConversation, title = "同时删除会话",
+                            summary = "确认记录清空后删除首页会话项，不退出群聊") {
+                            onTaskChange(task.copy(deleteConversation = it))
+                        }
+                        InfoRow(label = "注意", value = "清理本机记录无法撤销")
+                    } else if (task.targetType == ScheduledTaskSettings.TARGET_RESTART) {
+                        InfoRow(label = "重启微信", value = "执行时结束当前微信进程，安排约5秒后重新打开")
+                    } else if (task.targetType == ScheduledTaskSettings.TARGET_MOMENTS) {
                         PopupChoiceRow(
                             title = "朋友圈类型",
                             summary = scheduledTaskMomentsTypeLabel(task.momentsType),
@@ -25513,6 +25569,34 @@ private fun ScheduledTaskEditorPage(
                     ) {
                         onTaskChange(task.copy(sendOnTimeout = it))
                     }
+                    if (task.sendOnTimeout) {
+                        InsetDivider()
+                        NumberInputRow("补发窗口", "单位分钟，超过此时间跳过本次执行", task.timeoutWindowMinutes.toString()) {
+                            onTaskChange(task.copy(timeoutWindowMinutes = it.toIntOrNull()?.coerceIn(1, 1440) ?: 30))
+                        }
+                    }
+                    InsetDivider()
+                    SwitchRow(
+                        checked = task.enabled,
+                        title = "启用此任务",
+                        summary = "关闭后保留配置并暂停自动执行，仍可立即测试"
+                    ) {
+                        onTaskChange(task.copy(enabled = it))
+                    }
+
+
+                    InsetDivider()
+                    SwitchRow(checked = task.notifyResult, title = "执行结果通知",
+                        summary = "通过本机系统通知显示成功与失败数量") {
+                        onTaskChange(task.copy(notifyResult = it))
+                    }
+                    if (task.notifyResult) {
+                        InsetDivider()
+                        SwitchRow(checked = task.notifyOnlyFailure, title = "仅失败通知",
+                            summary = "成功时不打扰") {
+                            onTaskChange(task.copy(notifyOnlyFailure = it))
+                        }
+                    }
                 }
             }
             if (
@@ -25620,7 +25704,39 @@ private fun ScheduledTaskChatContentRows(
             )
             InsetDivider()
         }
-        if (item.type != ScheduledTaskSettings.TYPE_SELECTED_MESSAGE && scheduledTaskUsesText(item.type)) {
+        if (ScheduledTaskSettings.isNetworkType(item.type)) {
+            fun updateNetwork(next: ScheduledTaskContentItem) {
+                val nextItems = scheduledTaskEditableItems(task).toMutableList()
+                nextItems[index] = next
+                onTaskChange(task.copy(items = nextItems))
+            }
+            InputRow("接口地址", "HTTP/HTTPS 地址", item.value) {
+                updateNetwork(item.copy(value = it))
+            }
+            if (item.type == ScheduledTaskSettings.TYPE_NET_TEXT) {
+                InsetDivider()
+                PopupChoiceRow(
+                    title = "请求方式", summary = item.method,
+                    options = listOf(PopupChoice("GET", "GET"), PopupChoice("POST", "POST")),
+                    currentValue = item.method,
+                    onValueChanged = { updateNetwork(item.copy(method = it)) }
+                )
+                if (item.method == "POST") {
+                    InsetDivider()
+                    InputRow("请求体", "可选，JSON 格式", item.postBody) {
+                        updateNetwork(item.copy(postBody = it))
+                    }
+                }
+                InsetDivider()
+                InputRow("JSON 字段路径", "可选，例如 data.news[0].title；留空发送原文", item.jsonPath) {
+                    updateNetwork(item.copy(jsonPath = it))
+                }
+            }
+            InsetDivider()
+            InputRow("备用地址", "每行一个，主源失败后依次尝试", item.backupUrls.joinToString("\n")) {
+                updateNetwork(item.copy(backupUrls = it.lines().map { url -> url.trim() }.filter { url -> url.isNotEmpty() }))
+            }
+        } else if (item.type != ScheduledTaskSettings.TYPE_SELECTED_MESSAGE && scheduledTaskUsesText(item.type)) {
             VariableInputRow(
                 title = if (massSendOnly && item.type == ScheduledTaskSettings.TYPE_XML) {
                     "视频号内容"
@@ -25698,7 +25814,7 @@ private fun scheduledTaskEditableItems(task: ScheduledTaskItem): List<ScheduledT
     }.map {
         val type = it.type.takeIf { value -> ScheduledTaskSettings.scheduledTypeIsValid(value) }
             ?: ScheduledTaskSettings.TYPE_TEXT
-        ScheduledTaskContentItem(type, it.value)
+        it.copy(type = type)
     }
 }
 
@@ -25777,7 +25893,9 @@ private fun scheduledTaskItemIntervalTitle(): String {
 
 private fun scheduledTaskTargetTypeChoices(): List<PopupChoice<String>> = listOf(
     PopupChoice("聊天", ScheduledTaskSettings.TARGET_CHAT.toString()),
-    PopupChoice("朋友圈", ScheduledTaskSettings.TARGET_MOMENTS.toString())
+    PopupChoice("朋友圈", ScheduledTaskSettings.TARGET_MOMENTS.toString()),
+    PopupChoice("清理聊天记录", ScheduledTaskSettings.TARGET_CLEAN.toString()),
+    PopupChoice("重启微信", ScheduledTaskSettings.TARGET_RESTART.toString())
 )
 
 private fun scheduledTaskSendChannelChoices(): List<PopupChoice<String>> = listOf(
@@ -25794,6 +25912,8 @@ private fun scheduledTaskSendChannelLabel(channel: Int): String {
 }
 
 private fun scheduledTaskTargetTypeLabel(type: Int): String = when (type) {
+    ScheduledTaskSettings.TARGET_CLEAN -> "清理聊天记录"
+    ScheduledTaskSettings.TARGET_RESTART -> "重启微信"
     ScheduledTaskSettings.TARGET_MOMENTS -> "朋友圈"
     else -> "聊天"
 }
@@ -25848,7 +25968,7 @@ private fun updateScheduledTaskTargetType(task: ScheduledTaskItem, targetType: I
     val safeTarget = targetType.takeIf { ScheduledTaskSettings.targetTypeIsValid(it) }
         ?: ScheduledTaskSettings.TARGET_CHAT
     if (safeTarget == task.targetType) return task
-    if (safeTarget == ScheduledTaskSettings.TARGET_CHAT) {
+    if (safeTarget != ScheduledTaskSettings.TARGET_MOMENTS) {
         return task.copy(targetType = safeTarget)
     }
     val hasText = scheduledTaskMomentsText(task).isNotBlank()
@@ -25907,7 +26027,12 @@ private fun scheduledTaskTypeChoices(): List<PopupChoice<String>> = listOf(
     PopupChoice("表情", ScheduledTaskSettings.TYPE_EMOJI.toString()),
     PopupChoice("语音", ScheduledTaskSettings.TYPE_VOICE.toString()),
     PopupChoice("XML", ScheduledTaskSettings.TYPE_XML.toString()),
-    PopupChoice("收藏", ScheduledTaskSettings.TYPE_FAVORITE.toString())
+    PopupChoice("收藏", ScheduledTaskSettings.TYPE_FAVORITE.toString()),
+    PopupChoice("网络文本", ScheduledTaskSettings.TYPE_NET_TEXT.toString()),
+    PopupChoice("网络图片", ScheduledTaskSettings.TYPE_NET_IMAGE.toString()),
+    PopupChoice("网络视频", ScheduledTaskSettings.TYPE_NET_VIDEO.toString()),
+    PopupChoice("网络音频", ScheduledTaskSettings.TYPE_NET_VOICE.toString()),
+    PopupChoice("网络表情", ScheduledTaskSettings.TYPE_NET_EMOJI.toString())
 )
 
 private fun selectedMessagesContentTypeChoices(): List<PopupChoice<String>> = listOf(
@@ -25936,6 +26061,11 @@ private fun scheduledTaskRepeatChoices(): List<PopupChoice<String>> = listOf(
 )
 
 private fun scheduledTaskTypeLabel(type: Int): String = when (type) {
+    ScheduledTaskSettings.TYPE_NET_TEXT -> "网络文本"
+    ScheduledTaskSettings.TYPE_NET_IMAGE -> "网络图片"
+    ScheduledTaskSettings.TYPE_NET_VIDEO -> "网络视频"
+    ScheduledTaskSettings.TYPE_NET_VOICE -> "网络音频"
+    ScheduledTaskSettings.TYPE_NET_EMOJI -> "网络表情"
     ScheduledTaskSettings.TYPE_TEXT -> "文本"
     ScheduledTaskSettings.TYPE_IMAGE -> "图片"
     ScheduledTaskSettings.TYPE_VIDEO -> "视频"
@@ -25978,6 +26108,10 @@ private fun scheduledTaskMediaSummary(type: Int, paths: List<String>): String {
 
 private fun scheduledTaskTitle(task: ScheduledTaskItem): String {
     task.remark.trim().takeIf { it.isNotBlank() }?.let { return it }
+    if (task.targetType == ScheduledTaskSettings.TARGET_CLEAN) {
+        return "清理聊天记录 · " + if (task.cleanAll) "全部会话" else scheduledTaskTargetSummary(task)
+    }
+    if (task.targetType == ScheduledTaskSettings.TARGET_RESTART) return "重启微信"
     if (task.targetType == ScheduledTaskSettings.TARGET_MOMENTS) {
         return "朋友圈 · ${scheduledTaskMomentsTypeLabel(task.momentsType)}"
     }
@@ -26014,7 +26148,8 @@ private fun scheduledTaskSummary(task: ScheduledTaskItem): String {
     } else {
         "${scheduledTaskTimeText(task.planTime)} 等 ${planTimes.size} 个时间"
     }
-    val schedule = "$channel$timeSummary / $repeat$result"
+    val state = if (task.enabled) "" else "已停用 / "
+    val schedule = "$state$channel$timeSummary / $repeat$result"
     return if (task.remark.isBlank()) {
         schedule
     } else {
@@ -26024,6 +26159,8 @@ private fun scheduledTaskSummary(task: ScheduledTaskItem): String {
 }
 
 private fun scheduledTaskTypeSummary(task: ScheduledTaskItem): String {
+    if (task.targetType == ScheduledTaskSettings.TARGET_CLEAN) return "清理聊天记录"
+    if (task.targetType == ScheduledTaskSettings.TARGET_RESTART) return "重启微信"
     if (task.targetType == ScheduledTaskSettings.TARGET_MOMENTS) {
         return scheduledTaskMomentsTypeLabel(task.momentsType)
     }

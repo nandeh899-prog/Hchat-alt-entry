@@ -78,6 +78,8 @@ class ScheduledTaskRuntime(
 ) {
     private val settings = ScheduledTaskSettings(context.hostContext())
     private val scheduled = ConcurrentHashMap<String, Boolean>()
+    private val active = ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicBoolean>()
+    private val currentCancel = ThreadLocal<java.util.concurrent.atomic.AtomicBoolean>()
     @Volatile private var started = false
 
     fun start() {
@@ -88,6 +90,7 @@ class ScheduledTaskRuntime(
 
     fun shutdown() {
         started = false
+        active.values.forEach { it.set(true) }
         cancelAll()
     }
 
@@ -95,6 +98,12 @@ class ScheduledTaskRuntime(
     fun reload() {
         if (!started) return
         cancelAll()
+        val configured = settings.tasks().associateBy { it.id }
+        active.forEach { (id, cancel) ->
+            val latest = configured[id]
+            if (!settings.isEnabled() || latest == null || !latest.enabled ||
+                latest.status != ScheduledTaskSettings.STATUS_RUNNING) cancel.set(true)
+        }
         if (!settings.isEnabled()) return
         val now = System.currentTimeMillis()
         val nextTasks = ArrayList<ScheduledTaskItem>()
@@ -102,9 +111,17 @@ class ScheduledTaskRuntime(
         settings.tasks().forEach { stored ->
             var task = withPlanTimes(stored, ScheduledTaskSettings.normalizedPlanTimes(stored))
             if (task != stored) changed = true
+            if (active.containsKey(task.id)) {
+                nextTasks += task
+                return@forEach
+            }
             if (task.status == ScheduledTaskSettings.STATUS_RUNNING) {
                 task = task.copy(status = ScheduledTaskSettings.STATUS_PENDING)
                 changed = true
+            }
+            if (!task.enabled) {
+                nextTasks += task
+                return@forEach
             }
             if (task.planTime <= 0L) {
                 changed = true
@@ -113,7 +130,7 @@ class ScheduledTaskRuntime(
             if (task.repeatType == ScheduledTaskSettings.REPEAT_NONE) {
                 val eligibleTimes = task.planTimes.filter { planTime ->
                     planTime > now ||
-                        (task.sendOnTimeout && now - planTime < SINGLE_TIMEOUT_WINDOW_MS)
+                        (task.sendOnTimeout && now - planTime < task.timeoutWindowMinutes.coerceIn(1, 1440) * 60_000L)
                 }
                 if (eligibleTimes != task.planTimes) {
                     changed = true
@@ -166,13 +183,14 @@ class ScheduledTaskRuntime(
     fun executeNow(taskId: String): Boolean {
         if (!settings.isEnabled()) return false
         val task = settings.findTask(taskId) ?: return false
-        if (task.status == ScheduledTaskSettings.STATUS_RUNNING) return false
+        if (active.containsKey(taskId)) return false
         cancel(taskId)
         val running = ScheduledTaskSettings.normalizeForSave(task)
             .copy(status = ScheduledTaskSettings.STATUS_RUNNING)
+        active[taskId] = java.util.concurrent.atomic.AtomicBoolean(false)
         settings.saveTask(running)
         val job = Runnable {
-            val result = runCatching { sendTask(running) }.getOrElse {
+            val result = runCatching { runRegisteredTask(running) }.getOrElse {
                 logger("定时任务立即执行异常", it)
                 0 to expectedTargetCount(running)
             }
@@ -204,10 +222,11 @@ class ScheduledTaskRuntime(
         }
     }
 
+    @Synchronized
     private fun execute(taskId: String, expectedPlanTime: Long) {
         if (!settings.isEnabled()) return
         val task = settings.findTask(taskId) ?: return
-        if (task.planTime != expectedPlanTime || task.status == ScheduledTaskSettings.STATUS_RUNNING) return
+        if (active.containsKey(taskId) || !task.enabled || task.planTime != expectedPlanTime || task.status == ScheduledTaskSettings.STATUS_RUNNING) return
         val now = System.currentTimeMillis()
         if (now < task.planTime) {
             schedule(task, task.planTime - now)
@@ -219,11 +238,12 @@ class ScheduledTaskRuntime(
             return
         }
         val running = task.copy(status = ScheduledTaskSettings.STATUS_RUNNING)
+        active[taskId] = java.util.concurrent.atomic.AtomicBoolean(false)
         settings.saveTask(running)
         val wakeLock = acquireExecutionWakeLock()
         val job = Runnable {
             try {
-                val result = runCatching { sendTask(running) }.getOrElse {
+                val result = runCatching { runRegisteredTask(running) }.getOrElse {
                     logger("定时任务执行异常", it)
                     0 to expectedTargetCount(running)
                 }
@@ -238,7 +258,50 @@ class ScheduledTaskRuntime(
         }
     }
 
+    private fun runRegisteredTask(task: ScheduledTaskItem): Pair<Int, Int> {
+        val token = active[task.id] ?: return 0 to expectedTargetCount(task)
+        currentCancel.set(token)
+        return try {
+            if (token.get()) 0 to expectedTargetCount(task) else sendTask(task)
+        } finally {
+            currentCancel.remove()
+        }
+    }
+
+    private fun isCanceled(): Boolean =
+        currentCancel.get()?.get() == true || Thread.currentThread().isInterrupted
+
     private fun sendTask(task: ScheduledTaskItem): Pair<Int, Int> {
+        if (task.targetType == ScheduledTaskSettings.TARGET_CLEAN) {
+            val ids = if (task.cleanAll) {
+                WeChatApis.conversations()?.getRecentConversationUsernames(10000).orEmpty()
+                    .filterNot { com.aeonlab.toolkit.hooks.items.conversationgroup.ConversationGroupRuntime.isVirtualTalker(it) }
+            } else task.targetIds
+            if (ids.isEmpty()) return 0 to 1
+            val success = com.aeonlab.toolkit.hooks.api.conversation.ConversationCleanup.run(
+                ids, task.deleteConversation, currentCancel.get() ?: java.util.concurrent.atomic.AtomicBoolean(true)
+            )
+            return success to (ids.size - success)
+        }
+        if (task.targetType == ScheduledTaskSettings.TARGET_RESTART) {
+            val token = currentCancel.get() ?: return 0 to 1
+            return if (ScheduledLocalActions.restart(context.hostContext(), { token.get() || !started || !settings.isEnabled() }, logger)) 1 to 0 else 0 to 1
+        }
+        val rawItems = ScheduledTaskSettings.normalizedItems(task)
+        if (rawItems.none { ScheduledTaskSettings.isNetworkType(it.type) }) return sendPreparedTask(task)
+        val directory = File(context.hostContext().cacheDir, "scheduled/" + java.util.UUID.randomUUID())
+        try {
+            val items = rawItems.map {
+                if (ScheduledTaskSettings.isNetworkType(it.type)) ScheduledNetworkContent.resolve(it, directory, ::isCanceled)
+                else it
+            }
+            return sendPreparedTask(task.copy(items = items))
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    private fun sendPreparedTask(task: ScheduledTaskItem): Pair<Int, Int> {
         if (task.targetType == ScheduledTaskSettings.TARGET_MOMENTS) {
             return if (sendMomentsTask(task)) 1 to 0 else 0 to 1
         }
@@ -267,6 +330,7 @@ class ScheduledTaskRuntime(
         var success = 0
         var fail = 0
         task.targetIds.forEachIndexed { index, talker ->
+            if (isCanceled()) return success to (task.targetIds.size - success)
             val ok = sendToTalker(
                 task,
                 talker,
@@ -424,6 +488,7 @@ class ScheduledTaskRuntime(
         if (items.isEmpty()) return false
         val displayName = displayName(talker)
         items.forEachIndexed { index, item ->
+            if (isCanceled()) return false
             if (!sendItem(item, talker, displayName, messageApi, mediaApi)) return false
             if (index < items.lastIndex) {
                 sleep(itemIntervalSeconds * 1000L)
@@ -478,7 +543,14 @@ class ScheduledTaskRuntime(
 
     @Synchronized
     private fun finishTask(task: ScheduledTaskItem, success: Int, fail: Int) {
+        val canceled = active.remove(task.id)?.get() == true
         val latest = settings.findTask(task.id) ?: return
+        if (canceled) {
+            settings.saveTask(latest.copy(status = ScheduledTaskSettings.STATUS_PENDING))
+            reload()
+            return
+        }
+        notifyTaskResult(task, success, fail)
         val latestTimes = ScheduledTaskSettings.normalizedPlanTimes(latest)
         if (task.planTime !in latestTimes) {
             if (latest.status == ScheduledTaskSettings.STATUS_RUNNING) {
@@ -531,7 +603,9 @@ class ScheduledTaskRuntime(
 
     @Synchronized
     private fun finishImmediateTask(task: ScheduledTaskItem, success: Int, fail: Int) {
+        val canceled = active.remove(task.id)?.get() == true
         val latest = settings.findTask(task.id) ?: return
+        if (!canceled) notifyTaskResult(task, success, fail)
         settings.saveTask(
             latest.copy(
                 status = ScheduledTaskSettings.STATUS_PENDING,
@@ -541,6 +615,14 @@ class ScheduledTaskRuntime(
             )
         )
         reload()
+    }
+
+    private fun notifyTaskResult(task: ScheduledTaskItem, success: Int, fail: Int) {
+        if (!task.notifyResult || (task.notifyOnlyFailure && fail == 0)) return
+        WeChatApis.interaction().notifier()?.sendNotice(
+            "定时任务 · " + task.remark.ifBlank { "执行结果" },
+            "成功 $success，失败 $fail", "", true, false
+        )
     }
 
     private fun withPlanTimes(task: ScheduledTaskItem, values: List<Long>): ScheduledTaskItem {
@@ -586,8 +668,7 @@ class ScheduledTaskRuntime(
         val lateness = (now - task.planTime).coerceAtLeast(0L)
         if (lateness <= ON_TIME_GRACE_MS) return true
         if (!task.sendOnTimeout) return false
-        return task.repeatType != ScheduledTaskSettings.REPEAT_NONE ||
-            lateness < SINGLE_TIMEOUT_WINDOW_MS
+        return lateness < task.timeoutWindowMinutes.coerceIn(1, 1440) * 60_000L
     }
 
     private fun acquireExecutionWakeLock(): PowerManager.WakeLock? {
@@ -623,7 +704,12 @@ class ScheduledTaskRuntime(
     private fun sleep(delayMs: Long) {
         if (delayMs <= 0L) return
         try {
-            Thread.sleep(min(delayMs, MAX_SLEEP_MS))
+            val deadline = android.os.SystemClock.elapsedRealtime() + min(delayMs, MAX_SLEEP_MS)
+            while (!isCanceled()) {
+                val remaining = deadline - android.os.SystemClock.elapsedRealtime()
+                if (remaining <= 0L) break
+                Thread.sleep(min(remaining, 250L))
+            }
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
         }

@@ -118,6 +118,39 @@ public final class WeChatMessageStoreApi {
         }
     }
 
+    /**
+     * 检查会话在全部已确认消息表中是否仍有记录；无法核实时返回 null。
+     * 供清理后删除会话使用，不能将查询失败当作清理完成。
+     */
+    public Boolean hasConversationMessagesOrNull(String talker) {
+        if (TextUtils.isEmpty(talker) || databaseApi == null) return null;
+        List<String> tables = outgoingMessageTablesOrNull();
+        if (tables == null || tables.isEmpty()) return null;
+        boolean checked = false;
+        for (String table : tables) {
+            String quoted = quoteMessageTable(table);
+            if (TextUtils.isEmpty(quoted)) return null;
+            Boolean valid = hasOutgoingMessageColumns(quoted);
+            if (!Boolean.TRUE.equals(valid)) return null;
+            Cursor cursor = databaseApi.rawQuery(
+                    "SELECT 1 FROM " + quoted + " WHERE talker=? LIMIT 1",
+                    new String[]{talker});
+            if (cursor == null) return null;
+            try {
+                checked = true;
+                if (cursor.moveToFirst()) return true;
+            } catch (Throwable e) {
+                log("清理结果核实失败: " + e.getMessage());
+                return null;
+            } finally {
+                try {
+                    cursor.close();
+                } catch (Throwable ignored) {}
+            }
+        }
+        return checked ? Boolean.FALSE : null;
+    }
+
     public WeChatMessage getMessageById(long msgId) {
         if (msgId <= 0L) return null;
         for (String table : messageTables()) {

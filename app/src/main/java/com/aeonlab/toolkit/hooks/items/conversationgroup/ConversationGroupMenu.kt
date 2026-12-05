@@ -107,6 +107,29 @@ internal object ConversationGroupMenu {
         ids: List<String>,
         onChanged: () -> Unit
     ) {
+        VoiceForwardMiuixDialog.showListChoices(
+            activity = activity,
+            title = "批量删除消息",
+            summary = "选择清理方式",
+            choices = listOf(
+                "仅清空聊天记录" to "保留首页会话项",
+                "清空记录并删除会话" to "确认记录清空后删除首页会话项，不删除联系人或退出群聊"
+            ),
+            onSelected = { index ->
+                activity.window.decorView.postOnAnimation {
+                    chooseClearMessages(activity, ids, index == 1, onChanged)
+                }
+            },
+            onDismiss = {}
+        )
+    }
+
+    private fun chooseClearMessages(
+        activity: Activity,
+        ids: List<String>,
+        deleteConversation: Boolean,
+        onChanged: () -> Unit
+    ) {
         val context = activity.applicationContext
         showConversationPicker(
             activity = activity,
@@ -118,7 +141,9 @@ internal object ConversationGroupMenu {
             VoiceForwardMiuixDialog.showConfirm(
                 activity = activity,
                 title = "清空聊天记录",
-                message = "将清空所选 ${selectedIds.size} 个会话的本地聊天记录，联系人、群聊和聊天分组归属不会删除。此操作无法撤销。",
+                message = "将清空所选 ${selectedIds.size} 个会话的本地聊天记录。" +
+                    (if (deleteConversation) "确认清空后同时删除首页会话项。" else "") +
+                    "联系人、群聊和聊天分组归属不会删除。此操作无法撤销。",
                 onResult = { confirmed ->
                     if (!confirmed) return@showConfirm
                     runBatch(
@@ -126,25 +151,16 @@ internal object ConversationGroupMenu {
                         "批量删除消息",
                         "正在清空聊天记录...",
                         task = { canceled ->
-                            val store = WeChatApis.messageStore()
-                            val currentIds = ids.toSet()
-                            val existingIds = WeChatApis.conversations()
-                                ?.getRecentConversationUsernames(10000)
-                                .orEmpty()
-                                .toHashSet()
-                            val targets = selectedIds.filter {
-                                it in currentIds && it in existingIds &&
-                                    !ConversationGroupRuntime.isVirtualTalker(it)
+                            val valid = selectedIds.all {
+                                it in ids && !ConversationGroupRuntime.isVirtualTalker(it)
                             }
-                            var submitted = 0
-                            targets.chunked(CLEAR_BATCH_SIZE).forEach { batch ->
-                                if (canceled.get()) return@forEach
-                                if (store?.clearConversationMessages(batch) == true) {
-                                    submitted += batch.size
-                                }
-                                if (!canceled.get()) Thread.sleep(BATCH_INTERVAL_MS)
-                            }
-                            BatchResult(submitted, selectedIds.size, "清理请求提交")
+                            val success = if (valid) {
+                                com.aeonlab.toolkit.hooks.api.conversation.ConversationCleanup.run(
+                                    selectedIds, deleteConversation, canceled
+                                )
+                            } else 0
+                            BatchResult(success, selectedIds.size,
+                                if (deleteConversation) "清空并删除会话" else "清空聊天记录")
                         },
                         onComplete = { result ->
                             onChanged()

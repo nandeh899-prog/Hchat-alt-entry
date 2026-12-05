@@ -10,7 +10,11 @@ import kotlin.random.Random
 
 data class ScheduledTaskContentItem(
     val type: Int,
-    val value: String
+    val value: String,
+    val method: String = "GET",
+    val postBody: String = "",
+    val jsonPath: String = "",
+    val backupUrls: List<String> = emptyList()
 )
 
 data class ScheduledTaskItem(
@@ -35,7 +39,13 @@ data class ScheduledTaskItem(
     val momentsType: Int = ScheduledTaskSettings.MOMENTS_TEXT,
     val items: List<ScheduledTaskContentItem> = emptyList(),
     val sendChannel: Int = ScheduledTaskSettings.SEND_CHANNEL_MODULE,
-    val planTimes: List<Long> = emptyList()
+    val planTimes: List<Long> = emptyList(),
+    val enabled: Boolean = true,
+    val timeoutWindowMinutes: Int = 30,
+    val cleanAll: Boolean = false,
+    val deleteConversation: Boolean = false,
+    val notifyResult: Boolean = false,
+    val notifyOnlyFailure: Boolean = true
 )
 
 class ScheduledTaskSettings(context: Context?) {
@@ -90,8 +100,16 @@ class ScheduledTaskSettings(context: Context?) {
         const val TYPE_FAVORITE = 7
         const val TYPE_SELECTED_MESSAGE = 8
 
+        const val TYPE_NET_TEXT = 9
+        const val TYPE_NET_IMAGE = 10
+        const val TYPE_NET_VIDEO = 11
+        const val TYPE_NET_VOICE = 12
+        const val TYPE_NET_EMOJI = 13
+
         const val TARGET_CHAT = 0
         const val TARGET_MOMENTS = 1
+        const val TARGET_CLEAN = 2
+        const val TARGET_RESTART = 3
 
         const val SEND_CHANNEL_MODULE = 0
         const val SEND_CHANNEL_OFFICIAL = 1
@@ -172,7 +190,13 @@ class ScheduledTaskSettings(context: Context?) {
                                 items = parseContentItems(obj.optJSONArray("items")),
                                 sendChannel = obj.optInt("sendChannel", SEND_CHANNEL_MODULE)
                                     .takeIf { sendChannelIsValid(it) } ?: SEND_CHANNEL_MODULE,
-                                planTimes = planTimes
+                                planTimes = planTimes,
+                                enabled = obj.optBoolean("enabled", true),
+                                timeoutWindowMinutes = obj.optInt("timeoutWindowMinutes", 30).coerceIn(1, 1440),
+                                cleanAll = obj.optBoolean("cleanAll", false),
+                                deleteConversation = obj.optBoolean("deleteConversation", false),
+                                notifyResult = obj.optBoolean("notifyResult", false),
+                                notifyOnlyFailure = obj.optBoolean("notifyOnlyFailure", true)
                             )
                         )
                     }
@@ -209,6 +233,10 @@ class ScheduledTaskSettings(context: Context?) {
                         put(JSONObject().apply {
                             put("type", item.type)
                             put("value", item.value)
+                            put("method", item.method)
+                            put("postBody", item.postBody)
+                            put("jsonPath", item.jsonPath)
+                            put("backupUrls", JSONArray(item.backupUrls))
                         })
                     }
                 })
@@ -223,6 +251,12 @@ class ScheduledTaskSettings(context: Context?) {
                 obj.put("intervalSeconds", task.intervalSeconds.coerceIn(0, 3600))
                 obj.put("mediaIntervalSeconds", task.mediaIntervalSeconds.coerceIn(0, 3600))
                 obj.put("sendOnTimeout", task.sendOnTimeout)
+                obj.put("enabled", task.enabled)
+                obj.put("cleanAll", task.cleanAll)
+                obj.put("deleteConversation", task.deleteConversation)
+                obj.put("notifyResult", task.notifyResult)
+                obj.put("notifyOnlyFailure", task.notifyOnlyFailure)
+                obj.put("timeoutWindowMinutes", task.timeoutWindowMinutes.coerceIn(1, 1440))
                 obj.put("status", task.status.ifBlank { STATUS_PENDING })
                 obj.put("lastExecutedTime", task.lastExecutedTime.coerceAtLeast(0L))
                 obj.put("lastSuccessCount", task.lastSuccessCount.coerceAtLeast(0))
@@ -279,7 +313,7 @@ class ScheduledTaskSettings(context: Context?) {
                 targetType = targetType,
                 momentsType = momentsType,
                 sendChannel = sendChannel,
-                targetIds = if (targetType == TARGET_CHAT) {
+                targetIds = if (targetType == TARGET_CHAT || targetType == TARGET_CLEAN) {
                     task.targetIds.map { it.trim() }.filter { it.isNotBlank() }.distinct()
                 } else {
                     emptyList()
@@ -397,7 +431,7 @@ class ScheduledTaskSettings(context: Context?) {
             return rawItems.mapNotNull { item ->
                 val type = item.type.takeIf { scheduledTypeIsValid(it) } ?: TYPE_TEXT
                 val value = item.value.trim()
-                if (value.isBlank()) null else ScheduledTaskContentItem(type, value)
+                if (value.isBlank()) null else item.copy(type = type, value = value)
             }
         }
 
@@ -408,8 +442,10 @@ class ScheduledTaskSettings(context: Context?) {
             return rawItems.map { it.trim() }.filter { it.isNotBlank() }
         }
 
+        fun isNetworkType(type: Int): Boolean = type in TYPE_NET_TEXT..TYPE_NET_EMOJI
+
         fun scheduledTypeUsesText(type: Int): Boolean {
-            return type == TYPE_TEXT || type == TYPE_XML
+            return type == TYPE_TEXT || type == TYPE_XML || isNetworkType(type)
         }
 
         fun scheduledTypeUsesMedia(type: Int): Boolean {
@@ -417,11 +453,11 @@ class ScheduledTaskSettings(context: Context?) {
         }
 
         fun scheduledTypeIsValid(type: Int): Boolean {
-            return type in TYPE_TEXT..TYPE_SELECTED_MESSAGE
+            return type in TYPE_TEXT..TYPE_NET_EMOJI
         }
 
         fun targetTypeIsValid(type: Int): Boolean {
-            return type == TARGET_CHAT || type == TARGET_MOMENTS
+            return type in TARGET_CHAT..TARGET_RESTART
         }
 
         fun sendChannelIsValid(channel: Int): Boolean {
@@ -492,7 +528,11 @@ class ScheduledTaskSettings(context: Context?) {
                     val type = obj.optInt("type", TYPE_TEXT)
                     val value = obj.optString("value").trim()
                     if (scheduledTypeIsValid(type) && value.isNotBlank()) {
-                        add(ScheduledTaskContentItem(type, value))
+                        add(ScheduledTaskContentItem(type, value,
+                            obj.optString("method", "GET"),
+                            obj.optString("postBody", ""),
+                            obj.optString("jsonPath", ""),
+                            parseStringArray(obj.optJSONArray("backupUrls"))))
                     }
                 }
             }

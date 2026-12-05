@@ -229,6 +229,7 @@ WeChatApis.message().store().getMessagesBefore(talker, createTime, 50);
 WeChatApis.message().store().getMessagesBetween(talker, startTime, endTime, 100);
 WeChatApis.message().store().getOutgoingMessages(startTime, endTime);
 WeChatApis.message().store().getOutgoingMessagesOrNull(startTime, endTime);
+WeChatApis.message().store().hasConversationMessagesOrNull(talker);
 WeChatApis.message().store().clearConversationMessages(talker);
 WeChatApis.message().store().clearConversationMessages(talkers);
 ```
@@ -995,3 +996,5 @@ sh ./gradlew :app:assembleRelease --no-daemon --no-watch-fs \
 ```text
 dist/Hchat-release-signed.apk
 ```
+
+`hasConversationMessagesOrNull(talker)` 返回三态：`true` 表示仍有消息，`false` 表示已核实的候选表均为空，`` 表示无法核实；候选表结构不符必须返回未知，不能把查询失败解释为空。后台公共服务 `ConversationCleanup.run(ids, deleteConversation, canceled)` 先验证全部目标，再串行清理并最多等待 120 秒确认消息为空，之后才按参数删除会话。未知、超时或取消时保留会话。返回值为完成所请求动作的目标数；取消不能撤销已提交的原生清理。本轮数据库行为尚待 User 999 实机验收。
