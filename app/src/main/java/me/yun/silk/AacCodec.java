@@ -245,10 +245,20 @@ public class AacCodec {
         SilkCodec codec,
         int hz
     ) {
-        if (isOggOpusFile(audioPath) || codec.getFileType(audioPath) == 5) {
+        int fileType = codec.getFileType(audioPath);
+        if (isOggOpusFile(audioPath) || fileType == 5) {
             return oggToSilkCompat(audioPath, silkPath, codec, hz);
         }
-        return codec.autoToSilk(audioPath, silkPath, hz);
+        // 视频容器先提取音轨，再按目标采样率编码。
+        if (fileType == 7 || fileType == 8) {
+            return mp4ToSilk(audioPath, silkPath, codec, hz);
+        }
+        int result = codec.autoToSilk(audioPath, silkPath, hz);
+        if (result != 0 && fileType == 0 && !Thread.currentThread().isInterrupted()) {
+            new File(silkPath).delete();
+            return mp4ToSilk(audioPath, silkPath, codec, hz);
+        }
+        return result;
     }
 
     private static DecodeResult decodeAacFileWithInfo(String aacPath, String pcmPath, AacCallback callback) {

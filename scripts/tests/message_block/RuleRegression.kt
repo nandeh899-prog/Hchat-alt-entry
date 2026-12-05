@@ -2,7 +2,7 @@ package com.aeonlab.toolkit.hooks.items.messageblock
 
 import android.content.Context
 import com.aeonlab.toolkit.hooks.api.model.WeChatParsedMessage
-import com.aeonlab.toolkit.preferences.HchatStorage
+import com.aeonlab.toolkit.preferences.AeonLabStorage
 
 class MessageBlockSettingsProvider
 private var checks = 0
@@ -24,8 +24,8 @@ private fun configure(
     bindings: List<MessageBlockBinding>, templates: List<MessageBlockTemplate> = emptyList(),
     defaultRule: MessageBlockDefaultRule = MessageBlockSettings.defaultRule(group = true)
 ) {
-    HchatStorage.store.values.clear()
-    HchatStorage.store.edit()
+    AeonLabStorage.store.values.clear()
+    AeonLabStorage.store.edit()
         .putString(MessageBlockSettings.KEY_TEMPLATES, MessageBlockSettings.encodeTemplates(templates))
         .putString(MessageBlockSettings.KEY_BINDINGS, MessageBlockSettings.encodeBindings(bindings))
         .putString(MessageBlockSettings.KEY_DEFAULT_GROUP, MessageBlockSettings.encodeDefaultRule(defaultRule, group = true))
@@ -117,5 +117,23 @@ fun main() {
     check(freshMember.targetId == "room@chatroom/new" && freshMember.templateIds == setOf("base") && !freshMember.customRules) {
         "新增群成员仍规范化成员键并使用默认模板"
     }; checks++
+    configure(listOf(binding.copy(typeAll = true)))
+    AeonLabStorage.store.edit().putBoolean(MessageBlockSettings.KEY_ENABLE, true).commit()
+    val install = MessageBlockFeature::class.java.getDeclaredMethod(
+        "installBlockHook", com.aeonlab.toolkit.hooks.core.FeatureContext::class.java
+    ).apply { isAccessible = true }
+    check(install.invoke(feature, com.aeonlab.toolkit.hooks.core.FeatureContext()) == true)
+    val callback = com.aeonlab.toolkit.hooks.core.HookRegistry.callbacks.single()
+    val param = com.aeonlab.toolkit.xposed.compat.XC_MethodHook.MethodHookParam()
+    param.args = arrayOf(image)
+    callback.callBeforeHook(param)
+    check(param.isOverridden()) { "屏蔽命中必须显式跳过微信原方法" }
+    checks++
+    AeonLabStorage.store.edit().putBoolean(MessageBlockSettings.KEY_ENABLE, false).commit()
+    val allowed = com.aeonlab.toolkit.xposed.compat.XC_MethodHook.MethodHookParam()
+    allowed.args = arrayOf(image)
+    callback.callBeforeHook(allowed)
+    check(!allowed.isOverridden()) { "关闭屏蔽后必须放行原方法" }
+    checks++
     println("MessageBlock rules: $checks assertions passed")
 }

@@ -1,7 +1,7 @@
 package com.aeonlab.toolkit.hooks.core
 
 import android.content.Context
-import de.robv.android.xposed.XC_MethodHook
+import com.aeonlab.toolkit.xposed.compat.XC_MethodHook
 import java.lang.reflect.Method
 
 open class BaseFeature {
@@ -17,7 +17,7 @@ class FeatureContext {
     fun dexFinder(): Finder = Finder()
     fun eventBus(): EventBus = EventBus()
 }
-class Finder { val addMsgClasses: List<Class<*>>? = null }
+class Finder { val addMsgClasses: List<Class<*>>? = listOf(FakeMessageEntry::class.java) }
 class EventBus { fun post(event: Any) {} }
 object DexInstallScheduler {
     enum class Stage { WARMUP }
@@ -25,5 +25,8 @@ object DexInstallScheduler {
 }
 object HookRegistry {
     fun get(): HookRegistry = this
-    fun hook(method: Method, callback: XC_MethodHook) {}
+    val callbacks = mutableListOf<XC_MethodHook>()
+    fun hook(method: Method, callback: XC_MethodHook) { callbacks += callback }
 }
+
+class FakeMessageEntry { fun receive(message: com.aeonlab.toolkit.hooks.api.model.WeChatParsedMessage) {} }

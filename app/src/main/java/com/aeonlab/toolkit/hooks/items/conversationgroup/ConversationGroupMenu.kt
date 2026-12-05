@@ -350,6 +350,7 @@ internal object ConversationGroupMenu {
                     SendContentType.TEXT -> sendText(activity, ids)
                     SendContentType.IMAGE,
                     SendContentType.VOICE,
+                    SendContentType.VIDEO_VOICE,
                     SendContentType.VIDEO,
                     SendContentType.EMOJI,
                     SendContentType.FILE -> chooseAndSendFile(activity, ids, type)
@@ -397,6 +398,10 @@ internal object ConversationGroupMenu {
         ids: List<String>,
         type: SendContentType
     ) {
+        if (type == SendContentType.VIDEO_VOICE) {
+            chooseAndSendVideoVoice(activity, ids)
+            return
+        }
         val context = activity.applicationContext
         ConversationGroupSendPicker.launch(
             activity = activity,
@@ -432,6 +437,59 @@ internal object ConversationGroupMenu {
                     BatchResult(success, ids.size, "发送${type.title}")
                 },
                 onComplete = { result -> toastBatch(activity, result) }
+            )
+        }
+    }
+
+    private fun chooseAndSendVideoVoice(activity: Activity, ids: List<String>) {
+        val targets = ids.map { it.trim() }.distinct()
+        if (targets.isEmpty() || targets.any {
+                it.isBlank() || ConversationGroupRuntime.isVirtualTalker(it)
+            }) {
+            toast(activity, "发送目标无效，请重新选择")
+            return
+        }
+        val context = activity.applicationContext
+        ConversationGroupSendPicker.launch(activity, "video/*", "选择视频转语音") { picked ->
+            picked ?: return@launch
+            runBatch(
+                activity, "视频转语音", "正在提取视频音轨并发送...",
+                task = { canceled ->
+                    var source: java.io.File? = null
+                    var silk: java.io.File? = null
+                    var success = 0
+                    try {
+                        if (canceled.get()) throw java.util.concurrent.CancellationException()
+                        val voices = WeChatApis.media()?.voices()
+                            ?: error("语音接口尚未就绪")
+                        check(voices.canSendSilently()) { "语音接口尚未就绪" }
+                        val materialized = ConversationGroupSendPicker.materialize(context, picked)
+                        source = java.io.File(materialized.path)
+                        if (canceled.get()) throw java.util.concurrent.CancellationException()
+                        val output = java.io.File.createTempFile("video_voice_", ".silk", context.cacheDir)
+                        silk = output
+                        val bridge = com.aeonlab.toolkit.media.AudioTransformBridge()
+                        val code = bridge.autoToSilk(
+                            materialized.path, output.absolutePath, 24000
+                        )
+                        if (canceled.get()) throw java.util.concurrent.CancellationException()
+                        check(code == 0 && output.length() > 0L) {
+                            "视频音轨转换失败（$code），请确认视频包含可解码的音轨"
+                        }
+                        for ((index, talker) in targets.withIndex()) {
+                            if (canceled.get()) break
+                            if (voices.send(talker, output.absolutePath)) success++
+                            if (index < targets.lastIndex && !canceled.get()) {
+                                Thread.sleep(SEND_INTERVAL_MS)
+                            }
+                        }
+                        BatchResult(success, targets.size, "视频转语音")
+                    } finally {
+                        silk?.delete()
+                        source?.delete()
+                    }
+                },
+                onComplete = { toastBatch(activity, it) }
             )
         }
     }
@@ -1287,6 +1345,7 @@ internal object ConversationGroupMenu {
         TEXT("文字", "输入文字后批量发送"),
         IMAGE("图片", "选择图片并按原图发送", "image/*"),
         VOICE("语音", "选择音频并转换为微信语音发送", "audio/*"),
+        VIDEO_VOICE("视频转语音", "提取视频音轨并转换为微信语音发送", "video/*"),
         VIDEO("视频", "选择本地视频发送", "video/*"),
         EMOJI("表情", "选择图片作为微信表情发送", "image/*"),
         FILE("文件", "选择任意文件作为附件发送", "*/*"),

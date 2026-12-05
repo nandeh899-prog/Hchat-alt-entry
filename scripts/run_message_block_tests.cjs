@@ -31,7 +31,7 @@ function run(args) {
     process.stderr.write(result.stderr || '');
     if (result.error || result.status !== 0) throw result.error || new Error('JVM check failed: ' + result.status);
 }
-const source = 'app/src/main/java/h/Hchat/';
+const source = 'app/src/main/java/com/aeonlab/toolkit/';
 const tests = 'scripts/tests/message_block/';
 // Compile the actual UI selection helpers without loading the Compose screen.
 // Only file-private visibility changes; the builder/normalizer bodies come from production.
@@ -51,7 +51,10 @@ run(['-Xmx256m', '-cp', compiler.join(path.delimiter), 'org.jetbrains.kotlin.cli
     '-no-stdlib', '-no-reflect', '-classpath', [stdlib, json].join(path.delimiter), '-d', artifact, selection,
     ...['hooks/items/messageblock/MessageBlockFeature.kt', 'hooks/items/messageblock/MessageBlockSettings.kt',
         'hooks/api/model/WeChatMessage.kt', 'hooks/api/model/WeChatMessageTypes.kt',
-        'hooks/api/model/WeChatParsedMessage.kt'].map(file => source + file),
-    ...fs.readdirSync(path.join(root, tests)).filter(file => file.endsWith('.kt')).map(file => tests + file)]);
+        'hooks/api/model/WeChatParsedMessage.kt',
+        'xposed/compat/XC_MethodHook.kt', 'xposed/compat/XCallback.kt'].map(file => source + file),
+    ...fs.readdirSync(path.join(root, tests)).filter(file =>
+        file.endsWith('.kt') && !['XposedStub.kt', 'XCallbackStub.kt'].includes(file)
+    ).map(file => tests + file)]);
 run(['-cp', [artifact, stdlib, json].join(path.delimiter), 'com.aeonlab.toolkit.hooks.items.messageblock.RuleRegressionKt']);
 console.log('Test artifacts: ' + output);

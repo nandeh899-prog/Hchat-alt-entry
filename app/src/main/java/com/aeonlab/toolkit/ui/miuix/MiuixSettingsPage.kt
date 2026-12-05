@@ -2316,7 +2316,7 @@ private object AudioTransformDocumentBridge {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             activity.startActivityForResult(
-                Intent.createChooser(fallback, "选择音频文件"),
+                Intent.createChooser(fallback, "选择音频或视频文件"),
                 AUDIO_TRANSFORM_INPUT_REQUEST_CODE
             )
         }
@@ -24826,17 +24826,17 @@ private fun formatAudioTransformTime(millis: Long): String {
 }
 
 private fun audioTransformModeOptions(): List<PopupChoice<String>> = listOf(
-    PopupChoice("任意音频转silk保存", AudioTransformSettings.MODE_AUDIO_TO_SILK_SAVE.toString()),
-    PopupChoice("任意音频转silk发送", AudioTransformSettings.MODE_AUDIO_TO_SILK_SEND.toString()),
+    PopupChoice("音频/视频转 SILK 保存", AudioTransformSettings.MODE_AUDIO_TO_SILK_SAVE.toString()),
+    PopupChoice("音频/视频转语音发送", AudioTransformSettings.MODE_AUDIO_TO_SILK_SEND.toString()),
     PopupChoice("Silk 转 MP3 保存", AudioTransformSettings.MODE_SILK_TO_MP3_SAVE.toString()),
     PopupChoice("Silk 转 M4A 保存", AudioTransformSettings.MODE_SILK_TO_M4A_SAVE.toString())
 )
 
 private fun audioTransformModeSummary(mode: Int): String = when (mode) {
-    AudioTransformSettings.MODE_AUDIO_TO_SILK_SEND -> "把任意音频转成微信语音并直接发送"
+    AudioTransformSettings.MODE_AUDIO_TO_SILK_SEND -> "提取音频或视频音轨，转成微信语音并发送"
     AudioTransformSettings.MODE_SILK_TO_MP3_SAVE -> "把 Silk 语音导出为 MP3 文件"
     AudioTransformSettings.MODE_SILK_TO_M4A_SAVE -> "把 Silk 语音导出为 M4A 文件"
-    else -> "把任意音频转成 Silk 并保存到本地"
+    else -> "提取音频或视频音轨，转成 SILK 并保存"
 }
 
 private fun audioTransformValidateInput(
