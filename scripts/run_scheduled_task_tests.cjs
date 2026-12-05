@@ -44,12 +44,50 @@ fun main() {
         exchange.sendResponseHeaders(200, 3)
         exchange.responseBody.use { it.write(data) }
     }
+    server.createContext("/redirect") { exchange ->
+        exchange.responseHeaders.add("Location", "/text")
+        exchange.sendResponseHeaders(302, -1)
+        exchange.close()
+    }
+    server.createContext("/ua") { exchange ->
+        val ok = exchange.requestHeaders.getFirst("User-Agent") == "Mozilla/5.0"
+        val data = (if (ok) "ua-ok" else "blocked").toByteArray()
+        exchange.sendResponseHeaders(if (ok) 200 else 403, data.size.toLong())
+        exchange.responseBody.use { it.write(data) }
+    }
+    server.createContext("/loop") { exchange ->
+        exchange.responseHeaders.add("Location", "/loop")
+        exchange.sendResponseHeaders(302, -1)
+        exchange.close()
+    }
+    server.createContext("/post302") { exchange ->
+        exchange.requestBody.close()
+        exchange.responseHeaders.add("Location", "/method")
+        exchange.sendResponseHeaders(302, -1)
+        exchange.close()
+    }
+    server.createContext("/post307") { exchange ->
+        exchange.requestBody.close()
+        exchange.responseHeaders.add("Location", "/method")
+        exchange.sendResponseHeaders(307, -1)
+        exchange.close()
+    }
+    server.createContext("/method") { exchange ->
+        val data = (exchange.requestMethod + ":" + exchange.requestBody.bufferedReader().readText()).toByteArray()
+        exchange.sendResponseHeaders(200, data.size.toLong())
+        exchange.responseBody.use { it.write(data) }
+    }
     server.start()
     val directory = kotlin.io.path.createTempDirectory("scheduled-regression").toFile()
     try {
         val base = "http://127.0.0.1:\${server.address.port}"
         val resolved = ScheduledNetworkContent.resolve(network.copy(value = base + "/text", method = "GET"), directory) { false }
         verify(resolved.type == 0 && resolved.value == "resolved")
+        verify(ScheduledNetworkContent.resolve(network.copy(value = base + "/redirect", method = "GET"), directory) { false }.value == "resolved")
+        verify(ScheduledNetworkContent.resolve(network.copy(value = base + "/ua", method = "GET", jsonPath = ""), directory) { false }.value == "ua-ok")
+        verify(ScheduledNetworkContent.resolve(network.copy(value = base + "/post302", jsonPath = ""), directory) { false }.value == "GET:")
+        verify(ScheduledNetworkContent.resolve(network.copy(value = base + "/post307", jsonPath = ""), directory) { false }.value == "POST:" + network.postBody)
+        verify(runCatching { ScheduledNetworkContent.resolve(network.copy(value = base + "/loop", backupUrls = emptyList()), directory) { false } }.exceptionOrNull()?.cause?.message?.contains("循环跳转") == true)
         val backup = ScheduledNetworkContent.resolve(network.copy(value = "invalid://source", method = "GET", backupUrls = listOf(base + "/text")), directory) { false }
         verify(backup.value == "resolved")
         val media = ScheduledNetworkContent.resolve(ScheduledTaskContentItem(10, base + "/media"), directory) { false }

@@ -208,6 +208,7 @@ class ScheduledTaskRuntime(
             logger("定时任务公共调度不可用", null)
             return
         }
+        if (task.targetType == ScheduledTaskSettings.TARGET_RESTART) com.aeonlab.toolkit.utils.HLog.i("[AeonLab:ScheduledTask] 注册重启任务 plan=${task.planTime} delay=$delayMs")
         val key = scheduleKey(task.id)
         cancel(task.id)
         scheduled[key] = true
@@ -218,6 +219,7 @@ class ScheduledTaskRuntime(
             now + delayMs.coerceAtLeast(0L)
         }
         taskApi.runOnMainAtExact(key, triggerAtMillis) {
+            if (task.targetType == ScheduledTaskSettings.TARGET_RESTART) com.aeonlab.toolkit.utils.HLog.i("[AeonLab:ScheduledTask] 重启任务定时回调已触发")
             execute(task.id, task.planTime)
         }
     }
@@ -259,6 +261,7 @@ class ScheduledTaskRuntime(
     }
 
     private fun runRegisteredTask(task: ScheduledTaskItem): Pair<Int, Int> {
+        if (task.targetType == ScheduledTaskSettings.TARGET_RESTART) com.aeonlab.toolkit.utils.HLog.i("[AeonLab:ScheduledTask] 重启任务进入后台执行")
         val token = active[task.id] ?: return 0 to expectedTargetCount(task)
         currentCancel.set(token)
         return try {
@@ -543,6 +546,7 @@ class ScheduledTaskRuntime(
 
     @Synchronized
     private fun finishTask(task: ScheduledTaskItem, success: Int, fail: Int) {
+        if (task.targetType == ScheduledTaskSettings.TARGET_RESTART) com.aeonlab.toolkit.utils.HLog.i("[AeonLab:ScheduledTask] 重启任务提交结果 成功=$success 失败=$fail")
         val canceled = active.remove(task.id)?.get() == true
         val latest = settings.findTask(task.id) ?: return
         if (canceled) {
@@ -603,6 +607,7 @@ class ScheduledTaskRuntime(
 
     @Synchronized
     private fun finishImmediateTask(task: ScheduledTaskItem, success: Int, fail: Int) {
+        if (task.targetType == ScheduledTaskSettings.TARGET_RESTART) com.aeonlab.toolkit.utils.HLog.i("[AeonLab:ScheduledTask] 重启任务提交结果 成功=$success 失败=$fail")
         val canceled = active.remove(task.id)?.get() == true
         val latest = settings.findTask(task.id) ?: return
         if (!canceled) notifyTaskResult(task, success, fail)

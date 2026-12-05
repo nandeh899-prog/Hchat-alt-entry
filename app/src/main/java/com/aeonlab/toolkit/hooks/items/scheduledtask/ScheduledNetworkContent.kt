@@ -16,18 +16,7 @@ internal object ScheduledNetworkContent {
                 var file: File? = null
                 var connection: HttpURLConnection? = null
                 try {
-                    val uri = URI(address.trim())
-                    require(uri.scheme == "https" || uri.scheme == "http") { "仅支持 HTTP/HTTPS" }
-                    connection = uri.toURL().openConnection() as HttpURLConnection
-                    connection.connectTimeout = 15_000
-                    connection.readTimeout = 30_000
-                    connection.requestMethod = if (item.type == ScheduledTaskSettings.TYPE_NET_TEXT) item.method else "GET"
-                    if (connection.requestMethod == "POST") {
-                        connection.doOutput = true
-                        connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                        connection.outputStream.use { it.write(item.postBody.toByteArray(Charsets.UTF_8)) }
-                    }
-                    require(connection.responseCode in 200..299) { "HTTP ${connection.responseCode}" }
+                    connection = openFollowingRedirects(address, item, canceled)
                     if (item.type == ScheduledTaskSettings.TYPE_NET_TEXT) {
                         val started = System.nanoTime()
                         val text = connection.inputStream.bufferedReader().use { reader ->
@@ -82,6 +71,47 @@ internal object ScheduledNetworkContent {
             }
         }
         throw IllegalStateException("主源及备用源均失败", failure)
+    }
+
+    private fun openFollowingRedirects(
+        address: String, item: ScheduledTaskContentItem, canceled: () -> Boolean
+    ): HttpURLConnection {
+        var uri = URI(address.trim())
+        var method = if (item.type == ScheduledTaskSettings.TYPE_NET_TEXT) item.method else "GET"
+        val visited = HashSet<URI>()
+        repeat(6) {
+            if (canceled() || Thread.currentThread().isInterrupted) throw InterruptedException("网络任务已取消")
+            require(uri.scheme == "https" || uri.scheme == "http") { "仅支持 HTTP/HTTPS" }
+            require(visited.add(uri)) { "网络请求发生循环跳转" }
+            val connection = uri.toURL().openConnection() as HttpURLConnection
+            try {
+                connection.connectTimeout = 15_000
+                connection.readTimeout = 30_000
+                connection.instanceFollowRedirects = false
+                connection.setRequestProperty("User-Agent", "Mozilla/5.0")
+                connection.requestMethod = method
+                if (method == "POST") {
+                    connection.doOutput = true
+                    connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    connection.outputStream.use { it.write(item.postBody.toByteArray(Charsets.UTF_8)) }
+                }
+                val status = connection.responseCode
+                if (status in listOf(301, 302, 303, 307, 308)) {
+                    val location = connection.getHeaderField("Location")
+                    require(!location.isNullOrBlank()) { "HTTP $status 缺少跳转地址" }
+                    uri = uri.resolve(location)
+                    if (status == 303 || ((status == 301 || status == 302) && method == "POST")) method = "GET"
+                    connection.disconnect()
+                } else {
+                    require(status in 200..299) { "HTTP $status (${uri.host})" }
+                    return connection
+                }
+            } catch (e: Exception) {
+                connection.disconnect()
+                throw e
+            }
+        }
+        error("网络请求跳转超过5次")
     }
 
     private fun extract(text: String, path: String): String {
