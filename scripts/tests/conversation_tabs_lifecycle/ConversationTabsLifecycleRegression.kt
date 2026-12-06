@@ -105,6 +105,40 @@ fun main() {
         expect(list.clipBounds == null, "Disabling never leaves a clip behind")
     }
 
+    scenario("multiple cg7 headers only hide the count title under wk") {
+        val owner = ready()
+        val list = owner.nativeRoot!!.list as ConversationListView
+        expect(list.findViewById<View>(1006) === list.unrelatedHeader, "First cg7 is an unrelated mini-program card")
+        expect(list.unrelatedTitle.visibility == View.VISIBLE, "Unrelated text1 stays visible")
+        expect(list.duplicateTitle.visibility == View.INVISIBLE, "Only wk count title is hidden")
+        expect(list.clipBounds == null, "Multiple headers never cause list clipping")
+    }
+
+    scenario("mini-program header hides overlay and closing restores it") {
+        val owner = ready()
+        val list = owner.nativeRoot!!.list as ConversationListView
+        list.miniPanelHeader.visibility = View.VISIBLE
+        owner.observer().dispatchOnPreDraw()
+        expect(owner.strip().visibility == View.INVISIBLE, "wn immediately hides entire overlay without title movement")
+        expect(list.duplicateTitle.visibility == View.VISIBLE, "Opening panel restores native title")
+        expect(list.unrelatedTitle.visibility == View.VISIBLE && list.clipBounds == null, "Panel cards stay visible and unclipped")
+        list.miniPanelHeader.visibility = View.GONE
+        owner.observer().dispatchOnPreDraw()
+        owner.expectBelowTitle("Closing mini-program panel")
+        expect(list.duplicateTitle.visibility == View.INVISIBLE, "Closing panel resumes count title masking")
+        list.removeView(list.miniPanelHeader)
+        owner.settle()
+        list.miniPanelHeader.visibility = View.VISIBLE
+        list.addView(list.miniPanelHeader, ViewGroup.LayoutParams(400, 1000))
+        owner.settle()
+        expect(owner.strip().visibility == View.INVISIBLE, "Dynamically attached wn also hides overlay")
+        list.removeView(list.miniPanelHeader)
+        owner.settle()
+        owner.expectBelowTitle("Removing mini-program header")
+        ConversationTabsRuntime.setEnabled(false)
+        expect(list.duplicateTitle.visibility == View.VISIBLE, "Disabling restores title after panel transitions")
+    }
+
     scenario("fixture keeps translation, scroll, measurement and layout distinct") {
         val parent = FrameLayout().apply { measureAndLayout(top = 30, height = 500); translationY = 9f; scrollY = 7 }
         val child = View().apply { measuredHeight = 40; translationY = 4f }

@@ -76,11 +76,19 @@ class ConversationListView : ViewGroup() {
     // Together with the native 20 px list margin this puts the first conversation
     // below this fixture's 24 + 56 px status/title area. This is not device evidence.
     // 真机层级：列表页头 cg7 内另有一份数量标题，与标签带同属列表体系。
-    val nativeHeader = RelativeLayout().apply { id = 1003; measureAndLayout(top = -940, height = 1000) }
+    val nativeHeader = FrameLayout().apply { id = 1003; measureAndLayout(top = -940, height = 1000) }
     val duplicateTitle = TextView().apply { id = 1004; measureAndLayout(top = 960, height = 24) }
+    val unrelatedHeader = RelativeLayout().apply { id = 1006 }
+    val unrelatedTitle = TextView().apply { id = 1004; measureAndLayout(height = 24) }
+    val miniPanelHeader = FrameLayout().apply { id = 1005; measureAndLayout(height = 1000); visibility = View.GONE }
     val firstConversation = View().apply { measureAndLayout(top = 60, height = 56) }
     init {
-        nativeHeader.addView(duplicateTitle, LayoutParams(400, 24))
+        unrelatedHeader.addView(unrelatedTitle, LayoutParams(400, 24))
+        addView(unrelatedHeader, LayoutParams(400, 100))
+        addView(miniPanelHeader, LayoutParams(400, 1000))
+        val countContent = RelativeLayout().apply { id = 1006; measureAndLayout(height = 1000) }
+        countContent.addView(duplicateTitle, LayoutParams(400, 24))
+        nativeHeader.addView(countContent, LayoutParams(400, 1000))
         addView(nativeHeader, LayoutParams(400, 1000))
         addView(firstConversation, LayoutParams(400, 56))
     }

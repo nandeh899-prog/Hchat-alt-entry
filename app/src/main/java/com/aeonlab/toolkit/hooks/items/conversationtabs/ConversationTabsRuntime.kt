@@ -80,8 +80,10 @@ internal object ConversationTabsRuntime {
         var actionBar: View? = null,
         val titleLocation: IntArray = IntArray(2),
         val parentLocation: IntArray = IntArray(2),
-        val headerId: Int,
+        val countHeaderId: Int,
         val headerTitleId: Int,
+        val miniPanelHeaderId: Int,
+        var miniPanelHeader: View? = null,
         var headerTitle: TextView? = null,
         var headerTitleVisibility: Int? = null,
         val headerTitleLocation: IntArray = IntArray(2),
@@ -217,8 +219,9 @@ internal object ConversationTabsRuntime {
         fixedParent.addView(strip, stripParams)
         strip.bringToFront()
         val host = Host(root, fixedParent, strip, row, actionBarId = actionBarId,
-            headerId = root.resources.getIdentifier("cg7", "id", "com.tencent.mm"),
-            headerTitleId = root.resources.getIdentifier("text1", "id", "android"))
+            countHeaderId = root.resources.getIdentifier("wk", "id", "com.tencent.mm"),
+            headerTitleId = root.resources.getIdentifier("text1", "id", "android"),
+            miniPanelHeaderId = root.resources.getIdentifier("wn", "id", "com.tencent.mm"))
         strip.setTag(HOST_TAG_ID, host)
         host.attachListener = object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(view: View) { observeGeometry(host) }
@@ -331,14 +334,16 @@ internal object ConversationTabsRuntime {
                 host.actionBar?.rootView !== host.root.rootView) {
                 host.actionBar = host.root.rootView.findViewById(host.actionBarId)
             }
-            // 仅定位真机确认的列表页头数量标题，不触碰 ActionBar 或小程序控件。
-            val nextTitle = if (host.headerId != 0 && host.headerTitleId != 0)
-                host.list?.findViewById<View>(host.headerId)?.findViewById<TextView>(host.headerTitleId)
+            // 真机视图树里重复标题位于列表页头 wk 下的 cg7；列表内另有多个无关 cg7。
+            val nextTitle = if (host.countHeaderId != 0 && host.headerTitleId != 0)
+                host.list?.findViewById<View>(host.countHeaderId)?.findViewById<TextView>(host.headerTitleId)
                 else null
             if (host.headerTitle !== nextTitle) {
                 restoreHeaderTitle(host)
                 host.headerTitle = nextTitle
             }
+            host.miniPanelHeader = if (host.miniPanelHeaderId != 0)
+                host.list?.findViewById(host.miniPanelHeaderId) else null
         }
         val actionBar = host.actionBar
         val list = host.list
@@ -376,7 +381,14 @@ internal object ConversationTabsRuntime {
         // Property translation follows the native pull-down without requesting another layout.
         if (host.strip.y != top.toFloat()) host.strip.y = top.toFloat()
         val stripVisible = visibleTop >= 0 && visibleTop + stripHeight <= host.fixedParent.height
-        host.strip.visibility = if (stripVisible) View.VISIBLE else View.INVISIBLE
+        // 下拉小程序页会在列表页头下创建 wn 原生顶部栏；标签 overlay 必须整段隐去，
+        // 否则即使修正数量标题，仍会盖住“最近 / 搜索”区域。
+        val miniPanelOpen = host.miniPanelHeader?.let { it.isAttachedToWindow && it.isShown && it.height > 0 } == true
+        host.strip.visibility = if (stripVisible && !miniPanelOpen) View.VISIBLE else View.INVISIBLE
+        if (miniPanelOpen) {
+            restoreHeaderTitle(host)
+            return true
+        }
         val title = host.headerTitle
         if (stripVisible && title != null && title.isAttachedToWindow &&
             title.parent is View && (title.parent as View).isShown && title.height > 0 &&

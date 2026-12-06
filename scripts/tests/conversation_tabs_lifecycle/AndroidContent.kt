@@ -12,7 +12,7 @@ class Resources {
         if (type != "id") return 0
         if (packageName == "android" && name == "text1") return 1004
         if (packageName != "com.tencent.mm") return 0
-        return when (name) { "ei" -> 1001; "jlt" -> 1002; "cg7" -> 1003; else -> 0 }
+        return when (name) { "ei" -> 1001; "jlt" -> 1002; "cg7" -> 1006; "wk" -> 1003; "wn" -> 1005; else -> 0 }
     }
 }
 interface SharedPreferences {
