@@ -46494,7 +46494,7 @@ private fun ScheduledEmojiPreviewRow(title: String, url: String, onSelected: () 
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
                 require(bounds.outWidth > 0 && bounds.outHeight > 0) { "不是有效图片" }
-                val options = BitmapFactory.Options()
+                val options = BitmapFactory.Options().apply { inSampleSize = 1 }
                 while (bounds.outWidth / options.inSampleSize > 256 || bounds.outHeight / options.inSampleSize > 256) {
                     options.inSampleSize *= 2
                 }
