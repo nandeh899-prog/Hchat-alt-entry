@@ -1,6 +1,7 @@
 package com.aeonlab.toolkit.ui.miuix
 
 import android.app.Activity
+import kotlinx.coroutines.isActive
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.ClipData
@@ -25487,6 +25488,37 @@ private fun ScheduledTaskEditorPage(
             item { SmallTitle(modifier = Modifier.padding(top = 10.dp), text = "执行计划") }
             item {
                 SettingsCard {
+                    PopupChoiceRow(
+                        title = "重复方式",
+                        summary = scheduledTaskRepeatLabel(task.repeatType),
+                        options = scheduledTaskRepeatChoices(),
+                        currentValue = task.repeatType.toString(),
+                        onValueChanged = { value ->
+                            val repeatType = value.toIntOrNull() ?: ScheduledTaskSettings.REPEAT_NONE
+                            onTaskChange(
+                                task.copy(
+                                    repeatType = repeatType,
+                                    repeatDays = if (repeatType == ScheduledTaskSettings.REPEAT_WEEKLY) {
+                                        task.repeatDays.ifEmpty { setOf(Calendar.MONDAY) }
+                                    } else {
+                                        emptySet()
+                                    }
+                                )
+                            )
+                        }
+                    )
+                    if (task.repeatType == ScheduledTaskSettings.REPEAT_WEEKLY) {
+                        InsetDivider()
+                        ScheduledTaskWeekdayRow(task.repeatDays) { day ->
+                            val next = if (task.repeatDays.contains(day)) {
+                                task.repeatDays - day
+                            } else {
+                                task.repeatDays + day
+                            }
+                            onTaskChange(task.copy(repeatDays = next))
+                        }
+                    }
+                    InsetDivider()
                     val planTimes = ScheduledTaskSettings.normalizedPlanTimes(task)
                     planTimes.forEachIndexed { index, planTime ->
                         if (index > 0) InsetDivider()
@@ -25528,37 +25560,6 @@ private fun ScheduledTaskEditorPage(
                             showScheduledTaskDateTimePicker(activity, initialTime, task.repeatType) { picked ->
                                 onTaskChange(updateScheduledTaskPlanTimes(task, planTimes + picked))
                             }
-                        }
-                    }
-                    InsetDivider()
-                    PopupChoiceRow(
-                        title = "重复方式",
-                        summary = scheduledTaskRepeatLabel(task.repeatType),
-                        options = scheduledTaskRepeatChoices(),
-                        currentValue = task.repeatType.toString(),
-                        onValueChanged = { value ->
-                            val repeatType = value.toIntOrNull() ?: ScheduledTaskSettings.REPEAT_NONE
-                            onTaskChange(
-                                task.copy(
-                                    repeatType = repeatType,
-                                    repeatDays = if (repeatType == ScheduledTaskSettings.REPEAT_WEEKLY) {
-                                        task.repeatDays.ifEmpty { setOf(Calendar.MONDAY) }
-                                    } else {
-                                        emptySet()
-                                    }
-                                )
-                            )
-                        }
-                    )
-                    if (task.repeatType == ScheduledTaskSettings.REPEAT_WEEKLY) {
-                        InsetDivider()
-                        ScheduledTaskWeekdayRow(task.repeatDays) { day ->
-                            val next = if (task.repeatDays.contains(day)) {
-                                task.repeatDays - day
-                            } else {
-                                task.repeatDays + day
-                            }
-                            onTaskChange(task.copy(repeatDays = next))
                         }
                     }
                     InsetDivider()
@@ -25709,6 +25710,20 @@ private fun ScheduledTaskChatContentRows(
                 val nextItems = scheduledTaskEditableItems(task).toMutableList()
                 nextItems[index] = next
                 onTaskChange(task.copy(items = nextItems))
+            }
+            if (item.type == ScheduledTaskSettings.TYPE_NET_EMOJI) {
+                var searchOpen by remember { mutableStateOf(false) }
+                ActionRow("搜索表情", "内置斗图啦 · 搜索并预览，选中后保存图片直链") { searchOpen = true }
+                if (searchOpen) {
+                    ScheduledEmojiSearchDialog(
+                        onDismiss = { searchOpen = false },
+                        onSelected = { url ->
+                            updateNetwork(item.copy(value = url))
+                            searchOpen = false
+                        }
+                    )
+                }
+                InsetDivider()
             }
             InputRow("接口地址", "HTTP/HTTPS 地址", item.value) {
                 updateNetwork(item.copy(value = it))
@@ -46402,3 +46417,100 @@ private fun isDarkMode(context: Context): Boolean {
 }
 
 private const val FAVORITE_BACKGROUND_BATCH_DELAY_MS = 40L
+
+
+@Composable
+private fun ScheduledEmojiSearchDialog(onDismiss: () -> Unit, onSelected: (String) -> Unit) {
+    var keyword by remember { mutableStateOf("") }
+    var request by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    var retry by remember { mutableStateOf(0) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<com.aeonlab.toolkit.hooks.items.scheduledtask.ScheduledEmojiResult>>(emptyList()) }
+    var hasNext by remember { mutableStateOf(false) }
+    LaunchedEffect(request, retry) {
+        val current = request ?: return@LaunchedEffect
+        loading = true
+        results = emptyList()
+        error = ""
+        hasNext = false
+        try {
+            val page = withContext(Dispatchers.IO) {
+                com.aeonlab.toolkit.hooks.items.scheduledtask.ScheduledEmojiSource.search(current.first, current.second) { !isActive }
+            }
+            results = page.items
+            hasNext = page.hasNext
+            if (page.items.isEmpty()) error = "没有找到表情，请换关键词"
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = "搜索失败：${e.message ?: "网络异常"}"
+        } finally {
+            loading = false
+        }
+    }
+    WindowDialog(
+        show = true, title = "搜索表情 · 斗图啦", onDismissRequest = onDismiss,
+        content = {
+            Column(Modifier.fillMaxWidth()) {
+                InputRow("关键词", "输入 1—40 字，例如：开心", keyword) { keyword = it.take(40) }
+                TextButton(text = if (loading) "重新搜索" else "搜索", onClick = {
+                    if (keyword.isNotBlank()) { request = keyword.trim() to 1; retry++ }
+                })
+                if (loading) Text("正在搜索…")
+                if (error.isNotBlank()) {
+                    Text(error)
+                    TextButton(text = "重试", onClick = { retry++ })
+                }
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
+                    items(results, key = { it.url }) { result ->
+                        ScheduledEmojiPreviewRow(result.title, result.url) { onSelected(result.url) }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    if (!loading && (request?.second ?: 1) > 1) TextButton(text = "上一页", onClick = {
+                        request = request?.let { it.first to (it.second - 1) }
+                    })
+                    if (!loading && hasNext) TextButton(text = "下一页", onClick = {
+                        request = request?.let { it.first to (it.second + 1) }
+                    })
+                    TextButton(text = "取消", onClick = onDismiss)
+                }
+            }
+        }
+    )
+}
+
+
+@Composable
+private fun ScheduledEmojiPreviewRow(title: String, url: String, onSelected: () -> Unit) {
+    var bitmap by remember(url) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    var failed by remember(url) { mutableStateOf(false) }
+    LaunchedEffect(url) {
+        try {
+            bitmap = withContext(Dispatchers.IO) {
+                val bytes = com.aeonlab.toolkit.hooks.items.scheduledtask.ScheduledEmojiSource.thumbnail(url) { !isActive }
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                require(bounds.outWidth > 0 && bounds.outHeight > 0) { "不是有效图片" }
+                val options = BitmapFactory.Options()
+                while (bounds.outWidth / options.inSampleSize > 256 || bounds.outHeight / options.inSampleSize > 256) {
+                    options.inSampleSize *= 2
+                }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
+            }
+            failed = bitmap == null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            failed = true
+        }
+    }
+    Row(Modifier.fillMaxWidth().clickable(onClick = onSelected).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        val image = bitmap
+        if (image != null) Image(bitmap = image, contentDescription = title, modifier = Modifier.size(72.dp))
+        else Text(if (failed) "预览失败" else "加载中", modifier = Modifier.width(72.dp))
+        Text(text = title, modifier = Modifier.weight(1f).padding(start = 12.dp))
+        Text("选择")
+    }
+}

@@ -53,9 +53,34 @@ fun main() {
     verify(ScheduledTaskSettings.resolveEditedPlanTime(pastHour, 1, emptySet(), now) == tomorrowNine)
     val nextMonday = (clock.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_MONTH, 2); set(java.util.Calendar.HOUR_OF_DAY, 11) }.timeInMillis
     verify(ScheduledTaskSettings.resolveEditedPlanTime(futureDate, 2, setOf(java.util.Calendar.MONDAY), now) == nextMonday)
+    val picture = "https://img.doutupk.com/production/uploads/image/2026/test.gif"
+    val html = """<img class="img-responsive image_dtb" src="$picture" alt="开心"><img class="image_dtb" src="$picture"><img class="image_dtb" src="https://evil.example/x.gif"><a href="?page=2">下一页</a>"""
+    val page = ScheduledEmojiSource.parse(html, 1)
+    verify(page.items.size == 1 && page.items.single().title == "开心")
+    verify(page.hasNext && !ScheduledEmojiSource.parse(html, 2).hasNext)
+    verify(ScheduledEmojiSource.parse("<html>empty</html>", 1).items.isEmpty())
+    verify(ScheduledEmojiSource.imageUrl("//img.doutupk.com/production/uploads/image/a.gif")?.startsWith("https://") == true)
+    verify(ScheduledEmojiSource.imageUrl("https://img.doutupk.com.evil.example/production/uploads/image/a.gif") == null)
+    verify(ScheduledEmojiSource.imageUrl("https://user@img.doutupk.com/production/uploads/image/a.gif") == null)
+    verify(ScheduledEmojiSource.imageUrl("https://img.doutupk.com/not-image") == null)
+    verify(ScheduledEmojiSource.imageUrl("file:///production/uploads/image/a.gif") == null)
+    verify(runCatching { ScheduledEmojiSource.searchUrl("", 1) }.isFailure)
+    verify(runCatching { ScheduledEmojiSource.searchUrl("开心", 101) }.isFailure)
+    verify(ScheduledEmojiSource.searchUrl("开心", 2).contains("page=2"))
+    verify(runCatching { ScheduledEmojiSource.search("开心", 1) { true } }.exceptionOrNull() is InterruptedException)
+    verify(ScheduledNetworkContent.emojiExtension("GIF89a".toByteArray()) == ".gif")
+    verify(ScheduledNetworkContent.emojiExtension(byteArrayOf(-119,80,78,71,13,10,26,10)) == ".png")
+    verify(ScheduledNetworkContent.emojiExtension(byteArrayOf(-1,-40,-1)) == ".jpg")
+    verify(ScheduledNetworkContent.emojiExtension("RIFF1234WEBP".toByteArray()) == ".webp")
+    verify(ScheduledNetworkContent.emojiExtension("<html>".toByteArray()) == null)
     val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     server.createContext("/text") { exchange ->
         val data = """{"data":[{"text":"resolved"}]}""".toByteArray()
+        exchange.sendResponseHeaders(200, data.size.toLong())
+        exchange.responseBody.use { it.write(data) }
+    }
+    server.createContext("/emoji") { exchange ->
+        val data = "GIF89a-test-data".toByteArray()
         exchange.sendResponseHeaders(200, data.size.toLong())
         exchange.responseBody.use { it.write(data) }
     }
@@ -112,6 +137,10 @@ fun main() {
         verify(backup.value == "resolved")
         val media = ScheduledNetworkContent.resolve(ScheduledTaskContentItem(10, base + "/media"), directory) { false }
         verify(media.type == 1 && File(media.value).readBytes().contentEquals(byteArrayOf(1, 2, 3)))
+        val emoji = ScheduledNetworkContent.resolve(ScheduledTaskContentItem(13, base + "/emoji"), directory) { false }
+        verify(emoji.type == 4 && emoji.value.endsWith(".gif") && File(emoji.value).readText() == "GIF89a-test-data")
+        verify(runCatching { ScheduledNetworkContent.resolve(ScheduledTaskContentItem(13, base + "/media"), directory) { false } }.exceptionOrNull()?.cause?.message?.contains("图片直链") == true)
+
         verify(runCatching { ScheduledNetworkContent.resolve(network, directory) { true } }.exceptionOrNull() is InterruptedException)
     } finally {
         server.stop(0)
@@ -124,6 +153,7 @@ run(['-Xmx256m', '-cp', compiler.join(path.delimiter), 'org.jetbrains.kotlin.cli
     '-no-stdlib', '-no-reflect', '-classpath', [stdlib, json].join(path.delimiter), '-d', artifact,
     source + 'hooks/items/scheduledtask/ScheduledTaskSettings.kt',
     source + 'hooks/items/scheduledtask/ScheduledNetworkContent.kt',
+    source + 'hooks/items/scheduledtask/ScheduledEmojiSource.kt',
     'scripts/tests/message_block/AndroidContext.kt', storage, regression]);
 run(['--add-modules', 'jdk.httpserver', '-cp', [artifact, stdlib, json].join(path.delimiter),
     'com.aeonlab.toolkit.hooks.items.scheduledtask.ScheduledRegressionKt']);

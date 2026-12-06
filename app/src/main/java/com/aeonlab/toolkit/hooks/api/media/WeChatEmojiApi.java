@@ -1,5 +1,6 @@
 package com.aeonlab.toolkit.hooks.api.media;
 
+import com.aeonlab.toolkit.utils.HLog;
 import android.content.Context;
 import android.net.Uri;
 import android.os.Bundle;
@@ -416,6 +417,15 @@ public final class WeChatEmojiApi {
     }
 
     private boolean isGif(String path) {
+        if (path != null) {
+            try (java.io.FileInputStream input = new java.io.FileInputStream(path)) {
+                byte[] header = new byte[6];
+                if (input.read(header) == 6) {
+                    String signature = new String(header, java.nio.charset.StandardCharsets.US_ASCII);
+                    if ("GIF87a".equals(signature) || "GIF89a".equals(signature)) return true;
+                }
+            } catch (java.io.IOException ignored) { }
+        }
         Method method = dexFinder.emojiCheckGifMethod;
         if (method != null) {
             try {
@@ -731,6 +741,7 @@ public final class WeChatEmojiApi {
     }
 
     private void log(String message) {
+        HLog.e("[AeonLab:Emoji] " + message);
         if (logger != null) logger.log("[WeChatEmojiApi] " + message);
     }
 

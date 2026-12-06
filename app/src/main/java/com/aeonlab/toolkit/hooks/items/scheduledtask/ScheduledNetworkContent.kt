@@ -53,6 +53,16 @@ internal object ScheduledNetworkContent {
                             require(total > 0) { "媒体为空" }
                         }
                     }
+                    if (item.type == ScheduledTaskSettings.TYPE_NET_EMOJI) {
+                        val extension = file.inputStream().use { input ->
+                            val header = ByteArray(12)
+                            val size = input.read(header)
+                            emojiExtension(header.copyOf(size.coerceAtLeast(0)))
+                        } ?: error("网络表情不是 GIF/PNG/JPEG/WebP 图片，请使用图片直链")
+                        val renamed = File(file.parentFile, file.nameWithoutExtension + extension)
+                        require(file.renameTo(renamed)) { "无法准备表情文件" }
+                        file = renamed
+                    }
                     val type = when (item.type) {
                         ScheduledTaskSettings.TYPE_NET_IMAGE -> ScheduledTaskSettings.TYPE_IMAGE
                         ScheduledTaskSettings.TYPE_NET_VIDEO -> ScheduledTaskSettings.TYPE_VIDEO
@@ -73,6 +83,18 @@ internal object ScheduledNetworkContent {
         throw IllegalStateException("主源及备用源均失败", failure)
     }
 
+    internal fun emojiExtension(header: ByteArray): String? {
+        fun starts(vararg signature: Int) = header.size >= signature.size &&
+            signature.indices.all { (header[it].toInt() and 255) == signature[it] }
+        return when {
+            header.size >= 6 && (String(header, 0, 6, Charsets.US_ASCII) in setOf("GIF87a", "GIF89a")) -> ".gif"
+            starts(137, 80, 78, 71, 13, 10, 26, 10) -> ".png"
+            starts(255, 216, 255) -> ".jpg"
+            header.size >= 12 && String(header, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+                String(header, 8, 4, Charsets.US_ASCII) == "WEBP" -> ".webp"
+            else -> null
+        }
+    }
     private fun openFollowingRedirects(
         address: String, item: ScheduledTaskContentItem, canceled: () -> Boolean
     ): HttpURLConnection {
@@ -89,6 +111,10 @@ internal object ScheduledNetworkContent {
                 connection.readTimeout = 30_000
                 connection.instanceFollowRedirects = false
                 connection.setRequestProperty("User-Agent", "Mozilla/5.0")
+                if (item.type == ScheduledTaskSettings.TYPE_NET_EMOJI &&
+                    uri.host?.lowercase() in setOf("img.doutupk.com", "img.doutula.com")) {
+                    connection.setRequestProperty("Referer", "https://www.doutula.com/")
+                }
                 connection.requestMethod = method
                 if (method == "POST") {
                     connection.doOutput = true
