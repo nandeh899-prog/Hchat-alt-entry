@@ -76,17 +76,33 @@ private fun MainUI.expectBelowTitle(message: String) {
 }
 
 fun main() {
-    scenario("native duplicate title is clipped below tags and restored on disable") {
+    scenario("native duplicate title hides only while it overlaps the tag band") {
         val owner = ready()
         val list = owner.nativeRoot!!.list
-        expect(list.windowTop() + list.clipBounds!!.top == owner.strip().windowTop() + owner.strip().height,
-            "List cannot draw over the tag band")
+        val nativeList = list as ConversationListView
+        val header = nativeList.nativeHeader
+        val title = nativeList.duplicateTitle
+        // 真机证伪：整张列表裁剪会连带切掉下拉小程序面板的“最近 / 搜索”。
+        expect(list.clipBounds == null, "Never clip the whole conversation list")
+        expect(header.isShown && header.parent === list, "Native list header stays attached and visible")
+        expect(title.visibility == View.INVISIBLE, "Duplicate title inside the tag band is hidden")
+        expect(title.windowTop() >= owner.strip().windowTop() &&
+            title.windowTop() < owner.strip().windowTop() + owner.strip().height,
+            "Fixture keeps the duplicate title inside the tag band")
         owner.contentLayer.translationY = 17f
         owner.settle()
-        expect(list.windowTop() + list.clipBounds!!.top == owner.strip().windowTop() + owner.strip().height,
-            "Clip follows translated content")
+        expect(title.visibility == View.INVISIBLE, "Hidden title follows translated content")
+        owner.actionBar.translationY = 900f
+        owner.observer().dispatchOnPreDraw()
+        expect(owner.strip().visibility == View.INVISIBLE && title.visibility == View.VISIBLE,
+            "Pulling the panel away restores the native title immediately")
+        owner.actionBar.translationY = 0f
+        owner.contentLayer.translationY = 0f
+        owner.observer().dispatchOnPreDraw()
+        expect(title.visibility == View.INVISIBLE, "Returning to conversations hides it again")
         ConversationTabsRuntime.setEnabled(false)
-        expect(list.clipBounds == null, "Disabling restores original clip")
+        expect(title.visibility == View.VISIBLE, "Disabling restores the original visibility")
+        expect(list.clipBounds == null, "Disabling never leaves a clip behind")
     }
 
     scenario("fixture keeps translation, scroll, measurement and layout distinct") {

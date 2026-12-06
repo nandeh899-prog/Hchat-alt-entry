@@ -4,7 +4,6 @@ import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
@@ -81,9 +80,11 @@ internal object ConversationTabsRuntime {
         var actionBar: View? = null,
         val titleLocation: IntArray = IntArray(2),
         val parentLocation: IntArray = IntArray(2),
-        val listLocation: IntArray = IntArray(2),
-        var baseClip: Rect? = null,
-        var appliedClip: Rect? = null,
+        val headerId: Int,
+        val headerTitleId: Int,
+        var headerTitle: TextView? = null,
+        var headerTitleVisibility: Int? = null,
+        val headerTitleLocation: IntArray = IntArray(2),
         var enabled: Boolean = false,
         var dirty: Boolean = true,
         var observer: ViewTreeObserver? = null,
@@ -215,12 +216,15 @@ internal object ConversationTabsRuntime {
         )
         fixedParent.addView(strip, stripParams)
         strip.bringToFront()
-        val host = Host(root, fixedParent, strip, row, actionBarId = actionBarId)
+        val host = Host(root, fixedParent, strip, row, actionBarId = actionBarId,
+            headerId = root.resources.getIdentifier("cg7", "id", "com.tencent.mm"),
+            headerTitleId = root.resources.getIdentifier("text1", "id", "android"))
         strip.setTag(HOST_TAG_ID, host)
         host.attachListener = object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(view: View) { observeGeometry(host) }
             override fun onViewDetachedFromWindow(view: View) {
                 stopObservingGeometry(host)
+                restoreHeaderTitle(host)
                 if (host.enabled) host.strip.visibility = View.INVISIBLE
             }
         }.also(root::addOnAttachStateChangeListener)
@@ -327,6 +331,14 @@ internal object ConversationTabsRuntime {
                 host.actionBar?.rootView !== host.root.rootView) {
                 host.actionBar = host.root.rootView.findViewById(host.actionBarId)
             }
+            // 仅定位真机确认的列表页头数量标题，不触碰 ActionBar 或小程序控件。
+            val nextTitle = if (host.headerId != 0 && host.headerTitleId != 0)
+                host.list?.findViewById<View>(host.headerId)?.findViewById<TextView>(host.headerTitleId)
+                else null
+            if (host.headerTitle !== nextTitle) {
+                restoreHeaderTitle(host)
+                host.headerTitle = nextTitle
+            }
         }
         val actionBar = host.actionBar
         val list = host.list
@@ -335,10 +347,12 @@ internal object ConversationTabsRuntime {
             actionBar.height <= 0 || host.fixedParent.height <= 0 ||
             list?.parent !== host.root || stripHeight <= 0) {
             host.strip.visibility = View.INVISIBLE
+            restoreHeaderTitle(host)
             return true
         }
         val listParams = list.layoutParams as? RelativeLayout.LayoutParams ?: run {
             host.strip.visibility = View.INVISIBLE
+            restoreHeaderTitle(host)
             return true
         }
         val current = listParams.topMargin
@@ -350,6 +364,7 @@ internal object ConversationTabsRuntime {
             host.appliedTopMargin = desired
             list.layoutParams = listParams
             host.strip.visibility = View.INVISIBLE
+            restoreHeaderTitle(host)
             // Let the native list lay out its header before displaying the added strip.
             return false
         }
@@ -362,26 +377,33 @@ internal object ConversationTabsRuntime {
         if (host.strip.y != top.toFloat()) host.strip.y = top.toFloat()
         val stripVisible = visibleTop >= 0 && visibleTop + stripHeight <= host.fixedParent.height
         host.strip.visibility = if (stripVisible) View.VISIBLE else View.INVISIBLE
-        // 原生列表页头还包含一份微信数量标题。增加 margin 后它会落入标签带，
-        // 按窗口坐标裁掉列表在标签带以上的绘制，保留页头布局和原生下拉行为。
-        val currentClip = list.clipBounds
-        if (currentClip != host.appliedClip) host.baseClip = currentClip?.let(::Rect)
-        list.getLocationInWindow(host.listLocation)
-        val clipTop = if (stripVisible) {
-            (host.parentLocation[1] + visibleTop + stripHeight - host.listLocation[1]).coerceIn(0, list.height)
-        } else 0
-        val desiredClip = host.baseClip?.let(::Rect) ?: Rect(0, 0, list.width, list.height)
-        desiredClip.top = maxOf(desiredClip.top, clipTop)
-        if (currentClip != desiredClip) list.clipBounds = desiredClip
-        host.appliedClip = desiredClip
+        val title = host.headerTitle
+        if (stripVisible && title != null && title.isAttachedToWindow &&
+            title.parent is View && (title.parent as View).isShown && title.height > 0 &&
+            (title.visibility == View.VISIBLE || host.headerTitleVisibility != null)) {
+            title.getLocationInWindow(host.headerTitleLocation)
+            val stripTop = host.parentLocation[1] + visibleTop
+            val titleTop = host.headerTitleLocation[1]
+            val overlaps = titleTop < stripTop + stripHeight && titleTop + title.height > stripTop
+            if (overlaps && title.visibility == View.VISIBLE) {
+                host.headerTitleVisibility = title.visibility
+                title.visibility = View.INVISIBLE
+            } else if (!overlaps) restoreHeaderTitle(host)
+        } else restoreHeaderTitle(host)
         return true
     }
 
+    private fun restoreHeaderTitle(host: Host) {
+        val original = host.headerTitleVisibility ?: return
+        // 仅撤销自己写入的 INVISIBLE，保留宿主随后写入的 GONE 等状态。
+        host.headerTitle?.let { if (it.visibility == View.INVISIBLE) it.visibility = original }
+        host.headerTitleVisibility = null
+    }
+
     private fun restoreListGeometry(host: Host) {
+        restoreHeaderTitle(host)
+        host.headerTitle = null
         val list = host.list ?: return
-        if (list.clipBounds == host.appliedClip) list.clipBounds = host.baseClip
-        host.baseClip = null
-        host.appliedClip = null
         val params = list.layoutParams as? RelativeLayout.LayoutParams ?: return
         val base = host.baseTopMargin ?: return
         // Do not overwrite a native margin update that has not yet reached our next layout.

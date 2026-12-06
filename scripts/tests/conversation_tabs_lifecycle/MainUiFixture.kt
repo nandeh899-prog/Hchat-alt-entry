@@ -4,6 +4,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.RelativeLayout
+import android.widget.TextView
 import com.tencent.mm.ui.conversation.recycler.ConversationRecyclerView
 
 open class MainUiBase {
@@ -74,9 +75,12 @@ class ConversationListView : ViewGroup() {
     // Synthetic collapsed-header baseline: 60 px remains in the list viewport.
     // Together with the native 20 px list margin this puts the first conversation
     // below this fixture's 24 + 56 px status/title area. This is not device evidence.
-    val nativeHeader = View().apply { measureAndLayout(top = -940, height = 1000) }
+    // 真机层级：列表页头 cg7 内另有一份数量标题，与标签带同属列表体系。
+    val nativeHeader = RelativeLayout().apply { id = 1003; measureAndLayout(top = -940, height = 1000) }
+    val duplicateTitle = TextView().apply { id = 1004; measureAndLayout(top = 960, height = 24) }
     val firstConversation = View().apply { measureAndLayout(top = 60, height = 56) }
     init {
+        nativeHeader.addView(duplicateTitle, LayoutParams(400, 24))
         addView(nativeHeader, LayoutParams(400, 1000))
         addView(firstConversation, LayoutParams(400, 56))
     }

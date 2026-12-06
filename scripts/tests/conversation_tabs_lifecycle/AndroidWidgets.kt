@@ -1,6 +1,7 @@
 package android.widget
 
 import android.content.Context
+import android.view.View
 import android.view.ViewGroup
 
 class HorizontalScrollView(context: Context) : ViewGroup(context) {
@@ -29,3 +30,5 @@ open class RelativeLayout(context: Context = Context()) : ViewGroup(context) {
     }
     companion object { const val ALIGN_PARENT_TOP = 10; const val BELOW = 3 }
 }
+
+class TextView(context: Context = Context()) : View(context)

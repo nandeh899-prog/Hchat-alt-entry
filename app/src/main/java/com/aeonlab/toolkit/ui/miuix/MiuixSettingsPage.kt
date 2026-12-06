@@ -46460,10 +46460,26 @@ private fun ScheduledEmojiSearchDialog(onDismiss: () -> Unit, onSelected: (Strin
         show = true, title = "搜索表情 · 斗图啦", onDismissRequest = onDismiss,
         content = {
             Column(Modifier.fillMaxWidth()) {
-                InputRow("关键词", "输入 1—40 字，例如：开心", keyword) { keyword = it.take(40) }
-                TextButton(text = if (loading) "重新搜索" else "搜索", onClick = {
-                    if (keyword.isNotBlank()) { request = keyword.trim() to 1; retry++ }
-                })
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+                    Text("关键词", color = MiuixTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
+                    Text("输入 1—40 字，例如：开心", color = MiuixTheme.colorScheme.onSurfaceVariantSummary, fontSize = 12.sp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        BasicTextField(
+                            value = keyword, onValueChange = { keyword = it.take(40) }, singleLine = true,
+                            textStyle = TextStyle(color = MiuixTheme.colorScheme.onSurface, fontSize = 14.sp),
+                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
+                                .background(MiuixTheme.colorScheme.secondaryVariant)
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        )
+                        TextButton(text = if (loading) "重新搜索" else "搜索", onClick = {
+                            if (keyword.isNotBlank()) { request = keyword.trim() to 1; retry++ }
+                        })
+                    }
+                }
                 if (loading) Text("正在搜索…")
                 if (error.isNotBlank()) {
                     Text(error)
