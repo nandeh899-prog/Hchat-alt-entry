@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
@@ -80,6 +81,9 @@ internal object ConversationTabsRuntime {
         var actionBar: View? = null,
         val titleLocation: IntArray = IntArray(2),
         val parentLocation: IntArray = IntArray(2),
+        val listLocation: IntArray = IntArray(2),
+        var baseClip: Rect? = null,
+        var appliedClip: Rect? = null,
         var enabled: Boolean = false,
         var dirty: Boolean = true,
         var observer: ViewTreeObserver? = null,
@@ -356,13 +360,28 @@ internal object ConversationTabsRuntime {
         val top = visibleTop + host.fixedParent.scrollY
         // Property translation follows the native pull-down without requesting another layout.
         if (host.strip.y != top.toFloat()) host.strip.y = top.toFloat()
-        host.strip.visibility = if (visibleTop >= 0 && visibleTop + stripHeight <= host.fixedParent.height)
-            View.VISIBLE else View.INVISIBLE
+        val stripVisible = visibleTop >= 0 && visibleTop + stripHeight <= host.fixedParent.height
+        host.strip.visibility = if (stripVisible) View.VISIBLE else View.INVISIBLE
+        // 原生列表页头还包含一份微信数量标题。增加 margin 后它会落入标签带，
+        // 按窗口坐标裁掉列表在标签带以上的绘制，保留页头布局和原生下拉行为。
+        val currentClip = list.clipBounds
+        if (currentClip != host.appliedClip) host.baseClip = currentClip?.let(::Rect)
+        list.getLocationInWindow(host.listLocation)
+        val clipTop = if (stripVisible) {
+            (host.parentLocation[1] + visibleTop + stripHeight - host.listLocation[1]).coerceIn(0, list.height)
+        } else 0
+        val desiredClip = host.baseClip?.let(::Rect) ?: Rect(0, 0, list.width, list.height)
+        desiredClip.top = maxOf(desiredClip.top, clipTop)
+        if (currentClip != desiredClip) list.clipBounds = desiredClip
+        host.appliedClip = desiredClip
         return true
     }
 
     private fun restoreListGeometry(host: Host) {
         val list = host.list ?: return
+        if (list.clipBounds == host.appliedClip) list.clipBounds = host.baseClip
+        host.baseClip = null
+        host.appliedClip = null
         val params = list.layoutParams as? RelativeLayout.LayoutParams ?: return
         val base = host.baseTopMargin ?: return
         // Do not overwrite a native margin update that has not yet reached our next layout.

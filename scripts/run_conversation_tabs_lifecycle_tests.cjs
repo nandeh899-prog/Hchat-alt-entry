@@ -25,7 +25,7 @@ const compiler = [
 const output = fs.mkdtempSync(path.join(os.tmpdir(), 'hchat-conversation-tabs-lifecycle-'));
 const artifact = path.join(output, 'tabs-lifecycle.jar');
 const source = fs.readFileSync(path.join(root,
-    'app/src/main/java/h/Hchat/hooks/items/conversationtabs/ConversationTabsRuntime.kt'), 'utf8');
+    'app/src/main/java/com/aeonlab/toolkit/hooks/items/conversationtabs/ConversationTabsRuntime.kt'), 'utf8');
 function between(start, end) {
     const from = source.indexOf(start);
     const to = source.indexOf(end, from + start.length);

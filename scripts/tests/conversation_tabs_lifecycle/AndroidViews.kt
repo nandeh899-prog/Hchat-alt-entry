@@ -1,6 +1,7 @@
 package android.view
 
 import android.content.Context
+import android.graphics.Rect
 import kotlin.math.roundToInt
 
 // Measurement and layout are distinct. Property translation changes no layout bounds
@@ -22,6 +23,8 @@ open class View(val context: Context = Context()) {
     private val keyedTags = mutableMapOf<Int, Any>()
     var id = 0
     var overScrollMode = 0
+    var width = 1240
+    var clipBounds: Rect? = null
     var measuredHeight = 0
     var minimumHeight = 0
     var translationY = 0f

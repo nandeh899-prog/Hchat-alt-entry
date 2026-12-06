@@ -91,6 +91,9 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -106,6 +109,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -46429,10 +46433,12 @@ private fun ScheduledEmojiSearchDialog(onDismiss: () -> Unit, onSelected: (Strin
     var error by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<com.aeonlab.toolkit.hooks.items.scheduledtask.ScheduledEmojiResult>>(emptyList()) }
     var hasNext by remember { mutableStateOf(false) }
+    var selectedUrl by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(request, retry) {
         val current = request ?: return@LaunchedEffect
         loading = true
         results = emptyList()
+        selectedUrl = null
         error = ""
         hasNext = false
         try {
@@ -46463,19 +46469,37 @@ private fun ScheduledEmojiSearchDialog(onDismiss: () -> Unit, onSelected: (Strin
                     Text(error)
                     TextButton(text = "重试", onClick = { retry++ })
                 }
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
-                    items(results, key = { it.url }) { result ->
-                        ScheduledEmojiPreviewRow(result.title, result.url) { onSelected(result.url) }
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    gridItems(results, key = { it.url }) { result ->
+                        ScheduledEmojiPreviewCell(result.title, result.url, selectedUrl == result.url) { selectedUrl = result.url }
                     }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    if (!loading && (request?.second ?: 1) > 1) TextButton(text = "上一页", onClick = {
-                        request = request?.let { it.first to (it.second - 1) }
-                    })
-                    if (!loading && hasNext) TextButton(text = "下一页", onClick = {
-                        request = request?.let { it.first to (it.second + 1) }
-                    })
-                    TextButton(text = "取消", onClick = onDismiss)
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (!loading && (request?.second ?: 1) > 1) {
+                        TextButton(text = "上一页", onClick = {
+                            request = request?.let { it.first to (it.second - 1) }
+                        }, modifier = Modifier.weight(1f))
+                    }
+                    if (!loading && hasNext) {
+                        TextButton(text = "下一页", onClick = {
+                            request = request?.let { it.first to (it.second + 1) }
+                        }, modifier = Modifier.weight(1f))
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
+                    TextButton(text = "选择", enabled = !loading && selectedUrl != null,
+                        onClick = { selectedUrl?.let(onSelected) }, modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.textButtonColorsPrimary())
                 }
             }
         }
@@ -46484,7 +46508,7 @@ private fun ScheduledEmojiSearchDialog(onDismiss: () -> Unit, onSelected: (Strin
 
 
 @Composable
-private fun ScheduledEmojiPreviewRow(title: String, url: String, onSelected: () -> Unit) {
+private fun ScheduledEmojiPreviewCell(title: String, url: String, selected: Boolean, onSelected: () -> Unit) {
     var bitmap by remember(url) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     var failed by remember(url) { mutableStateOf(false) }
     LaunchedEffect(url) {
@@ -46507,11 +46531,43 @@ private fun ScheduledEmojiPreviewRow(title: String, url: String, onSelected: () 
             failed = true
         }
     }
-    Row(Modifier.fillMaxWidth().clickable(onClick = onSelected).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        val image = bitmap
-        if (image != null) Image(bitmap = image, contentDescription = title, modifier = Modifier.size(72.dp))
-        else Text(if (failed) "预览失败" else "加载中", modifier = Modifier.width(72.dp))
-        Text(text = title, modifier = Modifier.weight(1f).padding(start = 12.dp))
-        Text("选择")
+    // 九宫格单元格：整格可点，方形预览区完整显示图片，标题单行省略。
+    Column(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+            .background(MiuixTheme.colorScheme.surfaceVariant)
+            .border(2.dp, if (selected) MiuixTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(10.dp))
+            .clickable(onClick = onSelected).padding(6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier.fillMaxWidth().aspectRatio(1f)
+                .clip(RoundedCornerShape(8.dp))
+                .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.06f)),
+            contentAlignment = Alignment.Center
+        ) {
+            val image = bitmap
+            if (image != null) {
+                Image(
+                    bitmap = image,
+                    contentDescription = title,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Fit
+                )
+            } else {
+                Text(
+                    text = if (failed) "预览失败" else "加载中",
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    fontSize = 11.sp
+                )
+            }
+        }
+        Text(
+            text = title,
+            color = MiuixTheme.colorScheme.onSurface,
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+        )
     }
 }

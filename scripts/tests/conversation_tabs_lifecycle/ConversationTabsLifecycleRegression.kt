@@ -76,6 +76,19 @@ private fun MainUI.expectBelowTitle(message: String) {
 }
 
 fun main() {
+    scenario("native duplicate title is clipped below tags and restored on disable") {
+        val owner = ready()
+        val list = owner.nativeRoot!!.list
+        expect(list.windowTop() + list.clipBounds!!.top == owner.strip().windowTop() + owner.strip().height,
+            "List cannot draw over the tag band")
+        owner.contentLayer.translationY = 17f
+        owner.settle()
+        expect(list.windowTop() + list.clipBounds!!.top == owner.strip().windowTop() + owner.strip().height,
+            "Clip follows translated content")
+        ConversationTabsRuntime.setEnabled(false)
+        expect(list.clipBounds == null, "Disabling restores original clip")
+    }
+
     scenario("fixture keeps translation, scroll, measurement and layout distinct") {
         val parent = FrameLayout().apply { measureAndLayout(top = 30, height = 500); translationY = 9f; scrollY = 7 }
         val child = View().apply { measuredHeight = 40; translationY = 4f }
@@ -102,7 +115,7 @@ fun main() {
         val strip = owner.strip()
         expect(strip.getTag(ConversationTabsRuntime.hostTagKey()) === ConversationTabsRuntime.retainedHost(owner),
             "The live strip strongly retains the same host stored in the weak global index")
-        expect(strip.tag == "hchat:conversation-tabs-root", "Keyed host storage preserves the ordinary root tag")
+        expect(strip.tag == "aeonlab:conversation-tabs-root", "Keyed host storage preserves the ordinary root tag")
         expect(strip.parent === owner.contentLayer && strip.parent !== root, "Overlay belongs outside the bounce wrapper")
         expect(strip.visibility == View.INVISIBLE, "An enabled but unmeasured strip must start invisible")
         expect(owner.frame() && strip.visibility == View.INVISIBLE, "No measured strip means no zero-origin draw")
