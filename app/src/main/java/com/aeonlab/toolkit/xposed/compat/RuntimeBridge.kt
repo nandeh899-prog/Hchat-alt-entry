@@ -23,8 +23,15 @@ internal object CompatRuntime {
     @Volatile
     private var bridge: RuntimeBridge? = null
 
+    @Volatile private var moduleApk: String? = null
+
+    fun moduleApkPath(): String? = moduleApk
+
     fun installLibXposed(module: XposedModule) {
         bridge = LibXposedBridge(module)
+        runCatching { module.moduleApplicationInfo.sourceDir }
+            .onSuccess { moduleApk = it }
+            .onFailure { log(it) }
     }
 
     fun installLegacy() {

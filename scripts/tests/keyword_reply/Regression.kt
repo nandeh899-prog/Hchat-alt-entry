@@ -49,6 +49,23 @@ fun main(args: Array<String>) {
  val missing = KeywordReplyRuntime.reload()
  verify(missing.isFailure)
  verify(missing.exceptionOrNull()?.message?.contains("资源") == true)
+ // 宿主无法访问模块 Context / PackageManager 时，使用现代框架给出的 APK 路径。
+ val apk = File(files,"module.apk")
+ java.util.zip.ZipOutputStream(apk.outputStream()).use { zip ->
+  for (name in listOf("main.java", "ai_engine.java", "diange_engine.java")) {
+   zip.putNextEntry(java.util.zip.ZipEntry("assets/keyword_reply/$name"))
+   zip.write(File(args[0],"keyword_reply/$name").readBytes())
+   zip.closeEntry()
+  }
+ }
+ com.aeonlab.toolkit.xposed.compat.CompatRuntime.apk = apk.absolutePath
+ main.writeText("stale again")
+ verify(KeywordReplyRuntime.reload().isSuccess)
+ verify(main.readText() == original)
+ verify(File(dir,"ai_engine.java").length() > 0)
+ verify(File(dir,"diange_engine.java").length() > 0)
+ verify(config.readText() == "kr_rules=private rules")
+ com.aeonlab.toolkit.xposed.compat.CompatRuntime.apk = null
  context.assets.fail = false
  verify(KeywordReplyRuntime.reload().isSuccess)
  KeywordReplyRuntime.detach(FeatureContext(context, context))

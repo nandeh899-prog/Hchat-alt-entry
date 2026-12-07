@@ -1,6 +1,7 @@
 package com.aeonlab.toolkit.hooks.items.keywordreply
 
 import android.content.Context
+import com.aeonlab.toolkit.xposed.compat.CompatRuntime
 import com.aeonlab.toolkit.BuildConfig
 import com.aeonlab.toolkit.event.Events
 import com.aeonlab.toolkit.hooks.core.BaseFeature
@@ -99,7 +100,7 @@ object KeywordReplyRuntime {
                     val entry = zip.getEntry("assets/$path") ?: return@use null
                     zip.getInputStream(entry).use { it.readBytes() }
                 }
-            }.getOrNull()
+            }.onFailure { HLog.e("[AeonLab:KeywordReply] APK 资源读取失败: ${apk.absolutePath}", it) }.getOrNull()
             if (bytes != null) {
                 HLog.e("[AeonLab:KeywordReply] 已从模块 APK 读取内置资源: $path ${apk.absolutePath}")
                 return bytes
@@ -110,10 +111,11 @@ object KeywordReplyRuntime {
 
     /**
      * 模块 Context 创建失败时会回退成微信 Context，读不到模块 assets；
-     * 这里按模块包名向 PackageManager 取模块 APK 路径，直接读 zip 内的 assets。
+     * 优先使用现代框架提供的模块 ApplicationInfo，避免宿主包可见性限制；再尝试包管理器等候选。
      */
     private fun moduleApkCandidates(context: FeatureContext): List<File> {
-        val candidates = ArrayList<File>(3)
+        val candidates = ArrayList<File>(4)
+        CompatRuntime.moduleApkPath()?.let { candidates.add(File(it)) }
         runCatching {
             context.hostContext().packageManager
                 .getApplicationInfo(BuildConfig.APPLICATION_ID, 0).sourceDir
