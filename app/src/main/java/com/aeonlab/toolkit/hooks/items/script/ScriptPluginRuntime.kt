@@ -1638,7 +1638,7 @@ object ScriptPluginRuntime {
     @Synchronized
     private fun unloadAllPlugins(): Result<Unit> {
         return runCatching {
-            val ids = loadedPlugins.keys().filterNot { it.startsWith("builtin:") }
+            val ids = loadedPlugins.keys().toList().filterNot { it.startsWith("builtin:") }
             for (id in ids) unloadPlugin(id).getOrThrow()
         }
     }
