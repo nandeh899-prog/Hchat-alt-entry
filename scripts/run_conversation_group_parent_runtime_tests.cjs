@@ -25,7 +25,7 @@ const root = path.resolve(__dirname, '..');
 const output = fs.mkdtempSync(path.join(os.tmpdir(), 'hchat-conversation-parent-runtime-tests-'));
 const artifact = path.join(output, 'parent-runtime.jar');
 const java = process.env.JAVA || 'java';
-const production = 'app/src/main/java/h/Hchat/hooks/items/conversationgroup/';
+const production = 'app/src/main/java/com/aeonlab/toolkit/hooks/items/conversationgroup/';
 const runtime = fs.readFileSync(path.join(root, production, 'ConversationGroupRuntime.kt'), 'utf8');
 function sourceBetween(start, end) {
     const from = runtime.indexOf(start);
@@ -42,7 +42,9 @@ import java.util.concurrent.ConcurrentHashMap
 internal object ParentRuntimeUnderTest {
     private const val TAG = "ConversationGroupTest"
     private const val KEY_ORIGINAL_PARENT_REFS = "original_parent_refs"
-    private val parentRestoreFailures = ConcurrentHashMap.newKeySet<String>()
+    private const val PARENT_FAILURE_HISTORY_TTL_MS = 24 * 60 * 60 * 1000L
+    private const val PARENT_FAILURE_HISTORY_MAX = 4096
+    private val parentRestoreFailures = LinkedHashMap<String, Long>(128, 0.75f, true)
     private fun updateParentRefs(database: com.aeonlab.toolkit.hooks.api.runtime.WeChatDatabaseApi,
         talkers: List<String>, parent: String): Boolean = database.updateParents(talkers, parent)
 ` + sourceBetween('    private fun applyParentPlan(', '    private fun syncDatabase(') +

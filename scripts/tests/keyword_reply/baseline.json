@@ -1,0 +1,44 @@
+{
+  "commit": "9cc0660f7cc772ccfa975e216f1f9fba7006607f",
+  "branch": "fix/theme-710",
+  "files": {
+    "app/src/main/java/com/aeonlab/toolkit/hooks/items/theme/ThemeFeature.kt": "6882336522459085c8d1a1a05bf19714b2df375b21aa416b941197b5ae54a89c",
+    "app/src/main/java/com/aeonlab/toolkit/hooks/items/theme/ThemeSettings.kt": "58f49a7bce12d4d83d53e9f289d47861eaed728e55d63827b4f15b67ef38ba92",
+    "app/src/main/java/com/aeonlab/toolkit/hooks/items/theme/ThemeSpec.kt": "066527fdb1cff85e038cc41249660561d9bca2a0572997956ef0ce16857f6bba",
+    "app/src/main/java/com/aeonlab/toolkit/hooks/items/theme/ThemeSync.kt": "1c8711dd95c896cc289b7876884adab79c9d51c7955887d822e1ff38b311dbc7",
+    "app/src/main/java/com/aeonlab/toolkit/hooks/items/theme/ThemeLibrary.kt": "7f986462c31569af80a683c6827b49a6fa4aec65134678497e5565991a6e0d91",
+    "app/src/main/java/com/aeonlab/toolkit/hooks/items/theme/ThemeImageStore.kt": "76557c3b69f64ff7cfdb139205d0d14432ad1c7ea51279f470226cb8a1d2e79c",
+    "app/src/main/java/com/aeonlab/toolkit/hooks/items/theme/ThemeFileIo.kt": "8b7f575b32ae70ed8bcd3137d4dc611c217d0c51d7dc7d86e7b60483080539bc",
+    "app/src/main/java/com/aeonlab/toolkit/hooks/items/conversationgroup/ConversationGroupNavigationState.kt": "a11d9c6c9a2307986721d99bf99e735637f82b631997b34927606784b3716878",
+    "app/src/main/java/com/aeonlab/toolkit/hooks/items/conversationgroup/ConversationGroupRuntime.kt": "930b745027394f50d94821a0143aa9772c105b00412b2f702b3fae11eedc810b",
+    "app/src/main/java/com/aeonlab/toolkit/hooks/items/conversationtabs/ConversationTabsRuntime.kt": "2d20bd098a098f3611120d92b1895d54adf8162fffd618d3899d4134aa8bcf9d",
+    "app/src/main/java/com/aeonlab/toolkit/hooks/items/floatingshortcut/FloatingShortcutIconLoader.kt": "4e6b7848c02e3fb250c4632087133500bcc8e27b460e1c42cdea24ccd95d974c",
+    "app/src/main/java/com/aeonlab/toolkit/hooks/items/scheduledtask/ScheduledTaskFeature.kt": "23c5f6ce636305c130ca510526c97db21968fdb9f8052439a3abab9a95cddbc1",
+    "app/src/main/java/com/aeonlab/toolkit/hooks/items/scheduledtask/ScheduledTaskSettings.kt": "57651c6337fb9108362edfdb9305bfa263ecd9050a6f3bbfee3777486cdc6f1c",
+    "app/src/main/java/com/aeonlab/toolkit/hooks/items/scheduledtask/ScheduledNetworkContent.kt": "fcc9a86189e3eabbce19ca31c1e3af910896bf418d1add407053070f87b3b79c",
+    "app/src/main/java/com/aeonlab/toolkit/hooks/items/autoreply/AutoReplyRuntime.kt": "c57991a59e692564bf9d9f4ca1ffe6e59f5f299c03a4344244b6842523d6e0cd",
+    "app/src/main/java/com/aeonlab/toolkit/hooks/items/autoreply/AutoReplySettings.kt": "abd6aa11b3368a6fefe25ee9d4cf5d49bba1c7b9294cb9aa08860d2e0ac79f14",
+    "app/src/main/java/com/aeonlab/toolkit/hooks/items/musicorder/QQMusicClient.kt": "4277af0b5289cdbc0a0aba0f875ff65a183aeabb1e98cc0b31a4f2923eec7d7e",
+    "app/src/main/java/com/aeonlab/toolkit/hooks/items/musicorder/QQMusicOrderRuntime.kt": "7cce48b1bb97a65411a2121ed6669d36b4250554e56eaccb60049fcec6d2eceb",
+    "app/src/main/java/com/aeonlab/toolkit/hooks/items/musicorder/QQMusicOrderSettings.kt": "fbe0467eee776bf0061e98556edd9bd06070247e59dcdc0c84a1785ee45489d8",
+    "app/src/main/java/com/aeonlab/toolkit/hooks/items/keywordreply/KeywordReplyFeature.kt": "84b899677502085c85b05b97d342cdce16b898e2a3505104a1d08fe6b61dc87f",
+    "app/src/main/java/com/aeonlab/toolkit/ui/miuix/MiuixSettingsPage.kt": "d0fc270f315c4d2f226ed49524e90cf364732fc6746c7df7e39cb5218ccf4d79"
+  },
+  "suites": [
+    "node scripts/run_keyword_reply_tests.cjs",
+    "node scripts/run_scheduled_task_tests.cjs",
+    "node scripts/run_conversation_tabs_tests.cjs",
+    "node scripts/run_conversation_tabs_lifecycle_tests.cjs",
+    "node scripts/run_conversation_group_home_tests.cjs",
+    "node scripts/run_conversation_group_parent_runtime_tests.cjs",
+    "node scripts/run_floating_icon_tests.cjs /root/work/kotlinlib",
+    "node scripts/run_message_block_tests.cjs",
+    "node scripts/run_voice_compat_tests.cjs",
+    "python3 scripts/run_conversation_group_navigation_tests.py"
+  ],
+  "apk": {
+    "path": "/sdcard/Download/Toolbox-coexist-test-1109.apk",
+    "versionCode": "1109",
+    "sha256": "3199bef8a3aff2d484de5c909332b5d27027cdaf36ddbf1baefb58af56551a98"
+  }
+}

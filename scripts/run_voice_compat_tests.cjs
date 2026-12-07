@@ -5,7 +5,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const output = fs.mkdtempSync(path.join(os.tmpdir(), 'hchat-voice-compat-'));
-const source = 'app/src/main/java/h/Hchat/';
+const source = 'app/src/main/java/com/aeonlab/toolkit/';
 const dexFinder = fs.readFileSync(path.join(root, source, 'dexkit/DexFinder.java'), 'utf8');
 function method(name) {
     const start = dexFinder.indexOf('    private boolean ' + name + '(');
@@ -37,12 +37,17 @@ const stubs = {
     'android/text/TextUtils.java': `package android.text; public class TextUtils {
         public static boolean isEmpty(CharSequence value) { return value == null || value.length() == 0; }
     }`,
-    'h/Hchat/dexkit/DexFinder.java': `package com.aeonlab.toolkit.dexkit;
+    'com/aeonlab/toolkit/dexkit/DexFinder.java': `package com.aeonlab.toolkit.dexkit;
         import java.lang.reflect.*; import java.util.*; import com.aeonlab.toolkit.utils.KavaReflector;
         public class DexFinder {
             ${dexFinder.match(/    public (?:Method|Class<\?>|Constructor<\?>) voice\w+;/g).join('\n')}
             private boolean voiceMessagePathLookupComplete;
             private static final String CACHE_KEY = "cache.key";
+            private static final String CACHE_SNAPSHOT_VERSION_KEY = "cache.snapshot.version";
+            private static final String CACHE_SNAPSHOT_VERSION = "3";
+            public static class DexCacheIdentity {
+                public static boolean sameRuntime(String a, String b) { return a != null && a.equals(b); }
+            }
             private final ClassLoader classLoader = getClass().getClassLoader();
             public String runtimeCacheKey = "version-77";
             public Cache cachePrefs = new Cache();
@@ -62,7 +67,8 @@ const stubs = {
                 return true;
             }
             public void saveMessagePathCache() {
-                Cache editor = cachePrefs.edit().putString(CACHE_KEY, runtimeCacheKey);
+                Cache editor = cachePrefs.edit().putString(CACHE_KEY, runtimeCacheKey)
+                    .putString(CACHE_SNAPSHOT_VERSION_KEY, CACHE_SNAPSHOT_VERSION);
                 ${fragment('            putMethod(editor, "voiceMessagePathMethod", voiceMessagePathMethod);',
                     '            putMethod(editor, "voiceFinishRecordMethod", voiceFinishRecordMethod);')}
             }
@@ -100,7 +106,7 @@ const stubs = {
                 }
             }
         }`,
-    'h/Hchat/hooks/api/core/WeChatApis.java': `package com.aeonlab.toolkit.hooks.api.core;
+    'com/aeonlab/toolkit/hooks/api/core/WeChatApis.java': `package com.aeonlab.toolkit.hooks.api.core;
         import com.aeonlab.toolkit.hooks.api.net.WeChatNetworkApi;
         public class WeChatApis {
             public static final WeChatNetworkApi NETWORK = new WeChatNetworkApi();
@@ -110,26 +116,26 @@ const stubs = {
                 public Version current() { return this; } public String displayVersion() { return "8.0.78.3180"; }
             }
         }`,
-    'h/Hchat/hooks/api/net/WeChatNetworkApi.java': `package com.aeonlab.toolkit.hooks.api.net;
+    'com/aeonlab/toolkit/hooks/api/net/WeChatNetworkApi.java': `package com.aeonlab.toolkit.hooks.api.net;
         public class WeChatNetworkApi {
             public boolean result; public Object request; public boolean isReady() { return true; }
             public boolean sendRequest(Object value) { request = value; return result; }
         }`,
-    'h/Hchat/hooks/api/media/WeChatInternalServices.java': `package com.aeonlab.toolkit.hooks.api.media;
+    'com/aeonlab/toolkit/hooks/api/media/WeChatInternalServices.java': `package com.aeonlab.toolkit.hooks.api.media;
         public class WeChatInternalServices {
             public static final java.util.Map<Class<?>,Object> services = new java.util.HashMap<>();
             public static Object getService(com.aeonlab.toolkit.dexkit.DexFinder finder, Class<?> owner) { return services.get(owner); }
         }`,
-    'h/Hchat/hooks/items/fakevoiceduration/FakeVoiceDurationFeature.java': `package com.aeonlab.toolkit.hooks.items.fakevoiceduration;
+    'com/aeonlab/toolkit/hooks/items/fakevoiceduration/FakeVoiceDurationFeature.java': `package com.aeonlab.toolkit.hooks.items.fakevoiceduration;
         public class FakeVoiceDurationFeature {
             public static boolean isEnabled(android.content.Context context) { return false; }
             public static int durationMillis(android.content.Context context) { return 1000; }
         }`,
-    'h/Hchat/utils/HLog.java': `package com.aeonlab.toolkit.utils; public class HLog {
+    'com/aeonlab/toolkit/utils/HLog.java': `package com.aeonlab.toolkit.utils; public class HLog {
         public static String message; public static Throwable error;
         public static void e(String value, Throwable cause) { message = value; error = cause; }
     }`,
-    'h/Hchat/utils/KavaReflector.java': `package com.aeonlab.toolkit.utils; import java.lang.reflect.*;
+    'com/aeonlab/toolkit/utils/KavaReflector.java': `package com.aeonlab.toolkit.utils; import java.lang.reflect.*;
         public class KavaReflector {
             public static boolean isStatic(Member value) { return value != null && Modifier.isStatic(value.getModifiers()); }
             public static <T extends AccessibleObject> T accessible(T value) { if (value != null) value.setAccessible(true); return value; }
@@ -179,7 +185,7 @@ function run(command, args) {
     process.stderr.write(result.stderr || '');
     if (result.error || result.status !== 0) throw result.error || new Error('Voice compatibility check failed: ' + result.status);
 }
-run(process.env.JAVAC || 'javac', ['-d', output,
+run(process.env.JAVAC || 'javac', ['-encoding', 'UTF-8', '-d', output,
     source + 'hooks/api/media/WeChatVoiceApi.java',
     'scripts/tests/voice_compat/VoiceCompatRegression.java', ...generated]);
 run(process.env.JAVA || 'java', ['-cp', output, 'com.aeonlab.toolkit.hooks.api.media.VoiceCompatRegression']);

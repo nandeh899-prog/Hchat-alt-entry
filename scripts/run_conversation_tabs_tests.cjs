@@ -39,8 +39,8 @@ run([
     '-Xmx256m', '-cp', compiler.join(path.delimiter),
     'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
     '-no-stdlib', '-no-reflect', '-classpath', stdlib, '-d', artifact,
-    'app/src/main/java/h/Hchat/hooks/items/conversationtabs/ConversationTab.kt',
-    'app/src/main/java/h/Hchat/hooks/items/conversationtabs/ConversationTabFilter.kt',
+    'app/src/main/java/com/aeonlab/toolkit/hooks/items/conversationtabs/ConversationTab.kt',
+    'app/src/main/java/com/aeonlab/toolkit/hooks/items/conversationtabs/ConversationTabFilter.kt',
     'scripts/tests/conversation_tabs/ConversationTabsRegression.kt'
 ]);
 run(['-cp', [artifact, stdlib].join(path.delimiter),

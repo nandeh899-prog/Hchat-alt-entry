@@ -39,7 +39,7 @@ run([
     '-Xmx256m', '-cp', compiler.join(path.delimiter),
     'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
     '-no-stdlib', '-no-reflect', '-classpath', stdlib, '-d', artifact,
-    'app/src/main/java/h/Hchat/hooks/items/conversationgroup/ConversationGroupHomeVisibility.kt',
+    'app/src/main/java/com/aeonlab/toolkit/hooks/items/conversationgroup/ConversationGroupHomeVisibility.kt',
     'scripts/tests/conversation_group_home/HomeVisibilityRegression.kt'
 ]);
 run(['-cp', [artifact, stdlib].join(path.delimiter),
