@@ -125,7 +125,7 @@ fun main() {
         expect(owner.strip().visibility == View.INVISIBLE, "Native open state hides entire overlay")
         expect(list.duplicateTitle.visibility == View.VISIBLE, "Opening panel restores native title")
         expect(list.unrelatedTitle.visibility == View.VISIBLE && list.clipBounds == null, "Panel cards stay visible and unclipped")
-        expect(owner.nativeRoot!!.listParams().topMargin == 20, "Expanded panel restores native list margin")
+        expect(owner.nativeRoot!!.listParams().topMargin == 68 && list.translationY == -48f, "Expanded panel offsets spacing without relayout")
         list.panelOpen = false
         list.miniPanelHeader.visibility = View.GONE
         owner.settle()
@@ -156,13 +156,61 @@ fun main() {
         owner.actionBar.visibility = View.INVISIBLE
         owner.settle()
         expect(list.clipBounds == null, "Hidden action bar cannot leave a stale panel clip")
-        expect(owner.nativeRoot!!.listParams().topMargin == 20, "Hidden action bar cannot retain tag spacing")
+        expect(list.translationY == -48f, "Hidden action bar does not block panel spacing compensation")
         expect(list.duplicateTitle.visibility == View.VISIBLE, "Panel native title is restored")
         list.panelOpen = false
         owner.actionBar.visibility = View.VISIBLE
         owner.settle()
         owner.expectBelowTitle("Panel closed after action bar returns")
         expect(list.clipBounds != null, "Conversation clip is reinstalled on close")
+    }
+
+    scenario("native panel transitions never relayout the list or cancel its pull") {
+        val owner = ready()
+        val root = owner.nativeRoot!!
+        val list = root.list as ConversationListView
+        val requests = list.layoutRequests
+        val nativeMargin = root.listParams().topMargin
+        repeat(3) {
+            list.panelOpen = true
+            owner.settle()
+            // 模拟微信 onScroll 的 isInLayout -> a(0) 分支；旧版占位切换必定触发。
+            if (list.layoutRequests != requests) list.panelOpen = false
+            expect(list.panelOpen, "The native open state must survive the next layout")
+            expect(list.layoutRequests == requests && root.listParams().topMargin == nativeMargin,
+                "Opening must not request a list layout")
+            expect(list.translationY == -48f && list.clipBounds == null,
+                "Panel offsets the reservation and draws without clipping")
+            list.panelOpen = false
+            owner.settle()
+            expect(list.translationY == 0f && list.layoutRequests == requests,
+                "Closing restores translation without relayout")
+            owner.expectBelowTitle("Repeated native panel close")
+        }
+        list.panelOpen = true
+        owner.settle()
+        ConversationTabsRuntime.setEnabled(false)
+        expect(list.translationY == 0f && root.listParams().topMargin == 20,
+            "Disabling in the expanded panel restores native margin and translation")
+    }
+
+    scenario("panel translation restores on detach and preserves native updates") {
+        val owner = ready()
+        val list = owner.nativeRoot!!.list as ConversationListView
+        list.translationY = 13f
+        owner.settle()
+        list.panelOpen = true
+        owner.settle()
+        expect(list.translationY == -35f, "Panel compensation preserves the native translation baseline")
+        owner.bounce.removeView(owner.nativeRoot!!)
+        expect(list.translationY == 13f && list.clipBounds == null,
+            "Detaching restores the native transform and clipping")
+        owner.resume()
+        owner.settle()
+        expect(list.translationY == -35f, "Reattachment applies exactly one offset")
+        list.translationY = 27f
+        ConversationTabsRuntime.setEnabled(false)
+        expect(list.translationY == 27f, "Disabling respects an unseen native translation update")
     }
 
     scenario("count title below tag band stays hidden while tags are active") {
@@ -185,7 +233,7 @@ fun main() {
         repeat(3) { owner.observer().dispatchOnPreDraw() }
         expect(owner.strip().visibility == View.INVISIBLE && list.clipBounds == null,
             "Unreadable native state fails closed without clipping the panel")
-        expect(owner.nativeRoot!!.listParams().topMargin == 20, "Failure removes tag spacing")
+        expect(list.translationY == -48f, "Failure offsets tag spacing without relayout")
         expect(HLog.errors.size == errors + 1, "Native state failure produces a single error")
     }
 

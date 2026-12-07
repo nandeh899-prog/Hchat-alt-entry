@@ -87,6 +87,8 @@ internal object ConversationTabsRuntime {
         var panelStateFailed: Boolean = false,
         var baseClip: Rect? = null,
         var appliedClip: Rect? = null,
+        var baseTranslationY: Float = 0f,
+        var appliedTranslationY: Float? = null,
         val listLocation: IntArray = IntArray(2),
         var headerTitle: TextView? = null,
         var headerTitleVisibility: Int? = null,
@@ -231,6 +233,7 @@ internal object ConversationTabsRuntime {
                 stopObservingGeometry(host)
                 restoreHeaderTitle(host)
                 restoreListClip(host)
+                restoreListTranslation(host)
                 if (host.enabled) host.strip.visibility = View.INVISIBLE
             }
         }.also(root::addOnAttachStateChangeListener)
@@ -333,6 +336,8 @@ internal object ConversationTabsRuntime {
                 host.baseTopMargin = null
                 host.appliedTopMargin = null
                 host.baseClip = list?.clipBounds?.let { Rect(it) }
+                host.baseTranslationY = list?.translationY ?: 0f
+                host.appliedTranslationY = null
                 host.panelStateMethod = if (list?.javaClass?.name == "com.tencent.mm.ui.conversation.ConversationListView")
                     KavaReflector.findMethodRecursive(list.javaClass, "k")?.takeIf {
                         it.parameterTypes.isEmpty() && it.returnType == Boolean::class.javaPrimitiveType
@@ -374,7 +379,13 @@ internal object ConversationTabsRuntime {
         val base = host.baseTopMargin ?: current
         val visibleScene = !miniPanelOpen && host.root.isShown && actionBar?.isShown == true &&
             actionBar.height > 0 && host.fixedParent.height > 0 && stripHeight > 0
-        val desired = base + if (visibleScene) stripHeight else 0
+        // taskbar onScroll 在 isInLayout 时会 a(0) 收起面板；开合期间保持布局不变。
+        // 占位只随标签测量高度改变，展开后用属性位移抵消，不能在 k() 切换时 requestLayout。
+        val desired = base + stripHeight
+        if (host.appliedTranslationY != list.translationY) host.baseTranslationY = list.translationY
+        val translation = host.baseTranslationY - if (miniPanelOpen) stripHeight.toFloat() else 0f
+        if (list.translationY != translation) list.translationY = translation
+        host.appliedTranslationY = translation
         if (desired != current) {
             listParams.topMargin = desired
             host.appliedTopMargin = desired
@@ -439,8 +450,15 @@ internal object ConversationTabsRuntime {
         host.appliedClip = null
     }
 
+    private fun restoreListTranslation(host: Host) {
+        val list = host.list ?: return
+        if (list.translationY == host.appliedTranslationY) list.translationY = host.baseTranslationY
+        host.appliedTranslationY = null
+    }
+
     private fun restoreListGeometry(host: Host) {
         restoreListClip(host)
+        restoreListTranslation(host)
         restoreHeaderTitle(host)
         host.headerTitle = null
         val list = host.list ?: return

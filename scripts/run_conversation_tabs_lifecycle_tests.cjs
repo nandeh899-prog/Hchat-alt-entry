@@ -48,6 +48,10 @@ if (mutation === 'missed-resume') {
     const original = 'val visibleTop = host.titleLocation[1] + actionBar.height - host.parentLocation[1]';
     if (!methods.includes(original)) throw new Error('Position mutation boundary missing');
     methods = methods.replace(original, 'val visibleTop = 0 // Simulate the original root-origin placement.');
+} else if (mutation === 'panel-relayout') {
+    const original = 'val desired = base + stripHeight';
+    if (!methods.includes(original)) throw new Error('Panel mutation boundary missing');
+    methods = methods.replace(original, 'val desired = base + if (visibleScene) stripHeight else 0');
 } else if (mutation === 'shift-mask') {
     const original = 'listParams.topMargin = desired';
     if (!methods.includes(original)) throw new Error('Mask mutation boundary missing');
