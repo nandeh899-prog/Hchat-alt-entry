@@ -3,6 +3,7 @@ package com.aeonlab.toolkit.hooks.items.conversationtabs
 import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -82,11 +83,13 @@ internal object ConversationTabsRuntime {
         val parentLocation: IntArray = IntArray(2),
         val countHeaderId: Int,
         val headerTitleId: Int,
-        val miniPanelHeaderId: Int,
-        var miniPanelHeader: View? = null,
+        var panelStateMethod: java.lang.reflect.Method? = null,
+        var panelStateFailed: Boolean = false,
+        var baseClip: Rect? = null,
+        var appliedClip: Rect? = null,
+        val listLocation: IntArray = IntArray(2),
         var headerTitle: TextView? = null,
         var headerTitleVisibility: Int? = null,
-        val headerTitleLocation: IntArray = IntArray(2),
         var enabled: Boolean = false,
         var dirty: Boolean = true,
         var observer: ViewTreeObserver? = null,
@@ -220,14 +223,14 @@ internal object ConversationTabsRuntime {
         strip.bringToFront()
         val host = Host(root, fixedParent, strip, row, actionBarId = actionBarId,
             countHeaderId = root.resources.getIdentifier("wk", "id", "com.tencent.mm"),
-            headerTitleId = root.resources.getIdentifier("text1", "id", "android"),
-            miniPanelHeaderId = root.resources.getIdentifier("wn", "id", "com.tencent.mm"))
+            headerTitleId = root.resources.getIdentifier("text1", "id", "android"))
         strip.setTag(HOST_TAG_ID, host)
         host.attachListener = object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(view: View) { observeGeometry(host) }
             override fun onViewDetachedFromWindow(view: View) {
                 stopObservingGeometry(host)
                 restoreHeaderTitle(host)
+                restoreListClip(host)
                 if (host.enabled) host.strip.visibility = View.INVISIBLE
             }
         }.also(root::addOnAttachStateChangeListener)
@@ -329,6 +332,12 @@ internal object ConversationTabsRuntime {
                 host.list = list
                 host.baseTopMargin = null
                 host.appliedTopMargin = null
+                host.baseClip = list?.clipBounds?.let { Rect(it) }
+                host.panelStateMethod = if (list?.javaClass?.name == "com.tencent.mm.ui.conversation.ConversationListView")
+                    KavaReflector.findMethodRecursive(list.javaClass, "k")?.takeIf {
+                        it.parameterTypes.isEmpty() && it.returnType == Boolean::class.javaPrimitiveType
+                    }?.apply { isAccessible = true } else null
+                host.panelStateFailed = false
             }
             if (host.actionBar?.isAttachedToWindow != true ||
                 host.actionBar?.rootView !== host.root.rootView) {
@@ -342,38 +351,47 @@ internal object ConversationTabsRuntime {
                 restoreHeaderTitle(host)
                 host.headerTitle = nextTitle
             }
-            host.miniPanelHeader = if (host.miniPanelHeaderId != 0)
-                host.list?.findViewById(host.miniPanelHeaderId) else null
         }
         val actionBar = host.actionBar
-        val list = host.list
-        val stripHeight = host.strip.measuredHeight
-        if (!host.root.isShown || actionBar == null || !actionBar.isShown ||
-            actionBar.height <= 0 || host.fixedParent.height <= 0 ||
-            list?.parent !== host.root || stripHeight <= 0) {
-            host.strip.visibility = View.INVISIBLE
-            restoreHeaderTitle(host)
-            return true
+        val list = host.list ?: return true
+        // 当前 APK 的 onLayout 使用 k() 输出 isHeaderOpen；节点 isShown 不代表面板已展开。
+        val miniPanelOpen = try {
+            if (host.panelStateFailed) true else host.panelStateMethod?.invoke(list) == true
+        } catch (error: Throwable) {
+            if (!host.panelStateFailed) HLog.e("$TAG 读取原生小程序展开状态失败: ${list.javaClass.name}#k()Z", error)
+            host.panelStateFailed = true
+            true
         }
+        val stripHeight = host.strip.measuredHeight
         val listParams = list.layoutParams as? RelativeLayout.LayoutParams ?: run {
             host.strip.visibility = View.INVISIBLE
             restoreHeaderTitle(host)
+            restoreListClip(host)
             return true
         }
         val current = listParams.topMargin
         if (host.appliedTopMargin != current) host.baseTopMargin = current
         val base = host.baseTopMargin ?: current
-        val desired = base + stripHeight
+        val visibleScene = !miniPanelOpen && host.root.isShown && actionBar?.isShown == true &&
+            actionBar.height > 0 && host.fixedParent.height > 0 && stripHeight > 0
+        val desired = base + if (visibleScene) stripHeight else 0
         if (desired != current) {
             listParams.topMargin = desired
             host.appliedTopMargin = desired
             list.layoutParams = listParams
             host.strip.visibility = View.INVISIBLE
             restoreHeaderTitle(host)
+            restoreListClip(host)
             // Let the native list lay out its header before displaying the added strip.
             return false
         }
         host.appliedTopMargin = current
+        if (!visibleScene) {
+            host.strip.visibility = View.INVISIBLE
+            restoreHeaderTitle(host)
+            restoreListClip(host)
+            return true
+        }
         actionBar.getLocationInWindow(host.titleLocation)
         host.fixedParent.getLocationInWindow(host.parentLocation)
         val visibleTop = host.titleLocation[1] + actionBar.height - host.parentLocation[1]
@@ -381,27 +399,28 @@ internal object ConversationTabsRuntime {
         // Property translation follows the native pull-down without requesting another layout.
         if (host.strip.y != top.toFloat()) host.strip.y = top.toFloat()
         val stripVisible = visibleTop >= 0 && visibleTop + stripHeight <= host.fixedParent.height
-        // 下拉小程序页会在列表页头下创建 wn 原生顶部栏；标签 overlay 必须整段隐去，
-        // 否则即使修正数量标题，仍会盖住“最近 / 搜索”区域。
-        val miniPanelOpen = host.miniPanelHeader?.let { it.isAttachedToWindow && it.isShown && it.height > 0 } == true
-        host.strip.visibility = if (stripVisible && !miniPanelOpen) View.VISIBLE else View.INVISIBLE
-        if (miniPanelOpen) {
+        host.strip.visibility = if (stripVisible) View.VISIBLE else View.INVISIBLE
+        if (!stripVisible) {
             restoreHeaderTitle(host)
+            restoreListClip(host)
             return true
         }
-        val title = host.headerTitle
-        if (stripVisible && title != null && title.isAttachedToWindow &&
-            title.parent is View && (title.parent as View).isShown && title.height > 0 &&
-            (title.visibility == View.VISIBLE || host.headerTitleVisibility != null)) {
-            title.getLocationInWindow(host.headerTitleLocation)
-            val stripTop = host.parentLocation[1] + visibleTop
-            val titleTop = host.headerTitleLocation[1]
-            val overlaps = titleTop < stripTop + stripHeight && titleTop + title.height > stripTop
-            if (overlaps && title.visibility == View.VISIBLE) {
+        // 标签启用时不再显示列表页头的第二份标题，不依赖其是否刚好与标签带相交。
+        host.headerTitle?.let { title ->
+            if (title.visibility == View.VISIBLE) {
                 host.headerTitleVisibility = title.visibility
                 title.visibility = View.INVISIBLE
-            } else if (!overlaps) restoreHeaderTitle(host)
-        } else restoreHeaderTitle(host)
+            }
+        }
+        // 仅会话场景裁剪滚动绘制；展开面板前已撤销占位与裁剪，不裁掉“最近 / 搜索”。
+        list.getLocationInWindow(host.listLocation)
+        val clipTop = (host.parentLocation[1] + visibleTop + stripHeight - host.listLocation[1])
+            .coerceIn(0, list.height)
+        val original = host.baseClip
+        val clip = Rect(original?.left ?: 0, maxOf(original?.top ?: 0, clipTop),
+            original?.right ?: list.width, original?.bottom ?: list.height)
+        if (list.clipBounds != clip) list.clipBounds = clip
+        host.appliedClip = clip
         return true
     }
 
@@ -412,7 +431,16 @@ internal object ConversationTabsRuntime {
         host.headerTitleVisibility = null
     }
 
+    private fun restoreListClip(host: Host) {
+        val list = host.list ?: return
+        if (host.appliedClip != null && list.clipBounds == host.appliedClip) {
+            list.clipBounds = host.baseClip?.let { Rect(it) }
+        }
+        host.appliedClip = null
+    }
+
     private fun restoreListGeometry(host: Host) {
+        restoreListClip(host)
         restoreHeaderTitle(host)
         host.headerTitle = null
         val list = host.list ?: return

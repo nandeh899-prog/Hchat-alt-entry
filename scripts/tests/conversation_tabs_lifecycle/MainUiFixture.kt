@@ -72,6 +72,9 @@ class MainUIView : RelativeLayout() {
     }
 }
 class ConversationListView : ViewGroup() {
+    var panelOpen = false
+    var failPanelState = false
+    fun k(): Boolean { check(!failPanelState) { "native state failure" }; return panelOpen }
     // Synthetic collapsed-header baseline: 60 px remains in the list viewport.
     // Together with the native 20 px list margin this puts the first conversation
     // below this fixture's 24 + 56 px status/title area. This is not device evidence.

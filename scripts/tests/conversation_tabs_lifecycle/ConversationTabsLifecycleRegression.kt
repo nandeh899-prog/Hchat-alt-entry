@@ -76,19 +76,18 @@ private fun MainUI.expectBelowTitle(message: String) {
 }
 
 fun main() {
-    scenario("native duplicate title hides only while it overlaps the tag band") {
+    scenario("conversation scene hides duplicate title and restores native state outside it") {
         val owner = ready()
         val list = owner.nativeRoot!!.list
         val nativeList = list as ConversationListView
         val header = nativeList.nativeHeader
         val title = nativeList.duplicateTitle
         // 真机证伪：整张列表裁剪会连带切掉下拉小程序面板的“最近 / 搜索”。
-        expect(list.clipBounds == null, "Never clip the whole conversation list")
+        expect(list.clipBounds != null, "Conversation rows are clipped below the tag band")
         expect(header.isShown && header.parent === list, "Native list header stays attached and visible")
         expect(title.visibility == View.INVISIBLE, "Duplicate title inside the tag band is hidden")
-        expect(title.windowTop() >= owner.strip().windowTop() &&
-            title.windowTop() < owner.strip().windowTop() + owner.strip().height,
-            "Fixture keeps the duplicate title inside the tag band")
+        expect(title.windowTop() >= owner.strip().windowTop(),
+            "Fixture title begins at or below the tag band")
         owner.contentLayer.translationY = 17f
         owner.settle()
         expect(title.visibility == View.INVISIBLE, "Hidden title follows translated content")
@@ -111,7 +110,7 @@ fun main() {
         expect(list.findViewById<View>(1006) === list.unrelatedHeader, "First cg7 is an unrelated mini-program card")
         expect(list.unrelatedTitle.visibility == View.VISIBLE, "Unrelated text1 stays visible")
         expect(list.duplicateTitle.visibility == View.INVISIBLE, "Only wk count title is hidden")
-        expect(list.clipBounds == null, "Multiple headers never cause list clipping")
+        expect(list.clipBounds != null, "Conversation clip prevents rows crossing title and tabs")
     }
 
     scenario("mini-program header hides overlay and closing restores it") {
@@ -119,24 +118,75 @@ fun main() {
         val list = owner.nativeRoot!!.list as ConversationListView
         list.miniPanelHeader.visibility = View.VISIBLE
         owner.observer().dispatchOnPreDraw()
-        expect(owner.strip().visibility == View.INVISIBLE, "wn immediately hides entire overlay without title movement")
+        owner.expectBelowTitle("Visible wn without native open state")
+        expect(list.duplicateTitle.visibility == View.INVISIBLE, "A mounted wn must not restore duplicate title")
+        list.panelOpen = true
+        owner.settle()
+        expect(owner.strip().visibility == View.INVISIBLE, "Native open state hides entire overlay")
         expect(list.duplicateTitle.visibility == View.VISIBLE, "Opening panel restores native title")
         expect(list.unrelatedTitle.visibility == View.VISIBLE && list.clipBounds == null, "Panel cards stay visible and unclipped")
+        expect(owner.nativeRoot!!.listParams().topMargin == 20, "Expanded panel restores native list margin")
+        list.panelOpen = false
         list.miniPanelHeader.visibility = View.GONE
-        owner.observer().dispatchOnPreDraw()
+        owner.settle()
         owner.expectBelowTitle("Closing mini-program panel")
         expect(list.duplicateTitle.visibility == View.INVISIBLE, "Closing panel resumes count title masking")
         list.removeView(list.miniPanelHeader)
         owner.settle()
         list.miniPanelHeader.visibility = View.VISIBLE
         list.addView(list.miniPanelHeader, ViewGroup.LayoutParams(400, 1000))
+        list.panelOpen = true
         owner.settle()
         expect(owner.strip().visibility == View.INVISIBLE, "Dynamically attached wn also hides overlay")
         list.removeView(list.miniPanelHeader)
+        list.panelOpen = false
         owner.settle()
         owner.expectBelowTitle("Removing mini-program header")
         ConversationTabsRuntime.setEnabled(false)
         expect(list.duplicateTitle.visibility == View.VISIBLE, "Disabling restores title after panel transitions")
+    }
+
+    scenario("expanded panel restores clipping and spacing even with hidden action bar") {
+        val owner = ready()
+        val list = owner.nativeRoot!!.list as ConversationListView
+        val clip = checkNotNull(list.clipBounds)
+        expect(clip.top + list.windowTop() == owner.strip().windowTop() + owner.strip().height,
+            "Conversation clip starts exactly below tabs and protects native title from scrolled rows")
+        list.panelOpen = true
+        owner.actionBar.visibility = View.INVISIBLE
+        owner.settle()
+        expect(list.clipBounds == null, "Hidden action bar cannot leave a stale panel clip")
+        expect(owner.nativeRoot!!.listParams().topMargin == 20, "Hidden action bar cannot retain tag spacing")
+        expect(list.duplicateTitle.visibility == View.VISIBLE, "Panel native title is restored")
+        list.panelOpen = false
+        owner.actionBar.visibility = View.VISIBLE
+        owner.settle()
+        owner.expectBelowTitle("Panel closed after action bar returns")
+        expect(list.clipBounds != null, "Conversation clip is reinstalled on close")
+    }
+
+    scenario("count title below tag band stays hidden while tags are active") {
+        val owner = ready()
+        val list = owner.nativeRoot!!.list as ConversationListView
+        list.duplicateTitle.measureAndLayout(top = 1100, height = 24)
+        owner.settle()
+        expect(list.duplicateTitle.visibility == View.INVISIBLE, "Shifted native count title cannot reappear below tags")
+        ConversationTabsRuntime.setEnabled(false)
+        expect(list.duplicateTitle.visibility == View.VISIBLE && list.clipBounds == null,
+            "Disabling restores native title and clipping")
+    }
+
+    scenario("native panel state failure restores native drawing and logs only once") {
+        val owner = ready()
+        val list = owner.nativeRoot!!.list as ConversationListView
+        val errors = HLog.errors.size
+        list.failPanelState = true
+        owner.settle()
+        repeat(3) { owner.observer().dispatchOnPreDraw() }
+        expect(owner.strip().visibility == View.INVISIBLE && list.clipBounds == null,
+            "Unreadable native state fails closed without clipping the panel")
+        expect(owner.nativeRoot!!.listParams().topMargin == 20, "Failure removes tag spacing")
+        expect(HLog.errors.size == errors + 1, "Native state failure produces a single error")
     }
 
     scenario("fixture keeps translation, scroll, measurement and layout distinct") {
