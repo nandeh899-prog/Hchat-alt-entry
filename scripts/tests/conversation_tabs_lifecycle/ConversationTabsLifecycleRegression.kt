@@ -48,7 +48,7 @@ private fun ViewTreeObserver.expectListeners(count: Int) {
 private fun MainUI.frame(): Boolean {
     val root = nativeRoot!!
     val listParams = root.listParams()
-    root.list.measureAndLayout(top = listParams.topMargin, height = 1000 - listParams.topMargin)
+    root.list.measureAndLayout(top = listParams.topMargin, height = 1000 - listParams.topMargin - listParams.bottomMargin)
     val maskParams = root.mask.layoutParams as RelativeLayout.LayoutParams
     root.mask.measureAndLayout(top = maskParams.topMargin, height = maskParams.height)
     val strip = strip()
@@ -192,6 +192,27 @@ fun main() {
         ConversationTabsRuntime.setEnabled(false)
         expect(list.translationY == 0f && root.listParams().topMargin == 20,
             "Disabling in the expanded panel restores native margin and translation")
+    }
+
+    scenario("panel bottom coverage survives repeated opens and restores native bottom updates") {
+        val owner = ready()
+        val root = owner.nativeRoot!!
+        val list = root.list as ConversationListView
+        expect(root.listParams().bottomMargin == -48, "Bottom extends by one measured tag height")
+        repeat(3) {
+            list.panelOpen = true
+            owner.settle()
+            expect(list.height == 980, "List retains its full native height")
+            expect(list.windowTop() + list.height >= root.windowTop() + 1000,
+                "Translated expanded panel covers the native bottom")
+            list.panelOpen = false
+            owner.settle()
+        }
+        root.listParams().bottomMargin = 12
+        owner.settle()
+        expect(root.listParams().bottomMargin == -36, "Native bottom update becomes the baseline")
+        ConversationTabsRuntime.setEnabled(false)
+        expect(root.listParams().bottomMargin == 12, "Disable restores latest native bottom margin")
     }
 
     scenario("panel translation restores on detach and preserves native updates") {

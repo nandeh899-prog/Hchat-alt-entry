@@ -77,6 +77,8 @@ internal object ConversationTabsRuntime {
         var list: View? = null,
         var baseTopMargin: Int? = null,
         var appliedTopMargin: Int? = null,
+        var baseBottomMargin: Int? = null,
+        var appliedBottomMargin: Int? = null,
         val actionBarId: Int,
         var actionBar: View? = null,
         val titleLocation: IntArray = IntArray(2),
@@ -335,6 +337,8 @@ internal object ConversationTabsRuntime {
                 host.list = list
                 host.baseTopMargin = null
                 host.appliedTopMargin = null
+                host.baseBottomMargin = null
+                host.appliedBottomMargin = null
                 host.baseClip = list?.clipBounds?.let { Rect(it) }
                 host.baseTranslationY = list?.translationY ?: 0f
                 host.appliedTranslationY = null
@@ -382,11 +386,17 @@ internal object ConversationTabsRuntime {
         // taskbar onScroll 在 isInLayout 时会 a(0) 收起面板；开合期间保持布局不变。
         // 占位只随标签测量高度改变，展开后用属性位移抵消，不能在 k() 切换时 requestLayout。
         val desired = base + stripHeight
+        // 固定负下边距补回上移后损失的覆盖高度；开合过程不改变布局。
+        val currentBottom = listParams.bottomMargin
+        if (host.appliedBottomMargin != currentBottom) host.baseBottomMargin = currentBottom
+        val desiredBottom = (host.baseBottomMargin ?: currentBottom) - stripHeight
         if (host.appliedTranslationY != list.translationY) host.baseTranslationY = list.translationY
         val translation = host.baseTranslationY - if (miniPanelOpen) stripHeight.toFloat() else 0f
         if (list.translationY != translation) list.translationY = translation
         host.appliedTranslationY = translation
-        if (desired != current) {
+        if (desired != current || desiredBottom != currentBottom) {
+            listParams.bottomMargin = desiredBottom
+            host.appliedBottomMargin = desiredBottom
             listParams.topMargin = desired
             host.appliedTopMargin = desired
             list.layoutParams = listParams
@@ -397,6 +407,7 @@ internal object ConversationTabsRuntime {
             return false
         }
         host.appliedTopMargin = current
+        host.appliedBottomMargin = currentBottom
         if (!visibleScene) {
             host.strip.visibility = View.INVISIBLE
             restoreHeaderTitle(host)
@@ -464,11 +475,18 @@ internal object ConversationTabsRuntime {
         val list = host.list ?: return
         val params = list.layoutParams as? RelativeLayout.LayoutParams ?: return
         val base = host.baseTopMargin ?: return
+        val baseBottom = host.baseBottomMargin ?: params.bottomMargin
+        val restoreBottom = params.bottomMargin == host.appliedBottomMargin && params.bottomMargin != baseBottom
+        if (restoreBottom) params.bottomMargin = baseBottom
         // Do not overwrite a native margin update that has not yet reached our next layout.
         if (params.topMargin == host.appliedTopMargin && params.topMargin != base) {
             params.topMargin = base
             list.layoutParams = params
+        } else if (restoreBottom) {
+            list.layoutParams = params
         }
+        host.baseBottomMargin = null
+        host.appliedBottomMargin = null
         host.baseTopMargin = null
         host.appliedTopMargin = null
     }

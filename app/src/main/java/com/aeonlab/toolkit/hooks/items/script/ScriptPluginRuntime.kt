@@ -194,6 +194,14 @@ object ScriptPluginRuntime {
         val processScope: Set<String> = setOf(PROCESS_MAIN)
     )
 
+    /** 内置引擎复用解释器、公共 API 和权威消息入口，不依赖外部插件总开关。 */
+    @Synchronized
+    fun setBuiltinEngine(context: Context, plugin: ScriptPlugin, enabled: Boolean): Result<Unit> {
+        if (!plugin.id.startsWith("builtin:")) return Result.failure(IllegalArgumentException("非法内置引擎 ID"))
+        return if (enabled) loadPlugin(context, currentBridge(context), plugin, true)
+        else unloadPlugin(plugin.id)
+    }
+
     data class PluginRuntimeSnapshot(
         val initialized: Boolean,
         val loaded: Boolean,
@@ -1540,13 +1548,21 @@ object ScriptPluginRuntime {
         var pendingWaBridge: ScriptWaBridge? = null
         return runCatching {
             val prefs = AeonLabStorage.preferences(context, ScriptPluginSettings.PREFS_NAME)
-            if (!prefs.getBoolean(ScriptPluginSettings.KEY_ENABLE, ScriptPluginSettings.DEFAULT_ENABLE)) {
+            if (!plugin.id.startsWith("builtin:") && !prefs.getBoolean(ScriptPluginSettings.KEY_ENABLE, ScriptPluginSettings.DEFAULT_ENABLE)) {
                 throw IllegalStateException("脚本插件总开关未开启")
             }
             val scriptText = runCatching { plugin.mainFile.readText(Charsets.UTF_8) }.getOrElse {
                 throw IllegalStateException("读取脚本失败: ${it.message}", it)
             }
-            val waBridge = ScriptWaBridge(currentBridge, delayOnMainThread = runtimeProcess == PROCESS_MAIN)
+            val builtin = plugin.id.startsWith("builtin:")
+            val boundAccount = if (builtin) WeChatApis.account()?.selfWxId().orEmpty() else ""
+            if (builtin && boundAccount.isBlank()) error("账号尚未就绪，内置引擎未加载")
+            val sendGate: (() -> Boolean)? = if (builtin) ({
+                com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyRuntime.enabled(context) &&
+                    boundAccount == WeChatApis.account()?.selfWxId().orEmpty()
+            }) else null
+            val waBridge = ScriptWaBridge(currentBridge, delayOnMainThread = runtimeProcess == PROCESS_MAIN,
+                sendAllowed = sendGate)
             pendingWaBridge = waBridge
             waBridge.bindPluginLog(plugin.name, plugin.dir)
             val interpreter = newInterpreter(currentBridge, plugin, waBridge)
@@ -1622,7 +1638,7 @@ object ScriptPluginRuntime {
     @Synchronized
     private fun unloadAllPlugins(): Result<Unit> {
         return runCatching {
-            val ids = loadedPlugins.keys().toList()
+            val ids = loadedPlugins.keys().filterNot { it.startsWith("builtin:") }
             for (id in ids) unloadPlugin(id).getOrThrow()
         }
     }

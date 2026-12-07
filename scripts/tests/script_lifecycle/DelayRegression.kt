@@ -64,7 +64,7 @@ fun main() {
     }
     check(started.await(5, TimeUnit.SECONDS))
     repeat(128) { background.delay(60_000, Runnable { calls.incrementAndGet() }) }
-    check(Thread.getAllStackTraces().keys.count { it.name == "Hchat-Script-Delay" } == 2)
+    check(Thread.getAllStackTraces().keys.count { it.name == "AeonLab-Script-Delay" } == 2)
     background.dispose()
     release.countDown()
     check(finished.await(5, TimeUnit.SECONDS))

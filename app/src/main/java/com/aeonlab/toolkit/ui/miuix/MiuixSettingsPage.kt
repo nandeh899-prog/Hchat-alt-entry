@@ -220,6 +220,8 @@ import com.aeonlab.toolkit.hooks.items.audiotransform.AudioTransformSegmenter
 import com.aeonlab.toolkit.hooks.items.audiotransform.AudioTransformSettings
 import com.aeonlab.toolkit.hooks.items.antirecall.AntiRecallFeature
 import com.aeonlab.toolkit.hooks.items.antirecall.AntiRecallSettings
+import com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyFeature
+import com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyRuntime
 import com.aeonlab.toolkit.hooks.items.autoreply.AutoReplyFeature
 import com.aeonlab.toolkit.hooks.items.autoreply.AutoReplyRule
 import com.aeonlab.toolkit.hooks.items.autoreply.AutoReplyRuntime
@@ -3121,6 +3123,7 @@ private fun practicalFeatureGroups(
                 AntiRecallFeature.ID,
                 MultiRecallFeature.ID,
                 AutoReplyFeature.ID,
+                KeywordReplyFeature.ID,
                 MessageAffixFeature.ID,
                 TypingReportBlockFeature.ID,
                 PatBlockFeature.ID,
@@ -4514,6 +4517,7 @@ private fun FeatureSettingsPage(
             onBack = onBack
         )
         QuickMarkReadFeature.ID -> QuickMarkReadMiuixPage(context, provider, onBack)
+        KeywordReplyFeature.ID -> KeywordReplyMiuixPage(context, provider, onBack)
         AutoReplyFeature.ID -> AutoReplyMiuixPage(context, provider, onBack)
         AutoMessageForwardFeature.ID -> AutoMessageForwardMiuixPage(context, provider, onBack)
         ConversationGroupFeature.ID -> ConversationGroupMiuixPage(context, provider, onBack)
@@ -46585,5 +46589,50 @@ private fun ScheduledEmojiPreviewCell(title: String, url: String, selected: Bool
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
         )
+    }
+}
+
+@Composable
+private fun KeywordReplyMiuixPage(context: Context, provider: FeatureSettingsProvider, onBack: () -> Unit) {
+    val sp = remember { AeonLabStorage.preferences(context, KeywordReplyRuntime.PREFS) }
+    var enabled by remember { mutableStateOf(sp.getBoolean(KeywordReplyRuntime.ENABLE, false)) }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("") }
+    var revision by remember { mutableStateOf(0) }
+    LaunchedEffect(revision) {
+        if (revision > 0) {
+            busy = true
+            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { KeywordReplyRuntime.reload() }
+            status = result.exceptionOrNull()?.message ?: if (enabled) "引擎已启用" else "引擎已关闭"
+            busy = false
+        }
+    }
+    val scrollBehavior = MiuixScrollBehavior()
+    PageScaffold(title = provider.title(), largeTitle = provider.title(), scrollBehavior = scrollBehavior,
+        bottomBar = { BottomActionBar("返回", onBack) }) { padding ->
+        LazyColumn(modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
+            contentPadding = PaddingValues(top = padding.calculateTopPadding() + 8.dp,
+                bottom = padding.calculateBottomPadding() + 84.dp)) {
+            item { SmallTitle(text = "关键词回复") }
+            item { SettingsCard {
+                SwitchRow(enabled, "启用关键词回复", "独立于脚本插件总开关，默认关闭") {
+                    if (!busy) {
+                        enabled = it
+                        sp.edit().putBoolean(KeywordReplyRuntime.ENABLE, it).apply()
+                        revision++
+                    }
+                }
+                if (enabled) {
+                    InsetDivider()
+                    ActionRow("规则与机器人设置", if (busy) "引擎加载中" else "规则、权限、回复内容、AI 与点歌") {
+                        if (!busy) KeywordReplyRuntime.openSettings().onFailure {
+                            Toast.makeText(context, it.message ?: "打开失败", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                    InsetDivider()
+                    ActionRow("重新加载引擎", status.ifBlank { "接口就绪后可重试" }) { if (!busy) revision++ }
+                }
+            } }
+        }
     }
 }

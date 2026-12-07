@@ -15,15 +15,18 @@ class LinearLayout(context: Context) : ViewGroup(context) {
 open class FrameLayout(context: Context = Context()) : ViewGroup(context) {
     class LayoutParams(width: Int, height: Int) : ViewGroup.LayoutParams(width, height) {
         var topMargin: Int = 0
+        var bottomMargin: Int = 0
     }
 }
 open class RelativeLayout(context: Context = Context()) : ViewGroup(context) {
     class LayoutParams(width: Int, height: Int) : ViewGroup.LayoutParams(width, height) {
         var topMargin: Int = 0
+        var bottomMargin: Int = 0
         private val rules = mutableMapOf<Int, Int>()
         constructor(other: LayoutParams) : this(other.width, other.height) {
             rules.putAll(other.rules)
             topMargin = other.topMargin
+            bottomMargin = other.bottomMargin
         }
         fun addRule(rule: Int, anchor: Int = -1) { rules[rule] = anchor }
         fun getRule(rule: Int) = rules[rule] ?: 0

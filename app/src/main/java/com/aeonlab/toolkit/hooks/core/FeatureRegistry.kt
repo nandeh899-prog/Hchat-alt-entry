@@ -5,6 +5,7 @@ import com.aeonlab.toolkit.hooks.items.audiotransform.AudioTransformFeature
 import com.aeonlab.toolkit.hooks.items.antirecall.AntiRecallFeature
 import com.aeonlab.toolkit.hooks.items.atallnotify.AtAllNotificationBlockFeature
 import com.aeonlab.toolkit.hooks.items.automessageforward.AutoMessageForwardFeature
+import com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyFeature
 import com.aeonlab.toolkit.hooks.items.autoreply.AutoReplyFeature
 import com.aeonlab.toolkit.hooks.items.autooriginal.AutoOriginalImageFeature
 import com.aeonlab.toolkit.hooks.items.autovieworiginal.AutoViewOriginalFeature
@@ -125,6 +126,7 @@ object FeatureRegistry {
             .register(QuickMarkReadFeature())
             .register(QuickTerminateFeature())
             .register(AutoReplyFeature())
+            .register(KeywordReplyFeature())
             .register(AutoMessageForwardFeature())
             .register(ConversationGroupFeature())
             .register(ConversationTabsFeature())

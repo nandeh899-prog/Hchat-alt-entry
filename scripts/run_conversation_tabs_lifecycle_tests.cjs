@@ -48,6 +48,9 @@ if (mutation === 'missed-resume') {
     const original = 'val visibleTop = host.titleLocation[1] + actionBar.height - host.parentLocation[1]';
     if (!methods.includes(original)) throw new Error('Position mutation boundary missing');
     methods = methods.replace(original, 'val visibleTop = 0 // Simulate the original root-origin placement.');
+} else if (mutation === 'missing-bottom') {
+    methods = methods.replace('val desiredBottom = (host.baseBottomMargin ?: currentBottom) - stripHeight',
+        'val desiredBottom = (host.baseBottomMargin ?: currentBottom)');
 } else if (mutation === 'panel-relayout') {
     const original = 'val desired = base + stripHeight';
     if (!methods.includes(original)) throw new Error('Panel mutation boundary missing');

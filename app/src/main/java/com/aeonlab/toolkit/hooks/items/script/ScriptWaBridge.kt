@@ -42,8 +42,11 @@ import java.util.regex.Pattern
 
 class ScriptWaBridge @JvmOverloads internal constructor(
     private val bridge: ScriptPluginBridge,
-    delayOnMainThread: Boolean = true
+    delayOnMainThread: Boolean = true,
+    private val sendAllowed: (() -> Boolean)? = null
 ) {
+    @Volatile private var disposed = false
+    private fun canSend(): Boolean = sendAllowed?.let { !disposed && it() } ?: true
     private var currentPluginName: String? = null
     private var currentPluginDir: File? = null
     private val atPattern: Pattern = Pattern.compile("\\[AtWx=([^\\]]+)]")
@@ -493,6 +496,7 @@ class ScriptWaBridge @JvmOverloads internal constructor(
     }
 
     fun sendText(talker: String?, content: String?): Boolean {
+        if (!canSend()) return false;
         if (talker.isNullOrBlank() || content.isNullOrBlank()) return false
         val sender = WeChatApis.message().sender() ?: return false
         val parsed = parseAtContent(talker, content)
@@ -511,12 +515,14 @@ class ScriptWaBridge @JvmOverloads internal constructor(
     }
 
     fun sendQuoteMsg(talker: String?, msgId: Long, content: String?): Boolean {
+        if (!canSend()) return false;
         if (talker.isNullOrBlank() || msgId <= 0L) return false
         val sender = WeChatApis.message().sender() ?: return false
         return sender.sendQuote(talker, msgId, content)
     }
 
     fun sendQuoteMsg(talker: String?, content: String?, msgId: Long): Boolean {
+        if (!canSend()) return false;
         return sendQuoteMsg(talker, msgId, content)
     }
 
@@ -664,34 +670,41 @@ class ScriptWaBridge @JvmOverloads internal constructor(
         WeChatApis.interaction().sns()?.uploadTextAndVideo(jsonObj) == true
 
     fun sendPat(talker: String?, pattedUser: String?): Boolean {
+        if (!canSend()) return false;
         if (talker.isNullOrBlank() || pattedUser.isNullOrBlank()) return false
         val sender = WeChatApis.message().sender() ?: return false
         return sender.sendPat(talker, pattedUser)
     }
 
     fun sendShareCard(talker: String?, wxid: String?): Boolean {
+        if (!canSend()) return false;
         if (talker.isNullOrBlank() || wxid.isNullOrBlank()) return false
         val sender = WeChatApis.message().sender() ?: return false
         return sender.sendShareCard(talker, wxid)
     }
 
     fun sendImage(talker: String?, sendPath: String?): Boolean {
+        if (!canSend()) return false;
         return sendMedia { it.sendImage(talker.orEmpty(), sendPath.orEmpty()) }
     }
 
     fun sendImage(talker: String?, sendPath: String?, appId: String?): Boolean {
+        if (!canSend()) return false;
         return sendMedia { it.sendImage(talker.orEmpty(), sendPath.orEmpty(), appId.orEmpty()) }
     }
 
     fun sendOriginalImage(talker: String?, sendPath: String?): Boolean {
+        if (!canSend()) return false;
         return sendMedia { it.sendOriginalImage(talker.orEmpty(), sendPath.orEmpty()) }
     }
 
     fun sendVoice(talker: String?, sendPath: String?): Boolean {
+        if (!canSend()) return false;
         return sendMedia { it.sendVoice(talker.orEmpty(), sendPath.orEmpty()) }
     }
 
     fun sendVoice(talker: String?, sendPath: String?, durationSeconds: Int): Boolean {
+        if (!canSend()) return false;
         return sendMedia {
             val durationMillis = durationSeconds
                 .coerceIn(0, Int.MAX_VALUE / 1000) * 1000
@@ -700,18 +713,22 @@ class ScriptWaBridge @JvmOverloads internal constructor(
     }
 
     fun sendVideo(talker: String?, sendPath: String?): Boolean {
+        if (!canSend()) return false;
         return sendMedia { it.videos().send(talker.orEmpty(), sendPath.orEmpty()) }
     }
 
     fun sendEmoji(talker: String?, sendPath: String?): Boolean {
+        if (!canSend()) return false;
         return sendMedia { it.sendEmoji(talker.orEmpty(), sendPath.orEmpty()) }
     }
 
     fun sendFile(talker: String?, sendPath: String?): Boolean {
+        if (!canSend()) return false;
         return sendMedia { it.sendFile(talker.orEmpty(), sendPath.orEmpty()) }
     }
 
     fun sendFile(talker: String?, sendPath: String?, title: String?): Boolean {
+        if (!canSend()) return false;
         return sendMedia { it.sendFile(talker.orEmpty(), sendPath.orEmpty(), title.orEmpty()) }
     }
 
@@ -731,16 +748,19 @@ class ScriptWaBridge @JvmOverloads internal constructor(
     }
 
     fun sendFavorite(talker: String?, localId: Long): Boolean {
+        if (!canSend()) return false;
         if (talker.isNullOrBlank() || localId <= 0L) return false
         return sendMedia { it.sendFavorite(talker, localId) }
     }
 
     fun sendFavorite(talker: String?, localId: String?): Boolean {
+        if (!canSend()) return false;
         if (talker.isNullOrBlank() || localId.isNullOrBlank()) return false
         return sendMedia { it.sendFavorite(talker, localId) }
     }
 
     fun sendMediaMsg(talker: String?, mediaMessage: Any?, appId: String?): Boolean {
+        if (!canSend()) return false;
         if (talker.isNullOrBlank() || mediaMessage == null) return false
         return sendMedia { it.sendMediaMessage(talker, mediaMessage, appId.orEmpty()) }
     }
@@ -774,6 +794,7 @@ class ScriptWaBridge @JvmOverloads internal constructor(
     }
 
     fun sendAppBrandMsg(talker: String?, title: String?, pagePath: String?, ghName: String?): Boolean {
+        if (!canSend()) return false;
         return shareMiniProgram(talker, title, "", ghName, pagePath, null, "")
     }
 
@@ -877,6 +898,7 @@ class ScriptWaBridge @JvmOverloads internal constructor(
     }
 
     fun sendXmlMsg(talker: String?, content: String?): Boolean {
+        if (!canSend()) return false;
         if (talker.isNullOrBlank() || content.isNullOrBlank()) return false
         val sender = WeChatApis.message().sender() ?: return false
         return sender.sendXml(talker, content)
@@ -890,12 +912,14 @@ class ScriptWaBridge @JvmOverloads internal constructor(
         y: String?,
         scale: String?
     ): Boolean {
+        if (!canSend()) return false;
         if (talker.isNullOrBlank() || x.isNullOrBlank() || y.isNullOrBlank()) return false
         val sender = WeChatApis.message().sender() ?: return false
         return sender.sendLocation(talker, poiName.orEmpty(), label.orEmpty(), x, y, scale.orEmpty())
     }
 
     fun sendLocation(talker: String?, jsonObj: JSONObject?): Boolean {
+        if (!canSend()) return false;
         if (jsonObj == null) return false
         return sendLocation(
             talker,
@@ -950,6 +974,7 @@ class ScriptWaBridge @JvmOverloads internal constructor(
     fun delay(millis: Long, action: Runnable?) = delays.delay(millis, action)
 
     internal fun dispose() {
+        disposed = true
         asyncScope.dispose()
         delays.dispose()
         synchronized(httpClients) {
