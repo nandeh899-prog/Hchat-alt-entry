@@ -2581,3 +2581,4 @@ LayoutListenerView   1240..2480,0-2772   (第 2 页)
 - 1107 首轮真机仍失败：模块 Context 与 codeSource 在宿主进程内都拿不到模块 APK，改为按模块包名向 PackageManager 查询 sourceDir 后直接读 zip 内 assets；模块 Context 与 APK 均不可用时记录候选路径，便于定位。
 
 - 1108 真机：包管理器候选仍未读到关键词回复资源，私有目录为空，未通过验收。1109 改由现代框架 `getModuleApplicationInfo()` 保存可信模块 APK 路径，优先据此读取内置源码；增加 Context/包管理器均不可用时从真实 ZIP 加载三份源码并保留配置的回归。
+- 1109 真机（user 999）：日志出现“已从模块 APK 读取内置资源”三份源码，`files/AeonLab/keyword_reply` 生成 main/ai_engine/diange_engine 与 config.prop、data 目录；“规则与机器人设置”可正常打开并显示完整配置项，不再提示插件未开启；“重新加载引擎”点击后 config.prop 时间戳更新且无“内置引擎切换失败”。文字规则实际回复待用户复验。
