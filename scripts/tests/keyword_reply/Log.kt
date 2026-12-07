@@ -1,2 +1,6 @@
 package com.aeonlab.toolkit.utils
-object HLog { fun e(message: String, error: Throwable) {} }
+object HLog {
+    val messages = ArrayList<String>()
+    fun e(message: String) { messages.add(message) }
+    fun e(message: String, error: Throwable) { messages.add(message) }
+}

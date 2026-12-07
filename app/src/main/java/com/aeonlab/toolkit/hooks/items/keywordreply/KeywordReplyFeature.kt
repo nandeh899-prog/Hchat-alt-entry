@@ -61,7 +61,7 @@ object KeywordReplyRuntime {
         check(ScriptMessageHook.install(context)) { "消息接口尚未就绪，请稍后重试" }
         check(plugin.dir.isDirectory || plugin.dir.mkdirs()) { "无法创建内置引擎目录" }
         for (name in listOf("main.java", "ai_engine.java", "diange_engine.java")) {
-            val bytes = context.moduleContext().assets.open("keyword_reply/$name").use { it.readBytes() }
+            val bytes = readAsset(context, name)
             val target = File(plugin.dir, name)
             if (!target.isFile || !target.readBytes().contentEquals(bytes)) {
                 val temp = File(plugin.dir, "$name.tmp")
@@ -72,4 +72,46 @@ object KeywordReplyRuntime {
         ScriptPluginRuntime.setBuiltinEngine(context.hostContext(), plugin, true).getOrThrow()
     }.onFailure { HLog.e("[AeonLab:KeywordReply] 内置引擎切换失败", it) }
     fun openSettings(): Result<Unit> = ScriptPluginRuntime.callOpenSettings(ENGINE_ID)
+        .recoverCatching { error ->
+            throw IllegalStateException(
+                if (error.message?.contains("未开启") == true) {
+                    "内置引擎尚未加载，请先启用关键词回复并等待加载完成"
+                } else {
+                    error.message ?: "打开设置失败"
+                },
+                error
+            )
+        }
+
+    /**
+     * 模块资源优先从模块 Context 读取；createPackageContext 失败时上下文会回退成微信 Context，
+     * 那里没有内置引擎资源，因此再按模块 APK 直接读取，避免把资源缺失误报成插件未开启。
+     */
+    private fun readAsset(context: FeatureContext, name: String): ByteArray {
+        val path = "keyword_reply/$name"
+        runCatching { context.moduleContext().assets.open(path).use { it.readBytes() } }
+            .onSuccess { return it }
+            .onFailure { HLog.e("[AeonLab:KeywordReply] 模块 Context 资源读取失败: $path ${it.message}", it) }
+        for (apk in moduleApkCandidates()) {
+            val bytes = runCatching {
+                java.util.zip.ZipFile(apk).use { zip ->
+                    val entry = zip.getEntry("assets/$path") ?: return@use null
+                    zip.getInputStream(entry).use { it.readBytes() }
+                }
+            }.getOrNull()
+            if (bytes != null) {
+                HLog.e("[AeonLab:KeywordReply] 已从模块 APK 读取内置资源: $path ${apk.absolutePath}")
+                return bytes
+            }
+        }
+        error("无法读取内置引擎资源: $path")
+    }
+
+    /** 模块类由模块 APK 加载，codeSource 即模块自身 APK，可绕过失效的模块 Context。 */
+    private fun moduleApkCandidates(): List<File> {
+        val apk = runCatching {
+            File(KeywordReplyFeature::class.java.protectionDomain.codeSource.location.toURI())
+        }.getOrNull() ?: return emptyList()
+        return if (apk.isFile) listOf(apk) else emptyList()
+    }
 }

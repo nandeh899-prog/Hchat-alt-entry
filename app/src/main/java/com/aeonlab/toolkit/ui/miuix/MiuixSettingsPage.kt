@@ -46603,8 +46603,12 @@ private fun KeywordReplyMiuixPage(context: Context, provider: FeatureSettingsPro
         if (revision > 0) {
             busy = true
             val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { KeywordReplyRuntime.reload() }
-            status = result.exceptionOrNull()?.message ?: if (enabled) "引擎已启用" else "引擎已关闭"
+            val error = result.exceptionOrNull()
+            status = error?.message ?: if (enabled) "引擎已启用" else "引擎已关闭"
             busy = false
+            if (error != null) {
+                Toast.makeText(context, "加载失败：" + (error.message ?: "未知错误"), Toast.LENGTH_LONG).show()
+            }
         }
     }
     val scrollBehavior = MiuixScrollBehavior()
@@ -46629,8 +46633,10 @@ private fun KeywordReplyMiuixPage(context: Context, provider: FeatureSettingsPro
                             Toast.makeText(context, it.message ?: "打开失败", Toast.LENGTH_LONG).show()
                         }
                     }
-                    InsetDivider()
-                    ActionRow("重新加载引擎", status.ifBlank { "接口就绪后可重试" }) { if (!busy) revision++ }
+                }
+                InsetDivider()
+                ActionRow("重新加载引擎", if (busy) "引擎加载中" else status.ifBlank { "启用后自动加载，失败可重试" }) {
+                    if (!busy) revision++
                 }
             } }
         }

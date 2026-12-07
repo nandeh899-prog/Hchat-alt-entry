@@ -44,6 +44,13 @@ fun main(args: Array<String>) {
  verify(KeywordReplyRuntime.reload().isFailure)
  ScriptPluginRuntime.failure = false
  verify(KeywordReplyRuntime.reload().isSuccess)
+ // 模块 Context 拿不到资源时必须给出明确原因，不能伪装成“插件未开启”。
+ context.assets.fail = true
+ val missing = KeywordReplyRuntime.reload()
+ verify(missing.isFailure)
+ verify(missing.exceptionOrNull()?.message?.contains("资源") == true)
+ context.assets.fail = false
+ verify(KeywordReplyRuntime.reload().isSuccess)
  KeywordReplyRuntime.detach(FeatureContext(context, context))
  verify(KeywordReplyRuntime.ENGINE_ID in ScriptPluginRuntime.loaded)
  KeywordReplyRuntime.detach(owner)

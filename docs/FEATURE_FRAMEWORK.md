@@ -2575,3 +2575,5 @@ LayoutListenerView   1240..2480,0-2772   (第 2 页)
 - 1105 本地回归：标签栏 32 场景、227 项检查通过，missing-bottom 故障注入在底部覆盖断言失败；关键词引擎生命周期 21 项通过，main/AI/点歌三份 BeanShell 语法校验通过；共享 Hook 1000 次重载、延迟清理与消息队列回归通过。同步修正通用脚本测试中的迁移前源码路径、Xposed 包名和线程名断言。
 
 - 1105 云构建在 Kotlin 编译阶段失败：ConcurrentHashMap.keys() 返回 Enumeration，筛选内置 ID 前必须先 toList()；1106 修正此类型错误后重新构建，1105 未安装。
+
+- 1106 真机反馈：标签开启后小程序界面通过；关键词回复提示“插件未开启”、重新加载无效。日志为 FileNotFoundException: keyword_reply/main.java，根因是模块 Context 创建失败后回退成微信 Context，读不到模块 assets。1107 改为模块 Context 失败时直接按模块 APK 读取内置资源，并在设置页显示加载失败原因、让“重新加载引擎”始终可用。
