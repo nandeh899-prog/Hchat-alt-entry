@@ -2577,3 +2577,5 @@ LayoutListenerView   1240..2480,0-2772   (第 2 页)
 - 1105 云构建在 Kotlin 编译阶段失败：ConcurrentHashMap.keys() 返回 Enumeration，筛选内置 ID 前必须先 toList()；1106 修正此类型错误后重新构建，1105 未安装。
 
 - 1106 真机反馈：标签开启后小程序界面通过；关键词回复提示“插件未开启”、重新加载无效。日志为 FileNotFoundException: keyword_reply/main.java，根因是模块 Context 创建失败后回退成微信 Context，读不到模块 assets。1107 改为模块 Context 失败时直接按模块 APK 读取内置资源，并在设置页显示加载失败原因、让“重新加载引擎”始终可用。
+
+- 1107 首轮真机仍失败：模块 Context 与 codeSource 在宿主进程内都拿不到模块 APK，改为按模块包名向 PackageManager 查询 sourceDir 后直接读 zip 内 assets；模块 Context 与 APK 均不可用时记录候选路径，便于定位。

@@ -4,4 +4,13 @@ class AssetManager(val root: File) {
     var fail = false
     fun open(name: String) = if (fail) throw java.io.FileNotFoundException(name) else File(root, name).inputStream()
 }
-class Context(val filesDir: File, val assets: AssetManager)
+class ApplicationInfo(val sourceDir: String)
+class PackageManager(private val apk: File?) {
+    fun getApplicationInfo(pkg: String, flags: Int): ApplicationInfo {
+        val file = apk ?: throw IllegalArgumentException("unknown package: " + pkg)
+        return ApplicationInfo(file.absolutePath)
+    }
+}
+class Context(val filesDir: File, val assets: AssetManager, val packageManager: PackageManager = PackageManager(null)) {
+    val applicationInfo = ApplicationInfo(filesDir.absolutePath)
+}

@@ -1,6 +1,7 @@
 package com.aeonlab.toolkit.hooks.items.keywordreply
 
 import android.content.Context
+import com.aeonlab.toolkit.BuildConfig
 import com.aeonlab.toolkit.event.Events
 import com.aeonlab.toolkit.hooks.core.BaseFeature
 import com.aeonlab.toolkit.hooks.core.FeatureContext
@@ -92,7 +93,7 @@ object KeywordReplyRuntime {
         runCatching { context.moduleContext().assets.open(path).use { it.readBytes() } }
             .onSuccess { return it }
             .onFailure { HLog.e("[AeonLab:KeywordReply] 模块 Context 资源读取失败: $path ${it.message}", it) }
-        for (apk in moduleApkCandidates()) {
+        for (apk in moduleApkCandidates(context)) {
             val bytes = runCatching {
                 java.util.zip.ZipFile(apk).use { zip ->
                     val entry = zip.getEntry("assets/$path") ?: return@use null
@@ -107,11 +108,25 @@ object KeywordReplyRuntime {
         error("无法读取内置引擎资源: $path")
     }
 
-    /** 模块类由模块 APK 加载，codeSource 即模块自身 APK，可绕过失效的模块 Context。 */
-    private fun moduleApkCandidates(): List<File> {
-        val apk = runCatching {
+    /**
+     * 模块 Context 创建失败时会回退成微信 Context，读不到模块 assets；
+     * 这里按模块包名向 PackageManager 取模块 APK 路径，直接读 zip 内的 assets。
+     */
+    private fun moduleApkCandidates(context: FeatureContext): List<File> {
+        val candidates = ArrayList<File>(3)
+        runCatching {
+            context.hostContext().packageManager
+                .getApplicationInfo(BuildConfig.APPLICATION_ID, 0).sourceDir
+        }.getOrNull()?.let { candidates.add(File(it)) }
+        runCatching { context.moduleContext().applicationInfo.sourceDir }
+            .getOrNull()?.let { candidates.add(File(it)) }
+        runCatching {
             File(KeywordReplyFeature::class.java.protectionDomain.codeSource.location.toURI())
-        }.getOrNull() ?: return emptyList()
-        return if (apk.isFile) listOf(apk) else emptyList()
+        }.getOrNull()?.let { candidates.add(it) }
+        val usable = candidates.filter { it.isFile }.distinct()
+        if (usable.isEmpty()) {
+            HLog.e("[AeonLab:KeywordReply] 未找到模块 APK，候选: " + candidates.joinToString { it.absolutePath })
+        }
+        return usable
     }
 }
