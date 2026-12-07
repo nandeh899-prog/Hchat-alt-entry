@@ -13121,23 +13121,10 @@ private fun AutoReplyAiPage(context: Context, sp: SharedPreferences, onBack: () 
                                 SwitchRow(
                                     checked = xiaozhiMcpKugouEnabled,
                                     title = "调用点歌工具",
-                                    summary = "让小智理解自然语言后调用本地点歌插件发送音乐卡片",
+                                    summary = "让小智根据歌名或歌手搜索酷狗并发送音乐卡片",
                                     onCheckedChange = { xiaozhiMcpKugouEnabled = it }
                                 )
-                                if (xiaozhiMcpKugouEnabled) {
-                                    InsetDivider()
-                                    InputRow(
-                                        "点歌插件ID",
-                                        "例如 QQ点歌",
-                                        xiaozhiMcpKugouPluginId
-                                    ) { xiaozhiMcpKugouPluginId = it }
-                                    InsetDivider()
-                                    InputRow(
-                                        "点歌函数名",
-                                        "例如 queryKugouMusic",
-                                        xiaozhiMcpKugouFunction
-                                    ) { xiaozhiMcpKugouFunction = it }
-                                }
+
                             }
                         }
                         item { SmallTitle(modifier = Modifier.padding(top = 10.dp), text = "运行状态") }
@@ -46594,11 +46581,26 @@ private fun ScheduledEmojiPreviewCell(title: String, url: String, selected: Bool
 
 @Composable
 private fun KeywordReplyMiuixPage(context: Context, provider: FeatureSettingsProvider, onBack: () -> Unit) {
+    var showEditor by remember { mutableStateOf(false) }
     val sp = remember { AeonLabStorage.preferences(context, KeywordReplyRuntime.PREFS) }
     var enabled by remember { mutableStateOf(sp.getBoolean(KeywordReplyRuntime.ENABLE, false)) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var revision by remember { mutableStateOf(0) }
+    var migrationRevision by remember { mutableStateOf(0) }
+    var migrationStatus by remember { mutableStateOf("检查旧配置并生成备份，完成后保留当前设置") }
+    LaunchedEffect(migrationRevision) {
+        if (migrationRevision > 0) {
+            busy = true
+            try {
+                val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { KeywordReplyRuntime.prepareMigration() }
+                migrationStatus = result.fold({ preview ->
+                    if (preview == null) "尚无旧配置，请先在规则与机器人设置中保存配置"
+                    else "已备份：${preview.rules} 条规则、${preview.aiProfiles} 个 AI 配置、${preview.issues} 项待适配内容"
+                }, { error -> "预检失败：${error.message ?: "未知错误"}" })
+            } finally { busy = false }
+        }
+    }
     LaunchedEffect(revision) {
         if (revision > 0) {
             busy = true
@@ -46611,6 +46613,10 @@ private fun KeywordReplyMiuixPage(context: Context, provider: FeatureSettingsPro
             }
         }
     }
+    SettingsRouteTransition(showEditor, label = "KeywordReplyEditor", depthOf = { if (it) 1 else 0 }) { editing ->
+    if (editing) {
+        KeywordReplyNativeSettingsPage(context) { showEditor = false }
+    } else {
     val scrollBehavior = MiuixScrollBehavior()
     PageScaffold(title = provider.title(), largeTitle = provider.title(), scrollBehavior = scrollBehavior,
         bottomBar = { BottomActionBar("返回", onBack) }) { padding ->
@@ -46629,16 +46635,46 @@ private fun KeywordReplyMiuixPage(context: Context, provider: FeatureSettingsPro
                 if (enabled) {
                     InsetDivider()
                     ActionRow("规则与机器人设置", if (busy) "引擎加载中" else "规则、权限、回复内容、AI 与点歌") {
-                        if (!busy) KeywordReplyRuntime.openSettings().onFailure {
-                            Toast.makeText(context, it.message ?: "打开失败", Toast.LENGTH_LONG).show()
-                        }
+                        if (!busy) showEditor = true
                     }
                 }
                 InsetDivider()
                 ActionRow("重新加载引擎", if (busy) "引擎加载中" else status.ifBlank { "启用后自动加载，失败可重试" }) {
                     if (!busy) revision++
                 }
+                InsetDivider()
+                ActionRow("原生迁移预检", if (busy) "正在处理" else migrationStatus) {
+                    if (!busy) {
+                        busy = true
+                        migrationRevision++
+                    }
+                }
             } }
         }
     }
+}
+    }
+    }
+
+/** 复用模块统一选择器；确认写入草稿后保留本页，用户手动返回。 */
+@Composable
+internal fun KeywordReplyContactPicker(
+    context: Context, title: String, groups: Boolean, multiple: Boolean, value: String,
+    onBack: () -> Unit, onPicked: (String) -> Unit
+) {
+    val callback by rememberUpdatedState(onPicked)
+    val initialValue = remember { value.replace(",", "|").replace(";;;", "|") }
+    val request = remember(title, groups, multiple) {
+        ContactPickerRequest(title, if (groups) ContactPickerMode.GROUPS else ContactPickerMode.FRIENDS,
+            multiple, initialValue, {}, enableLabels = !groups, singleConfirmText = "确认")
+    }
+    ContactPickerPage(context, request, onBack) { selected -> callback(selected.joinToString(if (multiple) "," else ";;;") { it.id }) }
+}
+
+@Composable
+internal fun KeywordReplyFavoritePicker(value: String, onBack: () -> Unit, onPicked: (String) -> Unit) {
+    val callback by rememberUpdatedState(onPicked)
+    val initialValue = remember { value }
+    val request = remember { FavoritePickerRequest("选择收藏", initialValue, { callback(it) }, multiSelect = false) }
+    FavoritePickerPage(request, onBack)
 }

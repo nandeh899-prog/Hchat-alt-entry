@@ -12,7 +12,8 @@ import android.speech.tts.UtteranceProgressListener
 import android.widget.Toast
 import com.aeonlab.toolkit.hooks.api.core.WeChatApis
 import com.aeonlab.toolkit.hooks.api.message.WeChatMessageObserveApi
-import com.aeonlab.toolkit.hooks.items.script.ScriptPluginRuntime
+import com.aeonlab.toolkit.hooks.items.musicorder.MusicService
+import com.aeonlab.toolkit.hooks.items.musicorder.NativeMusicTool
 import com.aeonlab.toolkit.utils.HLog
 import me.yun.silk.AacCodec
 import me.yun.silk.SilkCodec
@@ -67,10 +68,10 @@ object AutoReplyRuntime {
         .build()
     private val replyCounts = ConcurrentHashMap<String, Int>()
     private val lastReplyTimes = ConcurrentHashMap<String, Long>()
-    private val aiHistories = ConcurrentHashMap<String, MutableList<AiMessage>>()
     private val xiaozhiSessions = ConcurrentHashMap<String, String>()
     private val xiaozhiSockets = ConcurrentHashMap<String, XiaozhiSocketSession>()
     private val xiaozhiMcpBridgeRef = AtomicReference<XiaozhiMcpBridge?>()
+    private val musicGeneration = AtomicLong()
     private val xiaozhiMcpToolCallTimes = ConcurrentHashMap<String, Long>()
     private const val XIAOZHI_MCP_SESSION_TTL_MS = 10 * 60 * 1000L
     private const val XIAOZHI_MCP_RECONNECT_MS = 30_000L
@@ -88,7 +89,9 @@ object AutoReplyRuntime {
     }
 
     fun clearAiHistories() {
-        aiHistories.clear()
+        musicGeneration.incrementAndGet()
+        xiaozhiMcpBridgeRef.getAndSet(null)?.close("context cleared")
+        AiReplyService.clear()
         xiaozhiSessions.clear()
         xiaozhiSockets.values.forEach { it.close("context cleared") }
         xiaozhiSockets.clear()
@@ -192,23 +195,7 @@ object AutoReplyRuntime {
         return emptyList()
     }
 
-    fun testAiConnectivity(config: AutoReplyAiConfig): String {
-        if (config.apiKey.isBlank() || config.apiBaseUrl.isBlank() || config.model.isBlank()) {
-            return "请先填写 API Key、API 地址和模型"
-        }
-        val history = listOf(
-            AiMessage("system", config.systemPrompt.ifBlank { AutoReplySettings.DEFAULT_AI_SYSTEM_PROMPT }),
-            AiMessage("user", "请只回复 OK")
-        )
-        val nonStreamOk = callAiOnce(config.copy(stream = false), history).orEmpty().isNotBlank()
-        val streamOk = callAiStream(config.copy(stream = true), history).orEmpty().isNotBlank()
-        return when {
-            nonStreamOk && streamOk -> "流式、非流式都可用"
-            nonStreamOk -> "非流式可用，流式不可用"
-            streamOk -> "流式可用，非流式不可用"
-            else -> "流式、非流式都不可用"
-        }
-    }
+    fun testAiConnectivity(config: AutoReplyAiConfig): String = AiReplyService.testAiConnectivity(config)
 
     fun handleMessage(context: Context, message: WeChatMessageObserveApi.ObservedMessage) {
         val settings = AutoReplySettings(context)
@@ -503,32 +490,8 @@ object AutoReplyRuntime {
         }
     }
 
-    private fun requestAi(talker: String, config: AutoReplyAiConfig, question: String): String {
-        val history = aiHistories.getOrPut(talker) {
-            mutableListOf<AiMessage>().also {
-                if (config.systemPrompt.isNotBlank()) it += AiMessage("system", config.systemPrompt)
-            }
-        }
-        synchronized(history) {
-            if (history.firstOrNull()?.role == "system" && history.first().content != config.systemPrompt) {
-                if (config.systemPrompt.isBlank()) history.removeAt(0) else history[0] = AiMessage("system", config.systemPrompt)
-            } else if (history.none { it.role == "system" } && config.systemPrompt.isNotBlank()) {
-                history.add(0, AiMessage("system", config.systemPrompt))
-            }
-            history += AiMessage("user", question)
-            trimHistory(history, config.contextLimit)
-            val answer = if (config.stream) {
-                callAiStream(config, history) ?: callAiOnce(config, history)
-            } else {
-                callAiOnce(config, history) ?: callAiStream(config, history)
-            }.orEmpty().cleanAiText()
-            if (answer.isNotBlank()) {
-                history += AiMessage("assistant", answer)
-                trimHistory(history, config.contextLimit)
-            }
-            return answer
-        }
-    }
+    private fun requestAi(talker: String, config: AutoReplyAiConfig, question: String): String =
+        AiReplyService.request(WeChatApis.contact().account()?.selfWxId().orEmpty(), "auto_reply", talker, config, question)
 
     private fun requestXiaozhiReply(
         context: Context,
@@ -543,6 +506,11 @@ object AutoReplyRuntime {
             showToast(context, "请先配置小智 WebSocket 地址")
             return XiaozhiReply()
         }
+        val musicAccount = WeChatApis.contact().account()?.selfWxId().orEmpty()
+        val musicEntered = musicGeneration.get()
+        val musicTool = NativeMusicTool(MusicService(context), musicAccount,
+            currentAccount = { WeChatApis.contact().account()?.selfWxId().orEmpty() },
+            active = { musicGeneration.get() == musicEntered && AutoReplySettings(context).xiaozhiConfig().mcpKugouEnabled })
         val requestStartAt = System.currentTimeMillis()
         val sessionKey = xiaozhiSessionKey(config, talker)
         val sessionId = xiaozhiSessionId(sessionKey, talker)
@@ -550,7 +518,7 @@ object AutoReplyRuntime {
         val mergeVoiceSegments = shouldMergeXiaozhiVoiceSegments(question, config)
         val mcpEnabledForRequest = config.mcpBridgeEnabled
         val mcpBridgeForRequest = if (mcpEnabledForRequest) {
-            ensureXiaozhiMcpBridge(config, sessionId, talker)?.also {
+            ensureXiaozhiMcpBridge(config, sessionId, talker, musicTool, musicAccount, musicEntered)?.also {
                 it.waitReady(config.mcpReadySeconds.coerceIn(1, 30) * 1000L)
             }
         } else {
@@ -760,7 +728,7 @@ object AutoReplyRuntime {
                 voiceSegments.forEach { segment -> runCatching { segment.file.delete() } }
             }
             val durationMs = fallbackFrames.size * frameDurationMs
-            maybeFallbackKugouTool(config, talker, question, requestStartAt)
+            maybeFallbackKugouTool(config, talker, question, requestStartAt, musicTool)
             XiaozhiReply(
                 text = answerRef.get(),
                 voicePath = file?.takeIf { it.isFile && it.length() > 0L }?.absolutePath.orEmpty(),
@@ -1316,34 +1284,23 @@ object AutoReplyRuntime {
             ((bytes[offset + 3].toInt() and 0xFF) shl 24)
 
     private fun maybeFallbackKugouTool(
-        config: AutoReplyXiaozhiConfig,
-        talker: String,
-        question: String,
-        requestStartAt: Long
+        config: AutoReplyXiaozhiConfig, talker: String, question: String,
+        requestStartAt: Long, musicTool: NativeMusicTool
     ) {
-        if (!config.mcpKugouEnabled || config.mcpKugouPluginId.trim().isBlank()) return
-        val functionName = xiaozhiKugouFunctionName(config)
+        if (!config.mcpKugouEnabled) return
         val keyword = extractMusicKeyword(question)
         if (keyword.isBlank()) return
-        val lastCallAt = xiaozhiMcpToolCallTimes[talker] ?: 0L
-        if (lastCallAt >= requestStartAt) return
-        ScriptPluginRuntime.callPluginFunction(
-            config.mcpKugouPluginId.trim(),
-            functionName,
-            talker,
-            keyword
-        )
+        if ((xiaozhiMcpToolCallTimes[talker] ?: 0L) >= requestStartAt) return
+        val result = musicTool.send(talker, keyword)
+        if (!result.sent && result.error.isNotBlank()) HLog.e("$TAG 小智原生酷狗点歌失败: ${result.error}")
     }
-
-    private fun xiaozhiKugouFunctionName(config: AutoReplyXiaozhiConfig): String =
-        config.mcpKugouFunctionName.trim().ifBlank { AutoReplySettings.DEFAULT_XIAOZHI_MCP_KUGOU_FUNCTION }
 
     private fun xiaozhiToolAwareQuestion(question: String, config: AutoReplyXiaozhiConfig): String {
         val keyword = extractMusicKeyword(question)
         if (keyword.isBlank() || (!config.musicMcpEnabled && !config.mcpKugouEnabled)) return question
         val tools = buildList {
             if (config.musicMcpEnabled) add("官方 Music MCP")
-            if (config.mcpKugouEnabled && config.mcpKugouPluginId.trim().isNotBlank()) add("AeonLab 点歌工具")
+            if (config.mcpKugouEnabled) add("AeonLab 点歌工具")
         }.joinToString(" 或 ")
         if (tools.isBlank()) return question
         return "用户想听歌，关键词是「$keyword」。请优先调用${tools}播放或发送音乐卡片；不要先说你不能播放、没有找到或需要用户自己打开播放器。原始请求：$question"
@@ -1563,7 +1520,7 @@ object AutoReplyRuntime {
         }
     }
 
-    private fun ensureXiaozhiMcpBridge(config: AutoReplyXiaozhiConfig, sessionId: String, target: String): XiaozhiMcpBridge? {
+    private fun ensureXiaozhiMcpBridge(config: AutoReplyXiaozhiConfig, sessionId: String, target: String, musicTool: NativeMusicTool, musicAccount: String, musicEntered: Long): XiaozhiMcpBridge? {
         val endpoint = config.mcpEndpointUrl.trim()
         if (!config.mcpBridgeEnabled) {
             xiaozhiMcpBridgeRef.getAndSet(null)?.close("disabled")
@@ -1571,15 +1528,13 @@ object AutoReplyRuntime {
         }
         val current = xiaozhiMcpBridgeRef.get()
         val kugouEnabled = config.mcpKugouEnabled
-        val kugouPluginId = config.mcpKugouPluginId.trim()
-        val kugouFunctionName = xiaozhiKugouFunctionName(config)
         val idleCloseMs = config.mcpIdleSeconds.coerceIn(10, 600) * 1000L
         if (current != null &&
             !current.isClosed() &&
             current.endpoint == endpoint &&
             current.kugouEnabled == kugouEnabled &&
-            current.kugouPluginId == kugouPluginId &&
-            current.kugouFunctionName == kugouFunctionName &&
+            current.musicAccount == musicAccount &&
+            current.musicEntered == musicEntered &&
             current.idleCloseMs == idleCloseMs
         ) {
             current.target.set(target)
@@ -1587,7 +1542,7 @@ object AutoReplyRuntime {
             return current
         }
         current?.close("endpoint changed")
-        val bridge = XiaozhiMcpBridge(endpoint, target, kugouEnabled, kugouPluginId, kugouFunctionName, idleCloseMs)
+        val bridge = XiaozhiMcpBridge(endpoint, target, kugouEnabled, musicTool, musicAccount, musicEntered, idleCloseMs)
         bridge.registerSession(sessionId, target)
         if (xiaozhiMcpBridgeRef.compareAndSet(current, bridge)) {
             bridge.connect()
@@ -1602,8 +1557,9 @@ object AutoReplyRuntime {
         val endpoint: String,
         initialTarget: String,
         val kugouEnabled: Boolean,
-        val kugouPluginId: String,
-        val kugouFunctionName: String,
+        private val musicTool: NativeMusicTool,
+        val musicAccount: String,
+        val musicEntered: Long,
         val idleCloseMs: Long
     ) {
         private data class SessionTarget(
@@ -1829,7 +1785,7 @@ object AutoReplyRuntime {
                         },
                         JSONArray().put("title").put("musicUrl").put("musicDataUrl")
                     ))
-                    if (kugouEnabled && kugouPluginId.isNotBlank()) {
+                    if (kugouEnabled) {
                         put(mcpTool(
                             "aeonlab_kugou_order_music",
                             "当用户表达想听歌、放一首歌、播放音乐、来一首某歌手或某歌曲时，先从用户话里提取歌曲名、歌手名或组合关键词，然后使用此工具调用 AeonLab 配置的点歌工具，在当前微信会话搜索并发送音乐卡片。",
@@ -1917,16 +1873,16 @@ object AutoReplyRuntime {
         }
 
         private fun invokeKugouOrderMusic(args: JSONObject, keyword: String): Boolean {
-            if (kugouEnabled && kugouPluginId.isNotBlank()) {
-                val result = ScriptPluginRuntime.callPluginFunction(
-                    kugouPluginId,
-                    kugouFunctionName,
-                    targetFor(args),
-                    keyword
-                )
-                if (result.isSuccess) return true
-            }
-            return false
+            if (!kugouEnabled || closed.get()) return false
+            // 已知 session 必须仍在有效期内；未知 session 不得退回其它聊天目标。
+            val sessionId = args.optString("session_id").trim()
+            val destination = if (sessionId.isNotBlank()) {
+                val session = sessionTargets[sessionId] ?: return false
+                if (System.currentTimeMillis() - session.timestamp > XIAOZHI_MCP_SESSION_TTL_MS) return false
+                session.target
+            } else target.get()
+            xiaozhiMcpToolCallTimes[destination] = System.currentTimeMillis()
+            return musicTool.send(destination, keyword, valid = { !closed.get() }).sent
         }
 
         private fun mcpClientNotification(method: String): JSONObject {
@@ -1955,82 +1911,6 @@ object AutoReplyRuntime {
                 })
             }
         }
-    }
-
-    private fun callAiOnce(config: AutoReplyAiConfig, history: List<AiMessage>): String? {
-        return runCatching {
-            val body = aiRequestBody(config, history, false)
-            val response = httpClient.newCall(
-                Request.Builder()
-                    .url(finalAiUrl(config))
-                    .addHeader("Content-Type", "application/json")
-                    .addHeader("Authorization", "Bearer ${config.apiKey}")
-                    .post(body.toString().toRequestBody("application/json".toMediaType()))
-                    .build()
-            ).execute()
-            response.use {
-                val text = it.body?.string().orEmpty()
-                if (!it.isSuccessful || text.isBlank()) return@runCatching null
-                JSONObject(text).optJSONArray("choices")
-                    ?.optJSONObject(0)
-                    ?.optJSONObject("message")
-                    ?.optString("content")
-                    ?.takeIf { value -> value.isNotBlank() }
-            }
-        }.getOrNull()
-    }
-
-    private fun callAiStream(config: AutoReplyAiConfig, history: List<AiMessage>): String? {
-        return runCatching {
-            val body = aiRequestBody(config, history, true)
-            val response = httpClient.newCall(
-                Request.Builder()
-                    .url(finalAiUrl(config))
-                    .addHeader("Content-Type", "application/json")
-                    .addHeader("Authorization", "Bearer ${config.apiKey}")
-                    .post(body.toString().toRequestBody("application/json".toMediaType()))
-                    .build()
-            ).execute()
-            response.use {
-                if (!it.isSuccessful) return@runCatching null
-                val reader = it.body?.byteStream()?.bufferedReader(Charsets.UTF_8) ?: return@runCatching null
-                val out = StringBuilder()
-                reader.useLines { lines ->
-                    lines.forEach { line ->
-                        val data = line.trim().removePrefix("data:").trim()
-                        if (data.isBlank() || data == line.trim() || data == "[DONE]") return@forEach
-                        val obj = runCatching { JSONObject(data) }.getOrNull() ?: return@forEach
-                        val choice = obj.optJSONArray("choices")?.optJSONObject(0) ?: return@forEach
-                        val delta = choice.optJSONObject("delta")
-                        val piece = delta?.optString("content").orEmpty()
-                        if (piece.isNotBlank() && !piece.equals("null", ignoreCase = true)) out.append(piece)
-                    }
-                }
-                out.toString().takeIf { value -> value.isNotBlank() }
-            }
-        }.getOrNull()
-    }
-
-    private fun aiRequestBody(config: AutoReplyAiConfig, history: List<AiMessage>, stream: Boolean): JSONObject {
-        return JSONObject().apply {
-            put("model", config.model)
-            put("temperature", 0.7)
-            put("stream", stream)
-            put("messages", JSONArray().apply {
-                history.forEach { msg ->
-                    put(JSONObject().apply {
-                        put("role", msg.role)
-                        put("content", msg.content)
-                    })
-                }
-            })
-        }
-    }
-
-    private fun finalAiUrl(config: AutoReplyAiConfig): String {
-        val base = config.apiBaseUrl.trim().trimEnd('/')
-        val path = config.apiPath.trim().ifBlank { AutoReplySettings.DEFAULT_AI_API_PATH }
-        return base + if (path.startsWith("/")) path else "/$path"
     }
 
     private fun candidateModelUrls(apiBaseUrl: String): List<String> {
@@ -2068,18 +1948,6 @@ object AutoReplyRuntime {
             addArray(obj.optJSONArray("result"))
             result.sorted()
         }.getOrDefault(emptyList())
-    }
-
-    private fun trimHistory(history: MutableList<AiMessage>, contextLimit: Int) {
-        val max = contextLimit.coerceAtLeast(0) * 2 + if (history.firstOrNull()?.role == "system") 1 else 0
-        if (max <= 0) {
-            history.clear()
-            return
-        }
-        while (history.size > max) {
-            val removeIndex = if (history.firstOrNull()?.role == "system") 1 else 0
-            if (removeIndex in history.indices) history.removeAt(removeIndex) else break
-        }
     }
 
     private fun targetMatches(
@@ -2426,8 +2294,6 @@ object AutoReplyRuntime {
         val atAll: Boolean = false,
         val patMe: Boolean = false
     )
-
-    private data class AiMessage(val role: String, val content: String)
 
     private data class XiaozhiReply(
         val text: String = "",

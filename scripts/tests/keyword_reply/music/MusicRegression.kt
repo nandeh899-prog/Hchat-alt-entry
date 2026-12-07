@@ -1,0 +1,116 @@
+package com.aeonlab.toolkit.hooks.items.musicorder
+import android.content.Context
+import com.aeonlab.toolkit.hooks.api.core.WeChatApis as Api
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
+import java.nio.file.Files
+fun main() {
+ var assertions = 0
+ fun verify(ok: Boolean) { check(ok); assertions++ }
+ val cache = Files.createTempDirectory("music-regression").toFile()
+ val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+ server.createContext("/song.mp3") { e ->
+  e.responseHeaders.add("Content-Type", "audio/mpeg")
+  e.sendResponseHeaders(200, 3); e.responseBody.use { it.write(byteArrayOf(1,2,3)) }
+ }
+ server.start()
+ try {
+  val service = MusicService(Context(cache), NativeMusicProvider { _, _, _ -> "{}" })
+  val track = QQMusicTrack("歌", "歌手", "mid", "http://127.0.0.1:${server.address.port}/song.mp3", "", "", "https://y.qq.com/song")
+  verify(!service.send("", "sender", "歌").sent)
+  verify(!service.send("talker", "sender", "").sent)
+  verify(!service.send("talker", "sender", "歌", valid = {false}).sent)
+  verify(QQMusicClient.calls == 0)
+  MusicService.Platform.entries.filter { it != MusicService.Platform.QQ }.forEach {
+   verify(service.send("talker", "sender", "歌", it).error.contains("未搜到"))
+  }
+  verify(QQMusicClient.calls == 0)
+  verify(!service.send("talker", "sender", "歌", card=false).sent)
+  verify(QQMusicClient.calls == 0)
+  verify(service.send("talker", "sender", "歌").error == "未搜到")
+  QQMusicClient.handler = { QQMusicSearchResult.Unavailable }
+  verify(service.send("talker", "sender", "歌").error.contains("版权"))
+  QQMusicClient.handler = { QQMusicSearchResult.Success(track) }
+  var valid = true
+  QQMusicClient.handler = { valid = false; QQMusicSearchResult.Success(track) }
+  verify(!service.send("talker", "sender", "歌", valid={valid}).sent)
+  verify(Api.cards == 0)
+  QQMusicClient.handler = { QQMusicSearchResult.Success(track) }
+  verify(service.send("talker", "sender", "歌", customSinger="自定义").cardSent)
+  verify(Api.cards == 1 && Api.singer == "自定义")
+  Api.cardResult = false
+  verify(service.send("talker", "sender", "歌").error == "音乐卡片发送失败")
+  Api.cardResult = true; valid = true
+  Api.duringCard = { valid = false }
+  val cancelled = service.send("talker", "sender", "歌", voice=true, valid={valid})
+  verify(cancelled.cardSent && !cancelled.voiceSent && Api.voices == 0)
+  Api.duringCard = {}
+  val voice = service.send("talker", "sender", "歌", card=false, voice=true)
+  verify(voice.voiceSent && !voice.cardSent && voice.error.isEmpty())
+  verify(!java.io.File(Api.voicePath).exists())
+  verify(cache.walkTopDown().none { it.isFile })
+  Api.voiceResult = false
+  verify(service.send("talker", "sender", "歌", card=false, voice=true).error == "歌曲语音发送失败")
+  verify(cache.walkTopDown().none { it.isFile })
+  QQMusicClient.handler = { error("模拟网络失败") }
+  verify(service.send("talker", "sender", "歌").error == "处理失败")
+   QQMusicClient.handler = { QQMusicSearchResult.Success(track) }
+   val custom = java.util.Properties().apply { setProperty("api_url_qq", "http://custom.invalid/search?keyword={keyword}") }
+   val before = Api.cards
+   verify(service.send("talker", "sender", "歌", config=custom).cardSent)
+   verify(Api.cards == before + 1)
+   var canceledDuringCustom = false
+   val cancelCustom = MusicService(Context(cache), NativeMusicProvider { _, _, _ -> canceledDuringCustom = true; "{}" })
+   val priorSearches = QQMusicClient.calls
+   verify(!cancelCustom.send("talker", "sender", "歌", config=custom, valid={!canceledDuringCustom}).sent)
+   verify(QQMusicClient.calls == priorSearches)
+  val girlConfig = java.util.Properties().apply {
+   setProperty("rai_enable_girlfc_plugin", "on")
+  }
+  val policy = com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyMusicPolicy
+  verify(policy.voicePlan("女声测试", girlConfig).keyword == "测试")
+  verify(policy.voicePlan("女声测试", girlConfig).sources == listOf("qq", "kuwo", "girlfc"))
+  girlConfig.setProperty("rai_voice_priority", "2")
+  verify(policy.voicePlan("女声测试", girlConfig).sources == listOf("kuwo", "qq", "girlfc"))
+  girlConfig.setProperty("rai_voice_priority", "3")
+  verify(policy.voicePlan("女声测试", girlConfig).sources == listOf("girlfc", "qq", "kuwo"))
+  verify("girlfc" !in policy.voicePlan("测试", girlConfig).sources)
+  girlConfig.setProperty("rai_girlfc_default", "on")
+  verify(policy.voicePlan("测试", girlConfig).sources.first() == "girlfc")
+  val base = "http://127.0.0.1:${server.address.port}"
+  var girlHits = 0
+  server.createContext("/girl") { e ->
+   girlHits++; e.responseHeaders.add("Location", "/song.mp3")
+   e.sendResponseHeaders(302, -1); e.close()
+  }
+  server.createContext("/girljson") { e ->
+   val body = "{\"url\":\"$base/song.mp3\"}".toByteArray()
+   e.sendResponseHeaders(200, body.size.toLong()); e.responseBody.use {it.write(body)}
+  }
+  server.createContext("/girltext") { e ->
+   val body = "$base/song.mp3".toByteArray()
+   e.sendResponseHeaders(200, body.size.toLong()); e.responseBody.use {it.write(body)}
+  }
+  Api.voiceResult = true
+  for (path in listOf("girl", "girljson", "girltext")) {
+   val girlService = MusicService(Context(cache), girlEndpoint = "$base/$path")
+   verify(girlService.sendGirlVoice("chat", "测试", {true}).voiceSent)
+   verify(cache.walkTopDown().none {it.isFile})
+  }
+  val girlService = MusicService(Context(cache), girlEndpoint = "$base/girl")
+  verify(!girlService.sendGirlVoice("chat", "测试", {false}).sent && girlHits == 1)
+  Api.voiceResult = false
+  verify(!girlService.sendGirlVoice("chat", "测试", {true}).sent)
+  val input = com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyPolicy.Input("self", "chat", "sender", "", false, false, false, false, true, "", 0, 0)
+  val request = com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyMusicPolicy.Request("测试", "", true, listOf("qq"))
+  val cardsBefore = Api.cards
+  verify(com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyMusic(java.util.Properties(), girlService).send(input, request) {true})
+  verify(Api.cards == cardsBefore + 1)
+  verify(cache.walkTopDown().none {it.isFile})
+  assertions += runProviderRegression()
+   assertions += runMusicRuntimeRegression(Context(cache), track)
+  assertions += runMusicToolRegression(Context(cache))
+  assertions += com.aeonlab.toolkit.hooks.items.keywordreply.runKeywordMusicRegression(Context(cache))
+  println("MusicService/runtime JVM: $assertions assertions passed")
+ } finally { server.stop(0); cache.deleteRecursively() }
+}

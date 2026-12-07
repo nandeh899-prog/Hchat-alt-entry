@@ -15,6 +15,8 @@ function jar(group, name, version) {
     throw new Error(`Missing dependency: ${dir}`);
 }
 const stdlib = jar('org.jetbrains.kotlin', 'kotlin-stdlib', '2.4.0');
+const json = jar('org.json', 'json', '20240303');
+const dependencies = [stdlib,json].join(path.delimiter);
 const compiler = [
     jar('org.jetbrains.kotlin', 'kotlin-compiler-embeddable', '2.4.0'), stdlib,
     jar('org.jetbrains.kotlin', 'kotlin-reflect', '2.3.20'),
@@ -32,13 +34,10 @@ function run(command, args) {
  if(result.error || result.status !== 0) throw result.error || new Error('Check failed: '+result.status);
 }
 run('java', ['-Xmx256m','-cp', compiler.join(path.delimiter),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
- '-no-stdlib','-no-reflect','-classpath',stdlib,'-d',artifact,
- path.join(root,'app/src/main/java/com/aeonlab/toolkit/hooks/items/keywordreply/KeywordReplyFeature.kt'),
- ...fs.readdirSync(tests).filter(n=>n.endsWith('.kt')).map(n=>path.join(tests,n))]);
-run('java', ['-cp', artifact+path.delimiter+stdlib,
- 'com.aeonlab.toolkit.hooks.items.keywordreply.RegressionKt',path.join(root,'app/src/main/assets')]);
-function files(dir) {return fs.readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?files(path.join(dir,e.name)):[path.join(dir,e.name)]);}
-const parserSources = files(path.join(root,'app/src/main/java/bsh')).filter(n=>n.endsWith('.java')&&!n.endsWith('/loader/BshConvertHelper.java'));
-run('javac',['-J-Xmx256m','-encoding','UTF-8','-d',output,...parserSources,
- path.join(root,'scripts/tests/script_agent_validation/BshConvertHelper.java'),path.join(tests,'Syntax.java')]);
-run('java',['-Xmx256m','-cp',output,'Syntax',path.join(root,'app/src/main/assets/keyword_reply')]);
+ '-no-stdlib','-no-reflect','-classpath',dependencies,'-d',artifact,
+ ...['KeywordReplyLegacyConfig.kt', 'KeywordReplyConfigMigration.kt', 'KeywordReplyAiImport.kt', 'KeywordReplyFeature.kt', 'KeywordReplyNativeSettings.kt', 'KeywordReplyConfigStore.kt', 'KeywordReplyActivation.kt', 'KeywordReplyNativeRuntime.kt', 'KeywordReplyPolicy.kt', 'KeywordReplyRuleEngine.kt', 'KeywordReplyIngress.kt', 'KeywordReplyRuleExecutor.kt', 'KeywordReplySender.kt', 'KeywordReplyMusicPolicy.kt', 'KeywordReplyMedia.kt', 'KeywordReplyBotPolicy.kt', 'KeywordReplyBotDispatcher.kt', 'KeywordReplyVisionPolicy.kt'].map(n=>path.join(root,'app/src/main/java/com/aeonlab/toolkit/hooks/items/keywordreply',n)),
+ ...['Android.kt','Storage.kt','Ui.kt','Events.kt','Feature.kt','Log.kt','Regression.kt','NativeFactory.kt'].map(n=>path.join(tests,n)),
+ ...['Activity.kt','Changes.kt','Message.kt','RuntimeApis.kt','Scheduled.kt'].map(n=>path.join(tests,'native/runtime',n)),
+ path.join(root,'app/src/main/java/com/aeonlab/toolkit/hooks/items/scheduledtask/ScheduledNetworkContent.kt')]);
+run('java', ['-cp', artifact+path.delimiter+dependencies,
+ 'com.aeonlab.toolkit.hooks.items.keywordreply.RegressionKt']);

@@ -12,5 +12,7 @@ class PackageManager(private val apk: File?) {
     }
 }
 class Context(val filesDir: File, val assets: AssetManager, val packageManager: PackageManager = PackageManager(null)) {
+    val applicationContext: Context? get()=this
+    val cacheDir=File(filesDir,"cache").apply {mkdirs()}
     val applicationInfo = ApplicationInfo(filesDir.absolutePath)
 }

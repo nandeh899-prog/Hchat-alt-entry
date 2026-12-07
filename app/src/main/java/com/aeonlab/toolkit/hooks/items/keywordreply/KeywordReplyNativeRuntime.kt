@@ -1,0 +1,129 @@
+package com.aeonlab.toolkit.hooks.items.keywordreply
+
+import android.app.ActivityManager
+import android.content.Context
+import com.aeonlab.toolkit.hooks.api.core.WeChatApis
+import com.aeonlab.toolkit.hooks.api.message.WeChatMessageChangeApi
+import com.aeonlab.toolkit.hooks.api.model.WeChatMessage
+import com.aeonlab.toolkit.preferences.AeonLabStorage
+import com.aeonlab.toolkit.utils.HLog
+import org.json.JSONObject
+import java.util.Calendar
+import java.util.Properties
+import java.util.concurrent.atomic.AtomicBoolean
+
+/** 待切换的规则运行端；只允许在旧引擎卸载、完整配置通过激活检查后创建并 install。 */
+internal class KeywordReplyNativeRuntime(
+    context: Context, snapshot: JSONObject, private val enabled: () -> Boolean,
+    private val botFactory: ((Context, JSONObject, Properties) -> KeywordReplyBotDispatcher?)? = null,
+    // 识图实现由生产入口注入，运行端本身不依赖 Android 图像与网络类，便于 JVM 回归。
+    private val visionDescribe: ((String, () -> Boolean) -> String?)? = null
+) : AutoCloseable {
+    init {
+        // 候选预检文件不能被调用方误当成已激活配置。
+        require(snapshot.optBoolean("activationReady", false)) { "原生配置尚未完成激活检查" }
+        val pending = KeywordReplyActivation.issues(snapshot)
+        require(pending.isEmpty()) { pending.joinToString("；") }
+    }
+
+    private val host = context.applicationContext ?: context
+    private val alive = AtomicBoolean(true)
+    private val config = Properties().apply {
+        val raw = snapshot.getJSONObject("raw")
+        raw.keys().forEach { setProperty(it, raw.getString(it)) }
+    }
+    private val rules = org.json.JSONArray(snapshot.getJSONArray("rules").toString())
+    private val counters = AeonLabStorage.preferences(host, "aeonlab_keyword_reply_counts")
+    private val engine = KeywordReplyRuleEngine(System::currentTimeMillis,
+        { key -> counters.getInt(key, 0) },
+        { key -> check(counters.edit().putInt(key, (counters.getInt(key, 0).toLong().coerceAtLeast(0) + 1L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()).commit()) { "每日计数保存失败" } },
+        { failure -> HLog.e("[AeonLab:KeywordReply] 规则执行失败", failure) })
+    private val ingress = KeywordReplyIngress(engine, System::currentTimeMillis, ::account,
+        { alive.get() && enabled() })
+    // 机器人依赖 AI 传输与音乐服务，由生产入口注入；未注入时保持纯规则运行端。
+    private val bot: KeywordReplyBotDispatcher? = if (config.getProperty("kr_bot_enable", "false").equals("true", true)) {
+        botFactory?.invoke(host, snapshot, config)
+    } else null
+    private var subscription: WeChatMessageChangeApi.Subscription? = null
+
+    @Synchronized fun install(): Boolean {
+        if (!alive.get()) return false
+        if (subscription != null) return true
+        val changes = WeChatApis.message().changes() ?: return false
+        changes.install()
+        if (!changes.isInstalled) return false
+        subscription = changes.subscribe { change ->
+            if (change.isInsert && alive.get() && enabled()) {
+                change.message?.let { message ->
+                    runCatching { onMessage(message) }.onFailure {
+                        HLog.e("[AeonLab:KeywordReply] 原生消息处理失败", it)
+                    }
+                }
+            }
+        }
+        return subscription != null
+    }
+
+    private fun onMessage(message: WeChatMessage) {
+        val self = account()
+        if (self.isBlank() || !message.isIncoming() || message.isSystem()) return
+        // 图片消息只在识图开启且关键词命中时并入提问，其余图片不进入规则与机器人链路。
+        if (message.isImage()) {
+            if (!KeywordReplyVisionPolicy.enabled(config) || visionDescribe == null) return
+            // 图片路径由生产入口解析后注入，运行端不直接依赖媒体 API。
+            val path = message.imagePath
+            if (path.isBlank()) return
+            val caption = message.bodyContent()
+            if (!KeywordReplyVisionPolicy.keywordHit(caption, config)) return
+            val description = visionDescribe.invoke(path) { alive.get() && enabled() } ?: return
+            val merged = KeywordReplyVisionPolicy.merge(caption, description)
+            val input = KeywordReplyPolicy.Input(self, message.talker, message.getSendTalker(), merged,
+                message.isGroupChat(), message.isAtMe(self), message.isNotifyAll() || message.isAnnounceAll(),
+                foreground(), WeChatApis.contact().contacts()?.isFriend(message.talker), message.getMsgSource(), minute(), 0,
+                WeChatApis.contact().contacts()?.getDisplayName(message.talker).orEmpty(),
+                message.msgId.takeIf { it > 0 } ?: message.msgSvrId)
+            bot?.receive(input) { alive.get() && enabled() && account() == self }
+            return
+        }
+        if (!message.isText()) return
+        val contacts = WeChatApis.contact().contacts()
+        val input = KeywordReplyPolicy.Input(self, message.talker, message.getSendTalker(), message.bodyContent(),
+            message.isGroupChat(), message.isAtMe(self), message.isNotifyAll() || message.isAnnounceAll(),
+            foreground(), contacts?.isFriend(message.talker), message.getMsgSource(), minute(), 0,
+            contacts?.getDisplayName(message.talker).orEmpty(), message.msgId.takeIf { it > 0 } ?: message.msgSvrId)
+        val event = KeywordReplyIngress.Event(true, true, true, false, message.msgId, message.msgSvrId,
+            message.createTime, input)
+        val live = { input.copy(foreground = foreground(), minuteOfDay = minute()) }
+        val sender = KeywordReplySender(host, input, config)
+        val executor = KeywordReplyRuleExecutor(sender::send,
+            { HLog.e("[AeonLab:KeywordReply] 回复内容执行失败", it) })
+        val selfNames = listOfNotNull(contacts?.getDisplayName(self), config.getProperty("kr_bot_name"))
+        val result = ingress.receive(event, config, rules, ::day, selfNames, live) { rule, valid ->
+            executor.execute(rule, config, input, valid)
+        }
+        // 机器人只在规则入口确认本条为新消息后处理，避免重复消费同一事件。
+        if (result == KeywordReplyIngress.Result.SUBMITTED) {
+            bot?.receive(input) { alive.get() && enabled() && account() == self }
+        }
+    }
+
+    private fun account() = WeChatApis.contact().account()?.selfWxId().orEmpty()
+    private fun minute(): Int = Calendar.getInstance().let { it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE) }
+    private fun day(): String = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.ROOT).format(java.util.Date())
+    private fun foreground(): Boolean? = runCatching {
+        val process = ActivityManager.RunningAppProcessInfo()
+        ActivityManager.getMyMemoryState(process)
+        process.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+    }.getOrNull()
+
+    internal fun awaitIdle(): Boolean = engine.barrier() && (bot?.awaitIdle() ?: true)
+
+    @Synchronized override fun close() {
+        alive.set(false)
+        subscription?.unsubscribe()
+        subscription = null
+        ingress.invalidate()
+        bot?.close()
+        engine.close()
+    }
+}

@@ -1,0 +1,56 @@
+package com.aeonlab.toolkit.ui.miuix
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplySettingsModel
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+@Composable
+internal fun KeywordReplyAiProfilePage(
+    model: KeywordReplySettingsModel, name: String,
+    onChanged: () -> Unit, onBack: () -> Unit, onRemove: () -> Unit
+) {
+    val scroll = MiuixScrollBehavior()
+    val profile = model.aiProfile(name)
+    PageScaffold(title = name, largeTitle = name, scrollBehavior = scroll, onBack = onBack,
+        bottomBar = { BottomActionBar("返回", onBack, secondaryText = "删除档案", onSecondaryClick = onRemove) }) { padding ->
+        LazyColumn(modifier = Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection),
+            contentPadding = PaddingValues(top = padding.calculateTopPadding() + 8.dp,
+                bottom = padding.calculateBottomPadding() + 84.dp)) {
+            item { SmallTitle(text = "OpenAI 兼容接口") }
+            item { SettingsCard {
+                InputRow("接口地址", "保留自定义地址，不自动添加 /v1", profile.optString("apiUrl")) {
+                    model.setAiField(name, "apiUrl", it); onChanged()
+                }
+                InsetDivider()
+                InputRow("请求路径", "独立填写路径；完整旧接口路径保持原值", profile.optString("apiPath")) {
+                    model.setAiField(name, "apiPath", it); onChanged()
+                }
+                InsetDivider()
+                SmallTitle(text = "API 密钥")
+                BasicTextField(value = profile.optString("apiKey"), singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    textStyle = TextStyle(color = MiuixTheme.colorScheme.onSurface),
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    onValueChange = { model.setAiField(name, "apiKey", it); onChanged() })
+                InsetDivider()
+                InputRow("模型", "填写服务提供的完整模型名称", profile.optString("modelName")) {
+                    model.setAiField(name, "modelName", it); onChanged()
+                }
+                InsetDivider()
+                InputRow("人设", "作为机器人的默认人设", profile.optString("systemPrompt"), minLines = 4) {
+                    model.setAiField(name, "systemPrompt", it); onChanged()
+                }
+            } }
+        }
+    }
+}

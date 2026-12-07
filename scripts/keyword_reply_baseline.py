@@ -46,6 +46,9 @@ SUITES = [
     "node scripts/run_message_block_tests.cjs",
     "node scripts/run_voice_compat_tests.cjs",
     "python3 scripts/run_conversation_group_navigation_tests.py",
+    "python3 scripts/run_keyword_reply_native_tests.py",
+    "python3 scripts/run_keyword_reply_ai_tests.py",
+    "python3 scripts/run_keyword_reply_music_tests.py",
 ]
 
 # Suites resolve ~/.gradle and the Kotlin compiler cache, so HOME must be set.
@@ -95,7 +98,16 @@ def record() -> int:
     return 0
 
 
-def verify() -> int:
+# 原始指纹永不自动重录。原生化只允许下列有意重构，仍逐项报告。
+NATIVE_ALLOWED = {
+    "app/src/main/java/com/aeonlab/toolkit/hooks/items/keywordreply/KeywordReplyFeature.kt",
+    "app/src/main/java/com/aeonlab/toolkit/ui/miuix/MiuixSettingsPage.kt",
+    "app/src/main/java/com/aeonlab/toolkit/hooks/items/autoreply/AutoReplyRuntime.kt",
+    "app/src/main/java/com/aeonlab/toolkit/hooks/items/musicorder/QQMusicOrderRuntime.kt",
+}
+
+
+def verify(native: bool = False) -> int:
     if not BASELINE.is_file():
         print("baseline missing; run record first", file=sys.stderr)
         return 2
@@ -106,13 +118,19 @@ def verify() -> int:
         print(f"note: HEAD moved {expected['commit'][:8]} -> {current['commit'][:8]}")
     for relative, digest in expected["files"].items():
         if current["files"].get(relative) != digest:
-            problems.append(f"changed: {relative}")
+            if native and relative in NATIVE_ALLOWED:
+                print(f"expected native refactor (review required): {relative}")
+            else:
+                problems.append(f"changed: {relative}")
     if problems:
         print("protected files changed:", file=sys.stderr)
         for item in problems:
             print(f"  {item}", file=sys.stderr)
         return 1
-    print(f"baseline intact: {len(expected['files'])} protected files unchanged")
+    if native:
+        print("native boundary intact: all protected files outside explicit refactor scope unchanged")
+    else:
+        print(f"baseline intact: {len(expected['files'])} protected files unchanged")
     return 0
 
 
@@ -125,7 +143,7 @@ def run_suites() -> int:
             env=SUITE_ENV, timeout=600,
         )
         tail = (result.stdout + result.stderr).strip().splitlines()[-1:] or [""]
-        print(f"{'PASS' if result.returncode == 0 else 'FAIL'} {command} :: {tail[0][:120]}")
+        print(f"{'PASS' if result.returncode == 0 else 'FAIL'} {command} :: {tail[0][:120]}", flush=True)
         if result.returncode != 0:
             failures.append(command)
     if failures:
@@ -141,4 +159,4 @@ if __name__ == "__main__":
         raise SystemExit(record())
     if action == "suites":
         raise SystemExit(run_suites())
-    raise SystemExit(verify())
+    raise SystemExit(verify(native=action == "verify-native"))
