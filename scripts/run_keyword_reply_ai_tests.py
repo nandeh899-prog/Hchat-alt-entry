@@ -23,6 +23,7 @@ sources = [ROOT/'app/src/main/java/com/aeonlab/toolkit/hooks/items/autoreply/AiR
            ROOT/'app/src/main/java/com/aeonlab/toolkit/hooks/items/keywordreply/KeywordReplyBotPolicy.kt',
            ROOT/'app/src/main/java/com/aeonlab/toolkit/hooks/items/keywordreply/KeywordReplyBotDispatcher.kt',
            ROOT/'app/src/main/java/com/aeonlab/toolkit/hooks/items/keywordreply/KeywordReplyMusicPolicy.kt',
+           ROOT/'app/src/main/java/com/aeonlab/toolkit/hooks/items/keywordreply/KeywordReplyActivation.kt',
            ROOT/'app/src/main/java/com/aeonlab/toolkit/hooks/items/keywordreply/KeywordReplyBotAi.kt',
            ROOT/'app/src/main/java/com/aeonlab/toolkit/hooks/items/keywordreply/KeywordReplyEmoji.kt',
            ROOT/'app/src/main/java/com/aeonlab/toolkit/hooks/items/keywordreply/KeywordReplyMedia.kt',

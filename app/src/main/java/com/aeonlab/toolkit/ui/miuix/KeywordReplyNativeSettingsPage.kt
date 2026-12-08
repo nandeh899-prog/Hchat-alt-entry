@@ -15,7 +15,9 @@ private enum class KeywordConfigRoute(val depth: Int) {
 
 /** 草稿与持久化分离。IO 生命周期绑定页面；保存期间的新编辑不会被旧保存结果覆盖。 */
 @Composable
-internal fun KeywordReplyNativeSettingsPage(context: Context, onBack: () -> Unit) {
+internal fun KeywordReplyNativeSettingsPage(
+    context: Context, onBack: () -> Unit, onSaved: () -> Unit = {}
+) {
     val host = remember(context) { context.applicationContext ?: context }
     val scope = rememberCoroutineScope()
     var model by remember { mutableStateOf<KeywordReplySettingsModel?>(null) }
@@ -54,7 +56,9 @@ internal fun KeywordReplyNativeSettingsPage(context: Context, onBack: () -> Unit
                     val result = withContext(Dispatchers.IO) { KeywordReplyNativeSettings.save(host, expected, snapshot) }
                     result.fold({ document ->
                         revision = document.revision
-                        status = if (generation == editGeneration) "配置已保存" else "已保存先前版本，仍有新修改待保存"
+                        val current = generation == editGeneration
+                        status = if (current) "配置已保存" else "已保存先前版本，仍有新修改待保存"
+                        if (current) onSaved()
                     }, { status = "保存失败：${it.message}" })
                 } finally { busy = false }
             }

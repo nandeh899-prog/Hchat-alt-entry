@@ -10,6 +10,20 @@ internal object KeywordReplyActivation {
     /** 旧插件存在、原生运行端尚未接线的能力；开启时拒绝激活，避免静默降级。 */
     private val unsupported = emptyList<Pair<String, String>>()
 
+    /**
+     * 返回文本机器人实际使用的档案。旧快照可能只有一个 AI 档案但没有
+     * textAiProfile（或保存成 JSONObject.NULL）；单档案时可安全补选，
+     * 多档案仍必须由用户明确选择，避免猜错接口。
+     */
+    fun textProfileName(snapshot: JSONObject): String {
+        val selected = if (snapshot.isNull("textAiProfile")) ""
+        else snapshot.optString("textAiProfile", "").takeUnless { it == "null" }.orEmpty()
+        if (selected.isNotBlank()) return selected
+        val profiles = snapshot.optJSONObject("aiProfiles") ?: return ""
+        val names = profiles.keys().asSequence().toList()
+        return if (names.size == 1) names.single() else ""
+    }
+
     fun issues(snapshot: JSONObject): List<String> {
         val result = ArrayList<String>()
         if (snapshot.optInt("version", 0) != KeywordReplyLegacyConfig.VERSION) result += "配置版本不受支持"
@@ -34,7 +48,7 @@ internal object KeywordReplyActivation {
         }
         if (raw.optString("kr_bot_enable", "false").equals("true", true)) {
             // 机器人已原生实现，但缺少可用 AI 档案时不能静默变成“只回规则”。
-            val name = snapshot.optString("textAiProfile", "")
+            val name = textProfileName(snapshot)
             val profile = snapshot.optJSONObject("aiProfiles")?.optJSONObject(name)
             if (profile == null || profile.optString("apiKey", "").isBlank() ||
                 profile.optString("apiUrl", "").isBlank() || profile.optString("modelName", "").isBlank()) {

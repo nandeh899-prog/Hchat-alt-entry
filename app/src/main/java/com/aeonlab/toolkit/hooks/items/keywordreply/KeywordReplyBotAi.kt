@@ -10,7 +10,7 @@ internal class KeywordReplyBotAi(snapshot: JSONObject) {
 
     fun request(item: KeywordReplyBotDispatcher.Request, valid: () -> Boolean): String {
         if (!valid()) return ""
-        val name = snapshot.optString("textAiProfile", "")
+        val name = KeywordReplyActivation.textProfileName(snapshot)
         val profile = snapshot.optJSONObject("aiProfiles")?.optJSONObject(name) ?: return ""
         val key = profile.optString("apiKey", "")
         val base = profile.optString("apiUrl", "")
@@ -43,7 +43,7 @@ internal class KeywordReplyBotAi(snapshot: JSONObject) {
     /** 情绪分类复用同一文本档案，只取一个词；失败返回空串由表情策略跳过。 */
     fun emotion(item: KeywordReplyBotDispatcher.Request, valid: () -> Boolean): String {
         if (!valid()) return ""
-        val name = snapshot.optString("textAiProfile", "")
+        val name = KeywordReplyActivation.textProfileName(snapshot)
         val profile = snapshot.optJSONObject("aiProfiles")?.optJSONObject(name) ?: return ""
         val key = profile.optString("apiKey", "")
         val base = profile.optString("apiUrl", "")

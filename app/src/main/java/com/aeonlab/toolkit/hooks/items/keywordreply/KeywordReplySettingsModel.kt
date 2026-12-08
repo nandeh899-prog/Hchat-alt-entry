@@ -9,6 +9,13 @@ import org.json.JSONObject
  */
 internal class KeywordReplySettingsModel(source: JSONObject) {
     val snapshot: JSONObject = JSONObject(source.toString())
+    init {
+        // 迁移快照只有一个 AI 档案时，补写明确的文本档案选择；多档案不猜测。
+        val selected = KeywordReplyActivation.textProfileName(snapshot)
+        if (selected.isNotBlank() && snapshot.isNull("textAiProfile")) {
+            snapshot.put("textAiProfile", selected)
+        }
+    }
     val raw: JSONObject get() = snapshot.getJSONObject("raw")
     val rules: JSONArray get() = snapshot.getJSONArray("rules")
 
@@ -131,7 +138,7 @@ internal class KeywordReplySettingsModel(source: JSONObject) {
         return profiles.keys().asSequence().sorted().toList()
     }
 
-    fun textAiProfile(): String = snapshot.optString("textAiProfile", "")
+    fun textAiProfile(): String = KeywordReplyActivation.textProfileName(snapshot)
 
     fun setTextAiProfile(name: String) {
         check(name in aiProfileNames()) { "AI 档案不存在" }

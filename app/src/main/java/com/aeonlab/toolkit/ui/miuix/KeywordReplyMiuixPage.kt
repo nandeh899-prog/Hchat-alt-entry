@@ -48,7 +48,10 @@ internal fun KeywordReplyMiuixPage(context: Context, provider: FeatureSettingsPr
     }
     SettingsRouteTransition(showEditor, label = "KeywordReplyEditor", depthOf = { if (it) 1 else 0 }) { editing ->
     if (editing) {
-        KeywordReplyNativeSettingsPage(context) { showEditor = false }
+        KeywordReplyNativeSettingsPage(context, onBack = { showEditor = false }, onSaved = {
+            // 配置保存后立即重载，避免用户必须重启微信才能让新 AI/规则生效。
+            if (enabled) revision++
+        })
     } else {
     val scrollBehavior = MiuixScrollBehavior()
     PageScaffold(title = provider.title(), largeTitle = provider.title(), scrollBehavior = scrollBehavior,

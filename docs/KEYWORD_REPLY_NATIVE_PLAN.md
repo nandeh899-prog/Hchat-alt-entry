@@ -123,3 +123,23 @@
 旧实现来源：用户提供的关键词自动回复 v1.2.30，作者：难得糊涂 คิดถึง。原 BeanShell 文件已移除，配置迁移保留旧数据读取。
 
 首次 R8 云编译因 `MiuixSettingsPageKt` 超过 JVM 单类常量池限制失败；关键词回复入口页已拆到独立 `KeywordReplyMiuixPage.kt`，保持页面和运行端行为不变，随后重新构建验收。
+
+## 1111 真机验收失败与修复（AI 档案未选中导致整机不响应）
+user 999 实测「配置了 AI、关键词规则、群聊后，指定群聊测试 AI / 关键词 / 点歌全部无反应」。LSPosed 模块日志给出确定根因：
+
+```
+E/LSPosedFramework ... java.lang.RuntimeException: [AeonLab:KeywordReply] 原生运行端启动失败
+Caused by: java.lang.IllegalStateException: 机器人已开启但缺少可用的 AI 接口配置
+```
+
+`config.json` 中 `aiProfiles` 已有「关键词 AI 1」（地址、模型、密钥齐全），但 `textAiProfile` 为 `null`。`KeywordReplyActivation.issues()` 因此判定机器人缺少可用接口，`KeywordReplyRuntime.reload()` 抛异常，**整个原生运行端（含纯关键词规则）都没有 install**，所以三类能力同时静默失效。手工把 `textAiProfile` 补成该档案并重启微信后，启动失败日志消失，证明根因判断正确。
+
+修复内容：
+- `KeywordReplyActivation.textProfileName(snapshot)` 统一解析文本档案：显式选择优先；`JSONObject.NULL` 或字符串 `"null"` 视为未选择；**仅当恰好只有一个 AI 档案时**自动补选，多档案仍要求用户明确选择，避免猜错接口。`issues()` 与 `KeywordReplyBotAi` 的请求/情绪分类都改用该函数，保证门禁与运行端判定同源。
+- `KeywordReplySettingsModel` 构造时把单档案的补选结果写回快照，使设置页显示与运行端一致，并在用户保存时落盘为显式选择。
+- `KeywordReplyNativeSettingsPage` 新增 `onSaved` 回调，`KeywordReplyMiuixPage` 在保存成功后立即 `reload()`，不再需要重启微信或手动点「重新加载引擎」才能让新 AI 档案与规则生效。
+- `ActivationRegression` 增加「单档案未选择自动补选」「多档案未选择仍拒绝」两条断言；`run_keyword_reply_ai_tests.py` 编译源补入 `KeywordReplyActivation.kt`。
+
+回归：native 379、ai 51、music 92、lifecycle 10 断言全部通过；`verify-native` 报告 `native boundary intact`。
+
+另需注意的配置语义陷阱（非代码缺陷）：`kr_wl_mode=exclude` 表示「排除名单内」，此时把目标群填进「群聊名单」会把它排除掉。指定群聊生效应使用 `include`（仅名单内）。
