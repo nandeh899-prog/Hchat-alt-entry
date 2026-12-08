@@ -20,7 +20,9 @@ class KeywordReplyFeature : BaseFeature() {
     }
     override fun onFeatureInstall(context: FeatureContext) {
         KeywordReplyRuntime.attach(context)
+        HLog.i("[AeonLab:KeywordReply] 功能已挂载 enabled=${KeywordReplyRuntime.enabled(context.hostContext())}")
         subscribe(Events.DexReady::class.java) {
+            HLog.i("[AeonLab:KeywordReply] 公共API预热完成")
             if (KeywordReplyRuntime.enabled(context.hostContext())) {
                 DexInstallScheduler.schedule("$ID:engine", name(), stage = DexInstallScheduler.Stage.WARMUP) {
                     KeywordReplyRuntime.reload().isSuccess

@@ -28,6 +28,16 @@ internal class KeywordReplyNativeRuntime(
 
     private val host = context.applicationContext ?: context
     private val alive = AtomicBoolean(true)
+    // 每个阶段/原因每次运行端只记录一次，禁止记录正文、账号标识与接口凭据。
+    private val diagnostics = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private fun diagnose(stage: String) {
+        if (diagnostics.add(stage)) HLog.i("[AeonLab:KeywordReply] 原生链路: $stage")
+    }
+    private fun permitted(input: KeywordReplyPolicy.Input): Boolean {
+        val denied = KeywordReplyPolicy.deny(config, input.copy(foreground = foreground(), minuteOfDay = minute()))
+        if (denied != null) diagnose("权限拒绝=$denied")
+        return denied == null
+    }
     private val config = Properties().apply {
         val raw = snapshot.getJSONObject("raw")
         raw.keys().forEach { setProperty(it, raw.getString(it)) }
@@ -39,7 +49,7 @@ internal class KeywordReplyNativeRuntime(
         { key -> check(counters.edit().putInt(key, (counters.getInt(key, 0).toLong().coerceAtLeast(0) + 1L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()).commit()) { "每日计数保存失败" } },
         { failure -> HLog.e("[AeonLab:KeywordReply] 规则执行失败", failure) })
     private val ingress = KeywordReplyIngress(engine, System::currentTimeMillis, ::account,
-        { alive.get() && enabled() })
+        { alive.get() && enabled() }, ::diagnose)
     // 机器人依赖 AI 传输与音乐服务，由生产入口注入；未注入时保持纯规则运行端。
     private val bot: KeywordReplyBotDispatcher? = if (config.getProperty("kr_bot_enable", "false").equals("true", true)) {
         botFactory?.invoke(host, snapshot, config)
@@ -49,24 +59,26 @@ internal class KeywordReplyNativeRuntime(
     @Synchronized fun install(): Boolean {
         if (!alive.get()) return false
         if (subscription != null) return true
-        val changes = WeChatApis.message().changes() ?: return false
+        val changes = WeChatApis.message().changes() ?: run { diagnose("消息接口未就绪"); return false }
         changes.install()
-        if (!changes.isInstalled) return false
+        if (!changes.isInstalled) { diagnose("消息监听未安装"); return false }
         subscription = changes.subscribe { change ->
-            if (change.isInsert && alive.get() && enabled()) {
-                change.message?.let { message ->
-                    runCatching { onMessage(message) }.onFailure {
-                        HLog.e("[AeonLab:KeywordReply] 原生消息处理失败", it)
-                    }
+            runCatching {
+                diagnose(if (change.isInsert) "收到新增事件" else "收到非新增事件")
+                if (change.isInsert && alive.get() && enabled()) {
+                    val message = change.message
+                    if (message == null) diagnose("新增事件未解析出消息") else onMessage(message)
                 }
-            }
+            }.onFailure { HLog.e("[AeonLab:KeywordReply] 原生消息处理失败", it) }
         }
+        diagnose("订阅完成 rules=${rules.length()} bot=${bot != null}")
         return subscription != null
     }
 
     private fun onMessage(message: WeChatMessage) {
         val self = account()
-        if (self.isBlank() || !message.isIncoming() || message.isSystem()) return
+        if (self.isBlank()) { diagnose("账号未就绪"); return }
+        if (!message.isIncoming() || message.isSystem()) { diagnose("跳过出站或系统消息"); return }
         // 图片消息只在识图开启且关键词命中时并入提问，其余图片不进入规则与机器人链路。
         if (message.isImage()) {
             if (!KeywordReplyVisionPolicy.enabled(config) || visionDescribe == null) return
@@ -83,10 +95,11 @@ internal class KeywordReplyNativeRuntime(
                 WeChatApis.contact().contacts()?.getDisplayName(message.talker).orEmpty(),
                 message.msgId.takeIf { it > 0 } ?: message.msgSvrId)
             bot?.receive(input) { alive.get() && enabled() && account() == self &&
-                KeywordReplyPolicy.deny(config, input.copy(foreground = foreground(), minuteOfDay = minute())) == null }
+                permitted(input) }
             return
         }
-        if (!message.isText()) return
+        if (!message.isText()) { diagnose("跳过非文本消息"); return }
+        diagnose("收到入站文本")
         val contacts = WeChatApis.contact().contacts()
         val input = KeywordReplyPolicy.Input(self, message.talker, message.getSendTalker(), message.bodyContent(),
             message.isGroupChat(), message.isAtMe(self), message.isNotifyAll() || message.isAnnounceAll(),
@@ -94,7 +107,7 @@ internal class KeywordReplyNativeRuntime(
             contacts?.getDisplayName(message.talker).orEmpty(), message.msgId.takeIf { it > 0 } ?: message.msgSvrId)
         val event = KeywordReplyIngress.Event(true, true, true, false, message.msgId, message.msgSvrId,
             message.createTime, input)
-        val live = { input.copy(foreground = foreground(), minuteOfDay = minute()) }
+        val live = { input.copy(foreground = foreground(), minuteOfDay = minute()).also { permitted(it) } }
         val sender = KeywordReplySender(host, input, config)
         val executor = KeywordReplyRuleExecutor(sender::send,
             { HLog.e("[AeonLab:KeywordReply] 回复内容执行失败", it) })
@@ -103,9 +116,11 @@ internal class KeywordReplyNativeRuntime(
             executor.execute(rule, config, input, valid)
         }
         // 机器人只在规则入口确认本条为新消息后处理，避免重复消费同一事件。
+        diagnose("规则入口=$result")
         if (result == KeywordReplyIngress.Result.SUBMITTED) {
-            bot?.receive(input) { alive.get() && enabled() && account() == self &&
-                KeywordReplyPolicy.deny(config, input.copy(foreground = foreground(), minuteOfDay = minute())) == null }
+            val botResult = bot?.receive(input) { alive.get() && enabled() && account() == self &&
+                permitted(input) }
+            diagnose("机器人入口=${botResult ?: "关闭"}")
         }
     }
 

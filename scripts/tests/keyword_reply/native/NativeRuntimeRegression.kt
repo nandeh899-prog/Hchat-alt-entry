@@ -34,6 +34,9 @@ fun runRuntimeRegression():Int {
   val first=WeChatMessage(1);Api.changes.emit(first);verify(runtime.awaitIdle() && Api.sent==1)
   Api.changes.emit(first);Api.changes.emit(WeChatMessage(2),false)
   verify(runtime.awaitIdle() && Api.sent==1)
+  val logs=com.aeonlab.toolkit.utils.HLog.messages
+  verify(logs.count {it.endsWith("收到新增事件")}==1)
+  verify(logs.none {it.contains("text:friend") || it.contains("hello") || it.contains("apiKey")})
   active=false;Api.changes.emit(WeChatMessage(3));verify(runtime.awaitIdle() && Api.sent==1)
   active=true;Api.changes.emit(WeChatMessage(4));verify(runtime.awaitIdle() && Api.sent==2)
   Api.changes.emit(WeChatMessage(5));verify(runtime.awaitIdle() && Api.sent==2)

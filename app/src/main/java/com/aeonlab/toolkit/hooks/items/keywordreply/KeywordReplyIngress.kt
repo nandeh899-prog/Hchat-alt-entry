@@ -9,7 +9,8 @@ internal class KeywordReplyIngress(
     private val engine: KeywordReplyRuleEngine,
     private val clock: () -> Long,
     private val account: () -> String,
-    private val enabled: () -> Boolean
+    private val enabled: () -> Boolean,
+    private val diagnostic: (String) -> Unit = {}
 ) {
     data class Event(val insert: Boolean, val incoming: Boolean, val text: Boolean,
         val system: Boolean, val msgId: Long, val serverId: Long, val createTime: Long,
@@ -29,8 +30,14 @@ internal class KeywordReplyIngress(
             !event.insert || !event.incoming || !event.text || event.system) return Result.IGNORED
         val time = if (event.createTime in 1 until 100_000_000_000L) event.createTime * 1000L else event.createTime
         val now = clock()
-        if (time < startedAt || time > now + 5000L || now - time > 30_000L ||
-            (event.msgId <= 0L && event.serverId <= 0L)) return Result.IGNORED
+        val rejected = when {
+            time < startedAt -> "消息早于运行端启动"
+            time > now + 5000L -> "消息时间超前"
+            now - time > 30_000L -> "消息已过期"
+            event.msgId <= 0L && event.serverId <= 0L -> "消息缺少稳定ID"
+            else -> null
+        }
+        if (rejected != null) { diagnostic(rejected); return Result.IGNORED }
         val snapshot = Properties().apply { putAll(config) }
         val entered: Long
         synchronized(lock) {
