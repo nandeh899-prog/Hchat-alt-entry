@@ -18,7 +18,9 @@ internal class KeywordReplyBotDispatcher(
     private val failure: (Throwable) -> Unit,
     private val decorate: (Request, String, () -> Boolean) -> Boolean = { _, _, _ -> false },
     private val policy: KeywordReplyBotPolicy = KeywordReplyBotPolicy(),
-    private val musicMatches: (String) -> Boolean = { false }
+    private val musicMatches: (String) -> Boolean = { false },
+    private val resolveMusic: (Request, () -> Boolean) -> String? = { _, _ -> null },
+    private val diagnostic: (String) -> Unit = {}
 ) : AutoCloseable {
     data class Request(val input: KeywordReplyPolicy.Input, val direct: Boolean, val question: String, val context: String)
     enum class Result { IGNORED, REMEMBERED, QUEUED, RESET, SATURATED, CLOSED }
@@ -113,11 +115,24 @@ internal class KeywordReplyBotDispatcher(
         val question = batch.items.joinToString(" | ") { it.question }
         if (!key.direct && config.getProperty("rai_enable_music_plugin", "false").equals("true", true)) {
             val command = KeywordReplyPolicy.stripAtPrefix(question, emptyList())
-            if (musicMatches(command) && music(input, command, valid)) return
+            if (musicMatches(command)) {
+                diagnostic("点歌固定指令已识别")
+                if (music(input, command, valid)) return
+            }
         }
         if (!valid()) return
         val memory = if (key.direct) directPolicy else policy
         val replyRequest = Request(input, key.direct, question, memory.context(config, input))
+        if (!key.direct && config.getProperty("rai_enable_music_plugin", "false").equals("true", true) &&
+            KeywordReplyMusicPolicy.naturalCandidate(question)) {
+            diagnostic("点歌意图开始识别")
+            val command = resolveMusic(replyRequest, valid)
+            if (!valid()) return
+            if (command != null && musicMatches(command)) {
+                diagnostic("点歌自然请求已识别")
+                if (music(input, command, valid)) return
+            } else diagnostic("点歌意图未确认")
+        }
         val answer = request(replyRequest, valid)
             .substringAfterLast("</think>").replace(Regex("\\[AtWx=[^]\\r\\n]*]"), "").trim()
         if (answer.isBlank() || !valid()) return

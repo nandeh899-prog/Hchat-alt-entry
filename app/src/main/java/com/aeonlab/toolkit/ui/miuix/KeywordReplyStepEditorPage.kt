@@ -54,7 +54,7 @@ internal fun KeywordReplyStepEditorPage(
                         model.setStepType(ruleIndex, stepIndex, it); onChanged()
                     })
                 InsetDivider()
-                if (type == "text" || type in KeywordReplySettingsModel.NETWORK_TYPES) {
+                if (type == "text" || (type in KeywordReplySettingsModel.NETWORK_TYPES && type != "netGif")) {
                     InputRow(if (type == "text") "文本内容" else "请求地址",
                         if (type == "text") "按当前规则发送" else "填写完整 HTTP 或 HTTPS 地址",
                         content, minLines = if (type == "text") 3 else 1) {
@@ -65,6 +65,7 @@ internal fun KeywordReplyStepEditorPage(
                         "card" -> "选择联系人"
                         "groupCard" -> "选择群聊"
                         "favorite" -> "选择收藏"
+                        "netGif" -> "搜索并选择网络表情"
                         else -> "选择文件"
                     }
                     ActionRow(label, if (content.isBlank()) "尚未选择" else "已配置，点击重新选择") {

@@ -46416,7 +46416,7 @@ private const val FAVORITE_BACKGROUND_BATCH_DELAY_MS = 40L
 
 
 @Composable
-private fun ScheduledEmojiSearchDialog(onDismiss: () -> Unit, onSelected: (String) -> Unit) {
+internal fun ScheduledEmojiSearchDialog(onDismiss: () -> Unit, onSelected: (String) -> Unit) {
     var keyword by remember { mutableStateOf("") }
     var request by remember { mutableStateOf<Pair<String, Int>?>(null) }
     var retry by remember { mutableStateOf(0) }

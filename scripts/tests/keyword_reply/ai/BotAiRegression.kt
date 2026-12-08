@@ -15,10 +15,11 @@ fun runBotAiRegression(): Int {
     val paths = Collections.synchronizedList(mutableListOf<String>())
     val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     val workers = Executors.newCachedThreadPool(); server.executor = workers
+    var answer = "回答"
     server.createContext("/") { exchange ->
         paths.add(exchange.requestURI.toString())
         bodies.add(JSONObject(exchange.requestBody.bufferedReader().use {it.readText()}))
-        val response = "{\"choices\":[{\"message\":{\"content\":\"回答\"}}]}".toByteArray()
+        val response = JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("content",answer)))).toString().toByteArray()
         exchange.sendResponseHeaders(200, response.size.toLong()); exchange.responseBody.use {it.write(response)}; exchange.close()
     }
     server.start()
@@ -62,6 +63,19 @@ fun runBotAiRegression(): Int {
             verify(dispatcher.awaitIdle(), "real AI dispatcher completed")
             verify(replies == listOf("回答") && bodies.size == count + 1, "merge to real HTTP to send callback chain")
         }
+        snapshot.getJSONObject("raw").put("rai_enable_girlfc_plugin","true")
+        val musicAi=KeywordReplyBotAi(snapshot)
+        val musicItem=item.copy(question="请发一首女生翻唱的晴天")
+        answer="{\"requested\":true,\"keyword\":\"晴天\",\"girl\":true,\"voice\":true}"
+        verify(musicAi.musicCommand(musicItem){true}=="语音点歌 女生翻唱 晴天", "real HTTP intent produces playable girl command")
+        verify(bodies.last().getJSONArray("messages").getJSONObject(0).getString("content").contains("JSON"), "music classification uses action prompt instead of persona")
+        val beforeIntent=bodies.size
+        verify(musicAi.musicCommand(item){true}==null && bodies.size==beforeIntent, "nonmusic chat does not make an extra AI request")
+        verify(musicAi.musicCommand(musicItem){false}==null && bodies.size==beforeIntent, "canceled intent does not request")
+        answer="{\"requested\":false}"
+        verify(musicAi.musicCommand(musicItem){true}==null, "AI decline never becomes music command")
+        answer="malformed"
+        verify(musicAi.musicCommand(musicItem){true}==null, "invalid real HTTP action rejected")
     } finally {server.stop(0); workers.shutdownNow()}
     return checks
 }

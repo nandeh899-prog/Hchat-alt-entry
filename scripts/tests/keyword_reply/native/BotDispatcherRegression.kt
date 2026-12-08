@@ -94,5 +94,24 @@ fun runBotDispatcherRegression(): Int {
     val failed = dispatcher { _, _ -> error("injected") }
     failed.use { it.receive(input("#failure")) {true}; verify(it.awaitIdle(), "failure releases work counter") }
     verify(errors.size == 1 && errors.single().message == "injected", "failure reaches error reporter")
+    var naturalRequests = 0
+    var naturalSongs = 0
+    var resolved = 0
+    KeywordReplyBotDispatcher(config, {"a"}, {_,_->naturalRequests++;"text"}, {_,_,_->true},
+        {_,command,valid->if(valid() && command=="语音点歌 女生翻唱 晴天"){naturalSongs++;true}else false},
+        {throw it}, musicMatches={it.startsWith("语音点歌")}, resolveMusic={_,valid->resolved++;if(valid()) "语音点歌 女生翻唱 晴天" else null}).use { bridge ->
+        bridge.receive(input("#请发一首女生翻唱的晴天")){true}
+        verify(bridge.awaitIdle() && resolved==1 && naturalSongs==1 && naturalRequests==0, "natural music dispatch calls service and skips text AI")
+        bridge.receive(input("#普通聊天")){true}
+        verify(bridge.awaitIdle() && resolved==1 && naturalRequests==1, "ordinary chat does not classify music")
+        val valid=AtomicBoolean(true)
+        bridge.receive(input("#发一首歌")){valid.get()};valid.set(false)
+        verify(bridge.awaitIdle() && resolved==1 && naturalSongs==1, "canceled natural music never resolves or sends")
+    }
+    verify(KeywordReplyMusicPolicy.intentCommand("{\"requested\":true,\"keyword\":\"晴天\",\"girl\":true}",true)=="语音点歌 女生翻唱 晴天", "music action preserves explicit girl voice")
+    verify(KeywordReplyMusicPolicy.intentCommand("{\"requested\":true,\"keyword\":\"晴天\",\"girl\":true}",false)==null, "disabled girl plugin rejects action")
+    verify(KeywordReplyMusicPolicy.intentCommand("{\"requested\":false,\"keyword\":\"晴天\"}",true)==null, "negative music intent rejected")
+    verify(KeywordReplyMusicPolicy.intentCommand("not json",true)==null, "invalid music action rejected")
+    verify(KeywordReplyMusicPolicy.intentCommand("{\"requested\":true,\"keyword\":\"\"}",true)==null, "unspecified song does not fabricate a command")
     return checks
 }

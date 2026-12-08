@@ -44,6 +44,26 @@ fun runRuntimeRegression():Int {
  } finally {runtime.close()}
  verify(Api.changes.listeners.isEmpty())
  Api.changes.emit(WeChatMessage(7));verify(Api.sent==3)
+ // 真实运行端路由：命中、重复投递与冷却均不可进入 AI，未命中才请求一次。
+ Api.self="self"
+ val routingSnapshot=KeywordReplyLegacyConfig.convert(Properties().apply {
+  setProperty("kr_master","true");setProperty("kr_bot_enable","true")
+  setProperty("kr_rules","[{\"id\":\"routing\",\"keyword\":\"hello\",\"replyContent\":\"reply\",\"cooldownSeconds\":60}]")
+ }).put("activationReady",true).put("aiProfiles",snapshot.getJSONObject("aiProfiles")).put("textAiProfile","p")
+ val aiRequests=java.util.concurrent.atomic.AtomicInteger()
+ val aiSent=java.util.concurrent.atomic.AtomicInteger()
+ val routing=KeywordReplyNativeRuntime(context,routingSnapshot,{true}, { _,_,p ->
+  KeywordReplyBotDispatcher(p,{Api.self},{_,_->aiRequests.incrementAndGet();"AI"},
+   {_,_,valid->if(valid()){aiSent.incrementAndGet();true}else false},{_,_,_->false},{throw it})
+ })
+ try {
+  verify(routing.install())
+  Api.changes.emit(WeChatMessage(101));verify(routing.awaitIdle() && aiRequests.get()==0)
+  Api.changes.emit(WeChatMessage(101));verify(routing.awaitIdle() && aiRequests.get()==0)
+  Api.changes.emit(WeChatMessage(102));verify(routing.awaitIdle() && aiRequests.get()==0)
+  Api.changes.emit(WeChatMessage(103,content="#ordinary"));verify(routing.awaitIdle() && aiRequests.get()==1 && aiSent.get()==1)
+  Api.changes.emit(WeChatMessage(103,content="#ordinary"));verify(routing.awaitIdle() && aiRequests.get()==1)
+ } finally { routing.close() }
  val input=KeywordReplyPolicy.Input("self","friend","friend","hello",false,false,false,false,true,"",720,0)
  val sender=KeywordReplySender(context,input,Properties())
  val server=HttpServer.create(InetSocketAddress("127.0.0.1",0),0)

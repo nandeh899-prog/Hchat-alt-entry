@@ -6,17 +6,30 @@ import java.util.Properties
 internal object KeywordReplyMusicPolicy {
     val sources = listOf("netease", "qq", "kugou", "kuwo", "soda", "migu")
     private val prefixes = listOf("网易点歌", "QQ点歌", "酷狗点歌", "酷我点歌", "汽水点歌", "咪咕点歌")
+    fun naturalCandidate(text: String): Boolean =
+        text.length <= 16_384 && (Regex("(发|来|放|唱|听|点|播放|想要).{0,80}(歌|音乐|翻唱|女声|女生|《)").containsMatchIn(text) ||
+            Regex("(想听|唱一首|唱首|播放|听一下|听听).{1,80}").containsMatchIn(text))
+    fun intentCommand(answer: String, girlEnabled: Boolean): String? = runCatching {
+        val body = answer.substringAfterLast("</think>").trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+        val action = org.json.JSONObject(body)
+        if (!action.optBoolean("requested", false)) return null
+        val keyword = action.optString("keyword").trim()
+        if (keyword.isBlank() || keyword.length > 160 || keyword.any { it == '\n' || it == '\r' || it == '|' || it == '&' }) return null
+        val girl = action.optBoolean("girl", false)
+        if (girl && !girlEnabled) return null
+        (if (girl || action.optBoolean("voice", false)) "语音点歌 " else "点歌 ") + (if (girl) "女生翻唱 " else "") + keyword
+    }.getOrNull()
     data class Request(val keyword: String, val singer: String, val voice: Boolean, val platforms: List<String>)
 
     fun parse(text: String, config: Properties): Request? {
-        fun bool(key: String, default: Boolean = true) = config.getProperty(key)?.equals("true", true) ?: default
+        fun bool(key: String, default: Boolean = true) = config.getProperty(key)?.lowercase()?.let { it in setOf("true", "on") } ?: default
         fun configured(key: String, default: String): String? {
             for (prefix in config.getProperty(key, default).split(',', '，', '\n').map(String::trim).filter(String::isNotEmpty)) {
                 if (text.startsWith(prefix)) text.substring(prefix.length).trim().takeIf(String::isNotEmpty)?.let { return it }
             }
             return null
         }
-        val voicePayload = configured("voice_music_commands", "语音点歌")
+        val voicePayload = configured("voice_music_commands", "语音点歌") ?: text.takeIf { it.startsWith("语音点歌 ") }?.substringAfter("语音点歌 ")?.trim()?.takeIf(String::isNotEmpty)
         val cardPayload = if (voicePayload == null) configured("card_music_commands", "点歌") else null
         var explicit: String? = null
         val payload = voicePayload ?: cardPayload ?: if (text.startsWith("点歌")) text.substring(2).trim() else {
@@ -35,7 +48,9 @@ internal object KeywordReplyMusicPolicy {
             val enabled = sources.filter { bool(it + "_switch") && bool("multi_${it}_enabled", it == "netease") }
             enabled + sources.filter { it !in enabled && (fallback || bool(it + "_switch")) }
         }
-        return Request(keyword, singer, voicePayload != null, candidates.distinct())
+        val girlRequested = bool("rai_enable_girlfc_plugin", false) &&
+            config.getProperty("rai_girlfc_trigger", "女声,女生,女版,翻唱").split(',', '，', '\n').any { it.isNotBlank() && keyword.contains(it.trim()) }
+        return Request(keyword, singer, voicePayload != null || girlRequested, candidates.distinct())
     }
 
     data class VoicePlan(val keyword: String, val sources: List<String>)
@@ -43,10 +58,11 @@ internal object KeywordReplyMusicPolicy {
         fun enabled(key: String) = config.getProperty(key, "false").lowercase() in setOf("on", "true")
         var song = keyword
         var girl = false
+        var explicitGirl = false
         if (enabled("rai_enable_girlfc_plugin")) {
             val trigger = config.getProperty("rai_girlfc_trigger", "女声,女生,女版,翻唱")
                 .split(',', '，', '\n').map(String::trim).firstOrNull { it.isNotEmpty() && song.contains(it) }
-            if (trigger != null) { song = song.replace(trigger, "").trim(); girl = true }
+            if (trigger != null) { song = song.replace(trigger, "").replace("女生翻唱", "").replace("翻唱", "").trim(); girl = true; explicitGirl = true }
             else girl = enabled("rai_girlfc_default")
         }
         val order = when (config.getProperty("rai_voice_priority", "1")) {
@@ -54,7 +70,7 @@ internal object KeywordReplyMusicPolicy {
             "3" -> listOf("girlfc", "qq", "kuwo")
             else -> listOf("qq", "kuwo", "girlfc")
         }
-        return VoicePlan(song, order.filter { it != "girlfc" || girl })
+        return VoicePlan(song, if (explicitGirl) listOf("girlfc") else order.filter { it != "girlfc" || girl })
     }
 
     /** 已成功发送就立即结束；失败或取消不会重复已成功的副作用。 */

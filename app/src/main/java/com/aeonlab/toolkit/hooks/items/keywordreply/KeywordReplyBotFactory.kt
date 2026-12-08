@@ -38,7 +38,8 @@ internal object KeywordReplyBotFactory {
             { error -> HLog.e("[AeonLab:KeywordReply] 表情发送失败", error) })
         return KeywordReplyBotDispatcher(config, { account() }, ai::request, reply::send,
             music::send, { failure -> HLog.e("[AeonLab:KeywordReply] 机器人处理失败", failure) },
-            { request, _, valid -> emoji.send(request, valid); false }, musicMatches = music::matches)
+            { request, _, valid -> emoji.send(request, valid); false }, musicMatches = music::matches, resolveMusic = ai::musicCommand,
+            diagnostic = { HLog.i("[AeonLab:KeywordReply] $it") })
     }
 
     private fun account(): String = runCatching {

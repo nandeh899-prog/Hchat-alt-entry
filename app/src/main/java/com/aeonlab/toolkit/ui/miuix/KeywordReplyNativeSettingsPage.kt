@@ -10,7 +10,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private enum class KeywordConfigRoute(val depth: Int) {
-    MAIN(0), RULE(1), BOT(1), STEP(2), PROFILES(2), PROFILE(3), CONTACTS(3), FAVORITE(3), FILE(3)
+    MAIN(0), RULE(1), BOT(1), STEP(2), PROFILES(2), PROFILE(3), CONTACTS(3), FAVORITE(3), FILE(3), EMOJI(3)
 }
 
 /** 草稿与持久化分离。IO 生命周期绑定页面；保存期间的新编辑不会被旧保存结果覆盖。 */
@@ -93,6 +93,7 @@ internal fun KeywordReplyNativeSettingsPage(
                     route = when (type) {
                         "card", "groupCard" -> KeywordConfigRoute.CONTACTS
                         "favorite" -> KeywordConfigRoute.FAVORITE
+                        "netGif" -> KeywordConfigRoute.EMOJI
                         else -> KeywordConfigRoute.FILE
                     }
                 })
@@ -124,6 +125,13 @@ internal fun KeywordReplyNativeSettingsPage(
                     if (pickerBack == KeywordConfigRoute.MAIN) draft.setRaw(pickField, it)
                     else draft.setStepContent(ruleIndex, stepIndex, it)
                     changed()
+                    android.widget.Toast.makeText(context, "已确认选择，返回主页面保存配置后生效", android.widget.Toast.LENGTH_SHORT).show()
+                })
+            KeywordConfigRoute.EMOJI -> ScheduledEmojiSearchDialog(
+                onDismiss = { route = pickerBack }, onSelected = {
+                    draft.setStepContent(ruleIndex, stepIndex, it); changed()
+                    route = pickerBack
+                    android.widget.Toast.makeText(context, "已选择网络表情，保存配置后生效", android.widget.Toast.LENGTH_SHORT).show()
                 })
             KeywordConfigRoute.FAVORITE -> KeywordReplyFavoritePicker(
                 draft.step(ruleIndex, stepIndex).optString("content"), { route = pickerBack }, {

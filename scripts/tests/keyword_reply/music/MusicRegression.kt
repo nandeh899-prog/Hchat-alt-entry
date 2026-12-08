@@ -69,11 +69,13 @@ fun main() {
   }
   val policy = com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyMusicPolicy
   verify(policy.voicePlan("女声测试", girlConfig).keyword == "测试")
-  verify(policy.voicePlan("女声测试", girlConfig).sources == listOf("qq", "kuwo", "girlfc"))
+  verify(policy.voicePlan("女声测试", girlConfig).sources == listOf("girlfc"))
   girlConfig.setProperty("rai_voice_priority", "2")
-  verify(policy.voicePlan("女声测试", girlConfig).sources == listOf("kuwo", "qq", "girlfc"))
+  verify(policy.voicePlan("女声测试", girlConfig).sources == listOf("girlfc"))
   girlConfig.setProperty("rai_voice_priority", "3")
-  verify(policy.voicePlan("女声测试", girlConfig).sources == listOf("girlfc", "qq", "kuwo"))
+  verify(policy.voicePlan("女声测试", girlConfig).sources == listOf("girlfc"))
+  verify(policy.parse("点歌 女生翻唱 晴天", girlConfig)?.voice == true)
+  verify(policy.voicePlan("女生翻唱 晴天", girlConfig).keyword == "晴天")
   verify("girlfc" !in policy.voicePlan("测试", girlConfig).sources)
   girlConfig.setProperty("rai_girlfc_default", "on")
   verify(policy.voicePlan("测试", girlConfig).sources.first() == "girlfc")

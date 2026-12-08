@@ -15,7 +15,7 @@ internal class KeywordReplyIngress(
     data class Event(val insert: Boolean, val incoming: Boolean, val text: Boolean,
         val system: Boolean, val msgId: Long, val serverId: Long, val createTime: Long,
         val input: KeywordReplyPolicy.Input)
-    enum class Result { IGNORED, DUPLICATE, SUBMITTED }
+    enum class Result { IGNORED, DUPLICATE, SUBMITTED, NO_MATCH }
     private val startedAt = clock()
     private val seen = HashMap<String, Long>()
     private val lock = Any()
@@ -64,8 +64,9 @@ internal class KeywordReplyIngress(
             enabled() && account() == currentAccount && synchronized(lock) { generation == entered } &&
                 KeywordReplyPolicy.deny(snapshot, liveInput()) == null
         }
-        engine.submit(snapshot, rules, event.input, day, selfNames, valid, send)
-        return Result.SUBMITTED
+        val decision = engine.submit(snapshot, rules, event.input, day, selfNames, valid, send)
+        diagnostic("规则决策=$decision")
+        return if (decision == KeywordReplyRuleEngine.Decision.NO_MATCH) Result.NO_MATCH else Result.SUBMITTED
     }
 
     fun invalidate() {

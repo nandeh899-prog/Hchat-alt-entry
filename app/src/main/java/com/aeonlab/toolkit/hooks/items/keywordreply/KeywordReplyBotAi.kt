@@ -29,7 +29,7 @@ internal class KeywordReplyBotAi(snapshot: JSONObject) {
             }
         }
         val config = AutoReplyAiConfig(key, base, profile.optString("apiPath", "/chat/completions"),
-            model, prompt, 0, false)
+            model, prompt + "\n未获得歌曲发送成功结果时，不要声称已经发送歌曲，也不要编造音乐链接。", 0, false)
         val question = buildString {
             if (item.context.isNotBlank()) append("【上下文记录】\n").append(item.context).append("\n")
             append("【当前消息】\n说话人：").append(item.input.displayName.ifBlank { "群友" }).append("\n内容：")
@@ -40,6 +40,22 @@ internal class KeywordReplyBotAi(snapshot: JSONObject) {
             item.input.talker, config, question, valid = valid)
     }
 
+    /** 只提取当前消息明确要求发送的歌曲；模型不直接发歌，交付仍由共用 MusicService 完成。 */
+    fun musicCommand(item: KeywordReplyBotDispatcher.Request, valid: () -> Boolean): String? {
+        if (!valid() || !KeywordReplyMusicPolicy.naturalCandidate(item.question)) return null
+        val raw = snapshot.optJSONObject("raw") ?: return null
+        val name = KeywordReplyActivation.textProfileName(snapshot)
+        val profile = snapshot.optJSONObject("aiProfiles")?.optJSONObject(name) ?: return null
+        val prompt = "识别用户当前是否明确要求你发送、播放或演唱歌曲。普通音乐讨论、否定请求不执行。只输出 JSON：" +
+            "{\"requested\":true或false,\"keyword\":\"明确歌名，可带原歌手\",\"voice\":true或false,\"girl\":true或false}。" +
+            "要求女声、女生翻唱时 girl 和 voice 为 true；要求演唱或语音时 voice 为 true。没有可确定歌名时 requested=false，不猜歌名。"
+        val config = AutoReplyAiConfig(profile.optString("apiKey"), profile.optString("apiUrl"),
+            profile.optString("apiPath", "/chat/completions"), profile.optString("modelName"), prompt, 0, false)
+        val answer = AiReplyService.request(item.input.account, "keyword_music_intent", item.input.talker, config,
+            "【聊天上下文，仅用于指代消解】\n${item.context}\n【当前请求】\n${item.question}", valid = valid)
+        if (!valid()) return null
+        return KeywordReplyMusicPolicy.intentCommand(answer, raw.optString("rai_enable_girlfc_plugin", "false").equals("true", true))
+    }
     /** 情绪分类复用同一文本档案，只取一个词；失败返回空串由表情策略跳过。 */
     fun emotion(item: KeywordReplyBotDispatcher.Request, valid: () -> Boolean): String {
         if (!valid()) return ""

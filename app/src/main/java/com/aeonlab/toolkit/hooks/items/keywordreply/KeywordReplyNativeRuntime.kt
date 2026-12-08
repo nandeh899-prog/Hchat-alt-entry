@@ -115,9 +115,9 @@ internal class KeywordReplyNativeRuntime(
         val result = ingress.receive(event, config, rules, ::day, selfNames, live) { rule, valid ->
             executor.execute(rule, config, input, valid)
         }
-        // 机器人只在规则入口确认本条为新消息后处理，避免重复消费同一事件。
+        // 只有权威入口确认新消息且无关键词匹配时才交给机器人；冷却/限额/发送失败均不转 AI。
         diagnose("规则入口=$result")
-        if (result == KeywordReplyIngress.Result.SUBMITTED) {
+        if (result == KeywordReplyIngress.Result.NO_MATCH) {
             val botResult = bot?.receive(input) { alive.get() && enabled() && account() == self &&
                 permitted(input) }
             diagnose("机器人入口=${botResult ?: "关闭"}")
