@@ -58,8 +58,12 @@ internal fun KeywordReplyNativeSettingsPage(
                         revision = document.revision
                         val current = generation == editGeneration
                         status = if (current) "配置已保存" else "已保存先前版本，仍有新修改待保存"
+                        android.widget.Toast.makeText(context, status, android.widget.Toast.LENGTH_SHORT).show()
                         if (current) onSaved()
-                    }, { status = "保存失败：${it.message}" })
+                    }, { error ->
+                        status = "保存失败：${error.message}"
+                        android.widget.Toast.makeText(context, status, android.widget.Toast.LENGTH_LONG).show()
+                    })
                 } finally { busy = false }
             }
         }

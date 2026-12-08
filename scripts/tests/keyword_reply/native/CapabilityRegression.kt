@@ -71,6 +71,7 @@ internal object CapabilityRegression {
         check("英文情绪映射", KeywordReplyEmoji.category("sad") == "sad")
         check("无情绪返回空", KeywordReplyEmoji.category("None") == null)
         check("空串返回空", KeywordReplyEmoji.category("") == null)
+        check("搜索使用中文情绪词", KeywordReplyEmoji.searchKeyword("happy") == "开心")
         check("九类情绪齐全", KeywordReplyEmoji.CHARS.size == 9)
         check("每类至少一个表情", KeywordReplyEmoji.CHARS.values.all { it.isNotEmpty() })
     }

@@ -21,7 +21,7 @@ internal object KeywordReplyPolicy {
         if (!allowed(p, input)) return Denied.PERMISSION
         if (p.bool("kr_bg_only") && input.foreground != false) return Denied.FOREGROUND
         if (p.bool("kr_pc_cancel") && pcSource(input.source)) return Denied.PC_SOURCE
-        if (input.group && p.bool("kr_group_at_only") && !input.atMe && !input.atAll) return Denied.AT_REQUIRED
+        if (input.group && p.bool("kr_group_at_only") && !input.atMe) return Denied.AT_REQUIRED
         if (!input.group && !p.bool("kr_non_friend") && input.friend != true) return Denied.NON_FRIEND
         if (p.bool("kr_time_enable") && !inTimeRange(p.getProperty("kr_time_range", ""), input.minuteOfDay)) return Denied.TIME
         val max = p.getProperty("kr_max_daily", "0").toIntOrNull() ?: 0

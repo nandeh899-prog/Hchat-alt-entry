@@ -19,7 +19,7 @@ base = ROOT/'app/src/main/java/com/aeonlab/toolkit/hooks/items/keywordreply'
 sources = [base/name for name in ['KeywordReplyLegacyConfig.kt', 'KeywordReplyConfigMigration.kt', 'KeywordReplyPolicy.kt', 'KeywordReplyRuleEngine.kt', 'KeywordReplyAiImport.kt', 'KeywordReplyIngress.kt', 'KeywordReplyRuleExecutor.kt', 'KeywordReplySender.kt', 'KeywordReplyNativeRuntime.kt', 'KeywordReplyMusicPolicy.kt', 'KeywordReplyMedia.kt', 'KeywordReplyBotPolicy.kt', 'KeywordReplyActivation.kt', 'KeywordReplyBotDispatcher.kt', 'KeywordReplyConfigStore.kt', 'KeywordReplySettingsModel.kt', 'KeywordReplyBotReply.kt', 'KeywordReplyNativeSettings.kt', 'KeywordReplyTtsPolicy.kt', 'KeywordReplyVisionPolicy.kt', 'KeywordReplyEmoji.kt']]
 sources += list((ROOT/'scripts/tests/keyword_reply/native').glob('*.kt'))
 sources += list((ROOT/'scripts/tests/keyword_reply/native/runtime').glob('*.kt'))
-sources += [ROOT/'scripts/tests/keyword_reply/Log.kt', ROOT/'app/src/main/java/com/aeonlab/toolkit/hooks/items/scheduledtask/ScheduledNetworkContent.kt']
+sources += [ROOT/'scripts/tests/keyword_reply/Log.kt', ROOT/'app/src/main/java/com/aeonlab/toolkit/hooks/items/scheduledtask/ScheduledNetworkContent.kt', ROOT/'app/src/main/java/com/aeonlab/toolkit/hooks/items/scheduledtask/ScheduledEmojiSource.kt']
 env = dict(os.environ, PATH='/usr/bin:/bin', HOME='/root', TMPDIR='/tmp')
 with tempfile.TemporaryDirectory(prefix='keyword-native-') as output:
     artifact = str(Path(output)/'tests.jar')

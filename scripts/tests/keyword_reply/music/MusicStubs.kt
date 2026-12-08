@@ -6,12 +6,12 @@ class QQMusicOrderSettings(context: Context) {
  fun sendAsVoice() = false
  fun interceptOwnCommand() = true
  fun triggers() = listOf("点歌")
- fun allowedTalkers() = emptySet<String>()
+ fun allowedTalkers() = allowed
  fun saveAllowedTalkers(values: Set<String>) {}
- companion object { @Volatile var enabled = true }
+ companion object { @Volatile var enabled = true; var allowed = emptySet<String>(); var customSinger = false }
  fun replaceCoverWithAvatar() = false
  fun appId() = "app"
- fun customSingerEnabled() = false
+ fun customSingerEnabled() = customSinger
  fun defaultSinger() = ""
  fun replaceSingerWithNickname() = false
 }

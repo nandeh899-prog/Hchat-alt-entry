@@ -104,7 +104,7 @@ fun main() {
   val input = com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyPolicy.Input("self", "chat", "sender", "", false, false, false, false, true, "", 0, 0)
   val request = com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyMusicPolicy.Request("测试", "", true, listOf("qq"))
   val cardsBefore = Api.cards
-  verify(com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyMusic(java.util.Properties(), girlService).send(input, request) {true})
+  verify(com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyMusic(Context(cache), girlService).send(input, request) {true})
   verify(Api.cards == cardsBefore + 1)
   verify(cache.walkTopDown().none {it.isFile})
   assertions += runProviderRegression()

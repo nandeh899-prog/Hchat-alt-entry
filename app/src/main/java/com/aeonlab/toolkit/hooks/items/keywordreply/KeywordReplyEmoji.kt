@@ -3,6 +3,7 @@ package com.aeonlab.toolkit.hooks.items.keywordreply
 import java.io.File
 import java.util.Locale
 import java.util.Properties
+import com.aeonlab.toolkit.hooks.items.scheduledtask.ScheduledEmojiSource
 
 /** 表情作为正文前的附加交付，失败不影响正文。 */
 internal class KeywordReplyEmoji(
@@ -29,6 +30,18 @@ internal class KeywordReplyEmoji(
                 if (sendText(request.input, characters[random(characters.size)], valid)) return
             }
             if (!valid()) return
+            val bytes = runCatching {
+                val image = ScheduledEmojiSource.search(searchKeyword(category), 1) { !valid() }.items.firstOrNull()
+                image?.let { ScheduledEmojiSource.thumbnail(it.url) { !valid() } }
+            }.onFailure { if (valid()) failure(it) }.getOrNull()
+            if (bytes != null && bytes.isNotEmpty() && valid()) {
+                root.mkdirs()
+                val temp = File.createTempFile("keyword-emoji-", ".img", root)
+                try {
+                    temp.outputStream().use { it.write(bytes) }
+                    if (valid() && sendImage(request.input, temp.absolutePath, valid)) return
+                } finally { temp.delete() }
+            }
             val directory = File(root, category)
             val canonical = directory.canonicalFile
             if (canonical.parentFile != root.canonicalFile) return
@@ -65,6 +78,7 @@ companion object {
             "tired" to listOf("\u7D2F", "\u75B2\u60EB", "\u56F0", "\u4E4F\u529B")
         )
 
+        fun searchKeyword(category: String): String = aliases[category]?.firstOrNull() ?: category
         /** 中文情绪词优先，其次接受模型直接返回的英文分类；其余一律视为无情绪。 */
         fun category(value: String): String? {
             val clean = value.substringAfterLast("</think>").trim()

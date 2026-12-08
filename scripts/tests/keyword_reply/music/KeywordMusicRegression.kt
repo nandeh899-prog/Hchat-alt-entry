@@ -1,32 +1,26 @@
 package com.aeonlab.toolkit.hooks.items.keywordreply
-
 import android.content.Context
 import com.aeonlab.toolkit.hooks.api.core.WeChatApis as Api
 import com.aeonlab.toolkit.hooks.items.musicorder.*
-import java.util.Properties
-
 fun runKeywordMusicRegression(context: Context): Int {
     var checks = 0
-    fun verify(ok: Boolean, name: String) {check(ok) {name}; checks++}
-    val calls = mutableListOf<String>()
-    val provider = NativeMusicProvider { url, _, _ -> calls.add(url); "{}" }
-    val service = MusicService(context, provider)
+    fun verify(ok: Boolean, name: String) { check(ok) { name }; checks++ }
+    val service = MusicService(context, NativeMusicProvider { _, _, _ -> error("QQ adapter must use QQ service") })
     QQMusicClient.handler = { QQMusicSearchResult.Success(QQMusicTrack("歌", "歌手", "mid", "https://example.com/song.mp3", "", "", "https://example.com/song")) }
     Api.cardResult = true; Api.duringCard = {}
-    val props = Properties().apply {setProperty("music_auto_fallback_enabled", "false")}
-    val music = KeywordReplyMusic(props, service)
+    QQMusicOrderSettings.customSinger = true
+    val music = KeywordReplyMusic(context, service)
     val input = KeywordReplyPolicy.Input("self", "chat", "sender", "点歌测试", false, false, false, false, true, "", 0, 0)
     val before = Api.cards
-    val request = KeywordReplyMusicPolicy.Request("测试", "临时歌手", false, listOf("netease", "qq", "kugou"))
-    verify(music.send(input, request) {true}, "music adapter falls back from failed native provider to QQ")
-    verify(Api.cards == before + 1 && Api.singer == "临时歌手", "only one actual card sent with singer")
-    verify(calls.size == 1, "success stops before next provider")
+    verify(music.matches("点歌测试&临时歌手") && !music.matches("普通聊天"), "shared trigger parser")
+    verify(music.send(input, "点歌测试&临时歌手") {true}, "existing music service handles command")
+    verify(Api.cards == before + 1 && Api.singer == "临时歌手", "one card with shared singer setting")
     val count = QQMusicClient.calls
-    verify(!music.send(input, request) {false} && QQMusicClient.calls == count, "cancel before service")
-    var current = true
-    val cancelService = MusicService(context, NativeMusicProvider { _, _, _ -> current = false; "{}" })
-    verify(!KeywordReplyMusic(props, cancelService).send(input, request) {current}, "provider cancel returns failure")
-    verify(QQMusicClient.calls == count, "provider cancel skips QQ fallback")
-    verify(!music.send(input, request.copy(platforms = listOf("unknown"))) {true}, "unknown source rejected")
+    verify(!music.send(input, "点歌测试") {false} && QQMusicClient.calls == count, "canceled before service")
+    verify(!music.send(input, "普通聊天") {true}, "nonmusic untouched")
+    QQMusicOrderSettings.allowed = setOf("chat")
+    verify(music.send(input, "点歌测试") {true} && QQMusicClient.calls == count, "independent runtime owns raw command")
+    verify(music.send(input.copy(content = "@分身 点歌测试"), "点歌测试") {true} && QQMusicClient.calls == count + 1, "at command handled by keyword adapter")
+    QQMusicOrderSettings.allowed = emptySet(); QQMusicOrderSettings.customSinger = false
     return checks
 }

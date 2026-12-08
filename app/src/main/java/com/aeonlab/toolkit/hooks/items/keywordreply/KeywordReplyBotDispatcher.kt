@@ -14,10 +14,11 @@ internal class KeywordReplyBotDispatcher(
     private val account: () -> String,
     private val request: (Request, () -> Boolean) -> String,
     private val send: (Request, String, () -> Boolean) -> Boolean,
-    private val music: (KeywordReplyPolicy.Input, KeywordReplyMusicPolicy.Request, () -> Boolean) -> Boolean,
+    private val music: (KeywordReplyPolicy.Input, String, () -> Boolean) -> Boolean,
     private val failure: (Throwable) -> Unit,
     private val decorate: (Request, String, () -> Boolean) -> Boolean = { _, _, _ -> false },
-    private val policy: KeywordReplyBotPolicy = KeywordReplyBotPolicy()
+    private val policy: KeywordReplyBotPolicy = KeywordReplyBotPolicy(),
+    private val musicMatches: (String) -> Boolean = { false }
 ) : AutoCloseable {
     data class Request(val input: KeywordReplyPolicy.Input, val direct: Boolean, val question: String, val context: String)
     enum class Result { IGNORED, REMEMBERED, QUEUED, RESET, SATURATED, CLOSED }
@@ -47,7 +48,11 @@ internal class KeywordReplyBotDispatcher(
                 invalidateLocked()
                 owner = input.account
             }
-            val decision = policy.decide(config, input)
+            val original = policy.decide(config, input)
+            val stripped = KeywordReplyPolicy.stripAtPrefix(input.content, emptyList()).removePrefix("#").trim()
+            val decision = if (original.kind == KeywordReplyBotPolicy.Kind.NONE &&
+                config.getProperty("rai_enable_music_plugin", "false").equals("true", true) && musicMatches(stripped))
+                KeywordReplyBotPolicy.Decision(KeywordReplyBotPolicy.Kind.CHAT, stripped) else original
             val direct = decision.kind == KeywordReplyBotPolicy.Kind.DIRECT || decision.kind == KeywordReplyBotPolicy.Kind.RESET_DIRECT
             val key = Key(input.account, input.talker, direct)
             if (decision.kind == KeywordReplyBotPolicy.Kind.RESET_DIRECT) {
@@ -107,8 +112,8 @@ internal class KeywordReplyBotDispatcher(
         val input = batch.items.last().input
         val question = batch.items.joinToString(" | ") { it.question }
         if (!key.direct && config.getProperty("rai_enable_music_plugin", "false").equals("true", true)) {
-            val command = KeywordReplyMusicPolicy.parse(question, config)
-            if (command != null && music(input, command, valid)) return
+            val command = KeywordReplyPolicy.stripAtPrefix(question, emptyList())
+            if (musicMatches(command) && music(input, command, valid)) return
         }
         if (!valid()) return
         val memory = if (key.direct) directPolicy else policy

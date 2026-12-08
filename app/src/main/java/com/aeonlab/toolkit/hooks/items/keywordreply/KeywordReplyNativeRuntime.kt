@@ -82,7 +82,8 @@ internal class KeywordReplyNativeRuntime(
                 foreground(), WeChatApis.contact().contacts()?.isFriend(message.talker), message.getMsgSource(), minute(), 0,
                 WeChatApis.contact().contacts()?.getDisplayName(message.talker).orEmpty(),
                 message.msgId.takeIf { it > 0 } ?: message.msgSvrId)
-            bot?.receive(input) { alive.get() && enabled() && account() == self }
+            bot?.receive(input) { alive.get() && enabled() && account() == self &&
+                KeywordReplyPolicy.deny(config, input.copy(foreground = foreground(), minuteOfDay = minute())) == null }
             return
         }
         if (!message.isText()) return
@@ -103,7 +104,8 @@ internal class KeywordReplyNativeRuntime(
         }
         // 机器人只在规则入口确认本条为新消息后处理，避免重复消费同一事件。
         if (result == KeywordReplyIngress.Result.SUBMITTED) {
-            bot?.receive(input) { alive.get() && enabled() && account() == self }
+            bot?.receive(input) { alive.get() && enabled() && account() == self &&
+                KeywordReplyPolicy.deny(config, input.copy(foreground = foreground(), minuteOfDay = minute())) == null }
         }
     }
 

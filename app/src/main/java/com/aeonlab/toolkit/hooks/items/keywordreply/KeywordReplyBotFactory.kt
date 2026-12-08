@@ -12,7 +12,7 @@ import java.util.Properties
 internal object KeywordReplyBotFactory {
     fun create(context: Context, snapshot: JSONObject, config: Properties): KeywordReplyBotDispatcher? {
         val ai = KeywordReplyBotAi(snapshot)
-        val music = KeywordReplyMusic(config, MusicService(context))
+        val music = KeywordReplyMusic(context, MusicService(context), config)
         val sender = { input: KeywordReplyPolicy.Input, text: String, valid: () -> Boolean ->
             KeywordReplySender(context, input, config).send("text", text, valid)
         }
@@ -38,7 +38,7 @@ internal object KeywordReplyBotFactory {
             { error -> HLog.e("[AeonLab:KeywordReply] 表情发送失败", error) })
         return KeywordReplyBotDispatcher(config, { account() }, ai::request, reply::send,
             music::send, { failure -> HLog.e("[AeonLab:KeywordReply] 机器人处理失败", failure) },
-            { request, _, valid -> emoji.send(request, valid); false })
+            { request, _, valid -> emoji.send(request, valid); false }, musicMatches = music::matches)
     }
 
     private fun account(): String = runCatching {

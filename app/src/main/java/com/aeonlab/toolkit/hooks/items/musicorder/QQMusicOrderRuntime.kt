@@ -109,21 +109,9 @@ internal class QQMusicOrderRuntime(
         if (result.error.isNotBlank() && valid()) sendReply(talker, msgId, result.error)
     }
 
-    private fun parseCommand(text: String): MusicCommand? {
-        val clean = text.trim()
-        val trigger = settings.triggers().firstOrNull { clean.startsWith(it) } ?: return null
-        var keyword = clean.removePrefix(trigger).trim()
-        var customSinger: String? = null
-        if (settings.customSingerEnabled()) {
-            val separator = keyword.indexOf('&')
-            if (separator >= 0) {
-                customSinger = keyword.substring(separator + 1).trim().takeIf { it.isNotEmpty() }
-                keyword = keyword.substring(0, separator).trim()
-            }
-        }
-        return keyword.takeIf { it.isNotEmpty() }?.let { MusicCommand(it, customSinger) }
-    }
-
+    private fun parseCommand(text: String): MusicCommand? =
+        QQMusicOrderCommand.parse(text, settings.triggers(), settings.customSingerEnabled())
+            ?.let { MusicCommand(it.keyword, it.customSinger) }
     private fun sendReply(talker: String, msgId: Long, content: String) {
         val sender = WeChatApis.message().sender() ?: return
         if (msgId > 0L && sender.sendQuote(talker, msgId, content)) return

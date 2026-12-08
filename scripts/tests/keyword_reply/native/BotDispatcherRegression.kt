@@ -25,7 +25,7 @@ fun runBotDispatcherRegression(): Int {
     fun dispatcher(request: (KeywordReplyBotDispatcher.Request, () -> Boolean) -> String = { r, _ -> requests.add(r); "thought</think>[AtWx=bad] 回答" }) =
         KeywordReplyBotDispatcher(config, {active}, request,
             { _, text, valid -> if (valid() && sendOk) { sent.add(text); true } else false },
-            { _, command, valid -> if (valid()) { songs.add(command.keyword); true } else false }, {errors.add(it)})
+            { _, command, valid -> if (valid()) { songs.add(command); true } else false }, {errors.add(it)}, musicMatches = { it.startsWith("点歌") })
     dispatcher().use { d ->
         verify(d.receive(input("ordinary")) {true} == KeywordReplyBotDispatcher.Result.REMEMBERED, "nontrigger only remembers")
         verify(d.receive(input("#first")) {true} == KeywordReplyBotDispatcher.Result.QUEUED, "hash queued")
@@ -47,7 +47,7 @@ fun runBotDispatcherRegression(): Int {
         d.receive(input("&fresh")) {true}; verify(d.awaitIdle(), "new direct finished")
         verify(requests.last().context.isEmpty(), "reset clears only direct history")
         d.receive(input("#点歌晴天")) {true}; verify(d.awaitIdle(), "music completed")
-        verify(songs == listOf("晴天") && requests.size == before + 1, "successful music skips AI")
+        verify(songs == listOf("点歌晴天") && requests.size == before + 1, "successful music skips AI")
         val valid = AtomicBoolean(true)
         d.receive(input("#cancel")) {valid.get()}; valid.set(false)
         verify(d.awaitIdle() && requests.size == before + 1, "canceled merge never requests")

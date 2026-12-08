@@ -16,7 +16,7 @@ compiler = [jar('org.jetbrains.kotlin', 'kotlin-compiler-embeddable', '2.4.0'), 
             jar('org.jetbrains', 'annotations', '13.0')]
 deps = [stdlib, jar('org.json', 'json', '20240303'),
         '/root/work/kotlinlib/okhttp-4.12.0.jar', '/root/work/kotlinlib/okio-jvm-3.6.0.jar']
-sources = [ROOT/'app/src/main/java/com/aeonlab/toolkit/hooks/items/autoreply/AiReplyService.kt',
+sources = [ROOT/'scripts/tests/keyword_reply/native/runtime/Scheduled.kt', ROOT/'app/src/main/java/com/aeonlab/toolkit/hooks/items/scheduledtask/ScheduledNetworkContent.kt', ROOT/'app/src/main/java/com/aeonlab/toolkit/hooks/items/scheduledtask/ScheduledEmojiSource.kt', ROOT/'app/src/main/java/com/aeonlab/toolkit/hooks/items/autoreply/AiReplyService.kt',
            ROOT/'app/src/main/java/com/aeonlab/toolkit/hooks/items/keywordreply/KeywordReplyPolicy.kt',
            ROOT/'app/src/main/java/com/aeonlab/toolkit/hooks/items/keywordreply/KeywordReplyLegacyConfig.kt',
            ROOT/'app/src/main/java/com/aeonlab/toolkit/hooks/items/keywordreply/KeywordReplyAiImport.kt',

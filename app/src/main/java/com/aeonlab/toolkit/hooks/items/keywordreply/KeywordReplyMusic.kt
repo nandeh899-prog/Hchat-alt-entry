@@ -1,12 +1,33 @@
 package com.aeonlab.toolkit.hooks.items.keywordreply
 
-import com.aeonlab.toolkit.hooks.items.musicorder.MusicService
+import android.content.Context
 import java.util.Properties
+import com.aeonlab.toolkit.hooks.items.musicorder.MusicService
+import com.aeonlab.toolkit.hooks.items.musicorder.QQMusicOrderSettings
+import com.aeonlab.toolkit.hooks.items.musicorder.QQMusicOrderCommand
 
-/** 命令策略与六平台真实音乐服务之间的唯一适配，失败才继续下一平台。 */
-internal class KeywordReplyMusic(config: Properties, private val service: MusicService) {
+/** 只适配既有点歌服务。关键词回复的权限及开关由唯一入站端校验。 */
+internal class KeywordReplyMusic(context: Context, private val service: MusicService, config: Properties = Properties()) {
     private val config = Properties().apply { putAll(config) }
+    private val settings = QQMusicOrderSettings(context)
+    private fun parse(text: String) = QQMusicOrderCommand.parse(text, settings.triggers(), settings.customSingerEnabled())
+    fun matches(text: String): Boolean = parse(text) != null || KeywordReplyMusicPolicy.parse(text, config) != null
+    fun send(input: KeywordReplyPolicy.Input, text: String, valid: () -> Boolean): Boolean {
+        val command = parse(text) ?: return KeywordReplyMusicPolicy.parse(text, config)?.let { send(input, it, valid) } ?: false
+        if (!valid()) return false
+        // 独立 QQ 点歌已认领的原始指令交由它处理，关键词入口只处理其未认领的 @/机器人指令。
+        if (settings.isEnabled() && input.talker in settings.allowedTalkers() && parse(input.content) != null) return true
+        val result = service.send(input.talker, input.sender, command.keyword,
+            card = settings.sendAsCard(), voice = settings.sendAsVoice(),
+            customSinger = command.customSinger, valid = valid)
+        if (!result.sent && result.error.isNotBlank() && valid()) {
+            com.aeonlab.toolkit.hooks.api.core.WeChatApis.message().sender()?.sendText(input.talker, result.error)
+        }
+        // 已识别点歌指令，成功或已报告失败均结束本次处理，不再发 AI 无关回答。
+        return true
+    }
 
+    // 保留既有语音、女声及显式平台配置；普通点歌优先走模块共用设置。
     fun send(input: KeywordReplyPolicy.Input, request: KeywordReplyMusicPolicy.Request, valid: () -> Boolean): Boolean {
         if (request.voice) {
             val plan = KeywordReplyMusicPolicy.voicePlan(request.keyword, config)

@@ -16,7 +16,7 @@ compiler = [jar('org.jetbrains.kotlin', 'kotlin-compiler-embeddable', '2.4.0'), 
             jar('org.jetbrains', 'annotations', '13.0')]
 deps = [stdlib, jar('org.json', 'json', '20240303'),
         '/root/work/kotlinlib/okhttp-4.12.0.jar', '/root/work/kotlinlib/okio-jvm-3.6.0.jar']
-sources = [ROOT/'app/src/main/java/com/aeonlab/toolkit/hooks/items/musicorder/NativeMusicTool.kt',
+sources = [ROOT/'app/src/main/java/com/aeonlab/toolkit/hooks/items/musicorder/QQMusicOrderCommand.kt', ROOT/'app/src/main/java/com/aeonlab/toolkit/hooks/items/musicorder/NativeMusicTool.kt',
            ROOT/'app/src/main/java/com/aeonlab/toolkit/hooks/items/musicorder/NativeMusicProvider.kt',
            ROOT/'app/src/main/java/com/aeonlab/toolkit/hooks/items/musicorder/MusicService.kt',
            ROOT/'app/src/main/java/com/aeonlab/toolkit/hooks/items/musicorder/QQMusicOrderRuntime.kt',
