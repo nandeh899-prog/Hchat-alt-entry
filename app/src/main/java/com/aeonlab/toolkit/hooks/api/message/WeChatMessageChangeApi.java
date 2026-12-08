@@ -166,10 +166,21 @@ public final class WeChatMessageChangeApi {
                 str(change.values, "reserved"),
                 str(change.values, "transContent"),
                 intValue(change.values, "flag"),
-                str(change.values, "msgSource"),
+                messageSource(change.values),
                 selfWxId());
     }
 
+    private final java.util.concurrent.atomic.AtomicBoolean sourceFailureLogged = new java.util.concurrent.atomic.AtomicBoolean();
+    private String messageSource(ContentValues values) {
+        try {
+            return WeChatMessageSource.resolve(str(values, "msgSource"), values != null ? values.get("lvbuffer") : null);
+        } catch (RuntimeException failure) {
+            if (sourceFailureLogged.compareAndSet(false, true)) {
+                com.aeonlab.toolkit.utils.HLog.e("[WeChatMessageChangeApi] 解码入站消息来源失败（LVBuffer）", failure);
+            }
+            return "";
+        }
+    }
     private String selfWxId() {
         return accountApi != null ? accountApi.selfWxId() : "";
     }

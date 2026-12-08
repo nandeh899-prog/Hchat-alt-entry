@@ -28,7 +28,7 @@ public final class WeChatMessageStoreApi {
 
     private static final String MESSAGE_COLUMNS =
             "msgId, msgSvrId, type, status, isSend, createTime, talker, content, "
-                    + "imgPath, reserved, transContent, flag";
+                    + "imgPath, reserved, transContent, flag, lvbuffer";
 
     private final WeChatDatabaseApi databaseApi;
     private final WeChatAccountApi accountApi;
@@ -611,10 +611,21 @@ public final class WeChatMessageStoreApi {
                 str(row, "reserved"),
                 str(row, "transContent"),
                 intValue(row, "flag"),
-                str(row, "msgSource"),
+                messageSource(row),
                 selfWxId());
     }
 
+    private final java.util.concurrent.atomic.AtomicBoolean sourceFailureLogged = new java.util.concurrent.atomic.AtomicBoolean();
+    private String messageSource(Map<String, Object> row) {
+        try {
+            return WeChatMessageSource.resolve(str(row, "msgSource"), row != null ? row.get("lvbuffer") : null);
+        } catch (RuntimeException failure) {
+            if (sourceFailureLogged.compareAndSet(false, true)) {
+                com.aeonlab.toolkit.utils.HLog.e("[WeChatMessageStoreApi] 解码消息来源失败（LVBuffer）", failure);
+            }
+            return "";
+        }
+    }
     private String selfWxId() {
         return accountApi != null ? accountApi.selfWxId() : "";
     }
