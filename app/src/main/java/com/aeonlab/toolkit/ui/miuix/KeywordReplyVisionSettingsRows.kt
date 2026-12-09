@@ -6,7 +6,7 @@ import com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplySettingsModel
 /** 识图、表情与女声：都依赖机器人链路，未开启机器人时由父页整体隐藏。 */
 @Composable
 internal fun KeywordReplyVisionSettingsRows(model: KeywordReplySettingsModel, onChanged: () -> Unit) {
-    SwitchRow(model.rawBool("rai_vision_enabled"), "识图", "图片消息命中关键词时先识别再回答") {
+    SwitchRow(model.rawBool("rai_vision_enabled"), "识图", "保存近期图片，后续提问时结合图片回答") {
         model.setRawBool("rai_vision_enabled", it); onChanged()
     }
     if (model.rawBool("rai_vision_enabled")) {
@@ -31,6 +31,10 @@ internal fun KeywordReplyVisionSettingsRows(model: KeywordReplySettingsModel, on
             model.setRaw("rai_vision_keyword", it); onChanged()
         }
     }
+}
+
+@Composable
+internal fun KeywordReplyEmojiSettingsRows(model: KeywordReplySettingsModel, onChanged: () -> Unit) {
     InsetDivider()
     SwitchRow(model.rawBool("rai_enable_emoji_plugin"), "表情插件", "回答前按情绪概率补发表情") {
         model.setRawBool("rai_enable_emoji_plugin", it); onChanged()
@@ -45,6 +49,10 @@ internal fun KeywordReplyVisionSettingsRows(model: KeywordReplySettingsModel, on
             model.setRawBool("rai_emoji_wx_native", it); onChanged()
         }
     }
+}
+
+@Composable
+internal fun KeywordReplyGirlSettingsRows(model: KeywordReplySettingsModel, onChanged: () -> Unit) {
     InsetDivider()
     SwitchRow(model.rawBool("rai_enable_girlfc_plugin"), "女声翻唱点歌", "语音点歌时按触发词改用女声翻唱") {
         model.setRawBool("rai_enable_girlfc_plugin", it); onChanged()

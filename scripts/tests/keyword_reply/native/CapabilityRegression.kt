@@ -34,6 +34,10 @@ internal object CapabilityRegression {
         check("未知引擎回退系统", KeywordReplyTtsPolicy.engine(Properties().apply {
             setProperty("rai_tts_engine", "unknown")
         }) == KeywordReplyTtsPolicy.Engine.SYSTEM)
+        check("废弃魔方配置回退系统", KeywordReplyTtsPolicy.plan(Properties().apply {
+            setProperty("rai_tts_voice_reply", "true"); setProperty("rai_tts_engine", "mofang")
+            setProperty("rai_tts_mf_token", "old")
+        })?.engine == KeywordReplyTtsPolicy.Engine.SYSTEM)
         val edge = Properties().apply {
             setProperty("rai_tts_voice_reply", "true"); setProperty("rai_tts_engine", "ms")
         }

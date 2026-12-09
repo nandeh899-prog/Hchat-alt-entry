@@ -10,7 +10,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private enum class KeywordConfigRoute(val depth: Int) {
-    MAIN(0), RULE(1), BOT(1), STEP(2), PROFILES(2), PROFILE(3), CONTACTS(3), FAVORITE(3), FILE(3), EMOJI(3)
+    MAIN(0), RULE(1), BOT(1), STEP(2), CATEGORY(2), PROFILES(2), PROFILE(3), CONTACTS(3), FAVORITE(3), FILE(3), EMOJI(3)
 }
 
 /** 草稿与持久化分离。IO 生命周期绑定页面；保存期间的新编辑不会被旧保存结果覆盖。 */
@@ -32,6 +32,8 @@ internal fun KeywordReplyNativeSettingsPage(
     var pickField by remember { mutableStateOf("") }
     var profileName by remember { mutableStateOf("") }
     val mainList = rememberLazyListState()
+    val botList = rememberLazyListState()
+    var category by remember { mutableStateOf("music") }
     val changed: () -> Unit = {
         model = model?.let { KeywordReplySettingsModel(it.toJson()) }
         editGeneration++
@@ -98,7 +100,9 @@ internal fun KeywordReplyNativeSettingsPage(
                     }
                 })
             KeywordConfigRoute.BOT -> KeywordReplyBotEditorPage(draft, changed,
-                { route = KeywordConfigRoute.MAIN }, { route = KeywordConfigRoute.PROFILES })
+                { route = KeywordConfigRoute.MAIN }, { route = KeywordConfigRoute.PROFILES },
+                { category = it; route = KeywordConfigRoute.CATEGORY }, botList)
+            KeywordConfigRoute.CATEGORY -> KeywordReplyBotCategoryPage(draft, category, changed, { route = KeywordConfigRoute.BOT })
             KeywordConfigRoute.PROFILES -> KeywordReplyProfileListPage(draft,
                 { profileName = it; route = KeywordConfigRoute.PROFILE }, {
                     profileName = draft.addAiProfile(); changed(); route = KeywordConfigRoute.PROFILE

@@ -1,6 +1,9 @@
 package com.aeonlab.toolkit.ui.miuix
 
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import androidx.compose.ui.platform.LocalContext
 import com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplySettingsModel
 
@@ -30,11 +33,11 @@ internal fun KeywordReplyTtsSettingsRows(model: KeywordReplySettingsModel, onCha
         return
     }
     InsetDivider()
-    val engines = listOf("system" to "系统 TTS", "wusheng" to "悟声", "mofang" to "配音魔方",
+    val engines = listOf("system" to "系统 TTS", "wusheng" to "悟声",
         "fa" to "轩心云", "ms" to "微软 Edge")
     PopupChoiceRow(title = "合成引擎", summary = "云端引擎需要对应密钥",
         options = engines.map { PopupChoice(it.second, it.first) },
-        currentValue = model.rawString("rai_tts_engine", "system"),
+        currentValue = model.rawString("rai_tts_engine", "system").takeIf { selected -> engines.any { it.first == selected } } ?: "system",
         onValueChanged = { model.setRaw("rai_tts_engine", it); onChanged() })
     when (model.rawString("rai_tts_engine", "system")) {
         "wusheng" -> {
@@ -42,19 +45,35 @@ internal fun KeywordReplyTtsSettingsRows(model: KeywordReplySettingsModel, onCha
             InputRow("悟声密钥", "Bearer Token", model.rawString("rai_tts_ws_token")) {
                 model.setRaw("rai_tts_ws_token", it); onChanged()
             }
+            val token = model.rawString("rai_tts_ws_token")
+            val scope = rememberCoroutineScope()
+            var voices by remember(token) { mutableStateOf(emptyList<com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyTtsVoices.Voice>()) }
+            var loading by remember(token) { mutableStateOf(false) }
+            var voiceStatus by remember(token) { mutableStateOf("从当前账号获取可用音色") }
             InsetDivider()
-            InputRow("悟声音色 ID", "留空使用默认音色", model.rawString("rai_tts_ws_vid")) {
+            ActionRow(if (loading) "正在获取音色" else "获取悟声音色列表", voiceStatus) {
+                if (!loading) {
+                    loading = true
+                    scope.launch {
+                        try {
+                            val result = withContext(Dispatchers.IO) {
+                                runCatching { com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyTtsVoices.load(token) }
+                            }
+                            result.fold({ voices = it; voiceStatus = if (it.isEmpty()) "账号暂无可用音色，请先在悟声创建或添加角色" else "已获取 ${it.size} 个音色，请在下方选择" },
+                                { error -> voiceStatus = error.message ?: "获取音色失败"; com.aeonlab.toolkit.utils.HLog.e("[AeonLab:KeywordReply] 获取悟声音色失败", error) })
+                        } finally { loading = false }
+                    }
+                }
+            }
+            if (voices.isNotEmpty()) {
+                InsetDivider()
+                PopupChoiceRow(title = "悟声音色", summary = voices.firstOrNull { it.id == model.rawString("rai_tts_ws_vid") }?.name ?: model.rawString("rai_tts_ws_voice_label", "请选择音色"),
+                    options = voices.map { PopupChoice(it.name, it.id) }, currentValue = model.rawString("rai_tts_ws_vid"),
+                    onValueChanged = { selected -> model.setRaw("rai_tts_ws_vid", selected); model.setRaw("rai_tts_ws_voice_label", voices.firstOrNull { it.id == selected }?.name.orEmpty()); onChanged() })
+            }
+            InsetDivider()
+            InputRow("悟声音色 ID", "选择列表音色或填写有效合成 ID", model.rawString("rai_tts_ws_vid")) {
                 model.setRaw("rai_tts_ws_vid", it); onChanged()
-            }
-        }
-        "mofang" -> {
-            InsetDivider()
-            InputRow("魔方密钥", "Bearer Token", model.rawString("rai_tts_mf_token")) {
-                model.setRaw("rai_tts_mf_token", it); onChanged()
-            }
-            InsetDivider()
-            InputRow("魔方音色 ID", "留空使用默认音色", model.rawString("rai_tts_mf_vid")) {
-                model.setRaw("rai_tts_mf_vid", it); onChanged()
             }
         }
         "fa" -> {
@@ -79,5 +98,14 @@ internal fun KeywordReplyTtsSettingsRows(model: KeywordReplySettingsModel, onCha
                 model.setRaw("rai_tts_system_voice", it); onChanged()
             }
         }
+    }
+    InsetDivider()
+    val previewContext = LocalContext.current
+    ActionRow("试听当前引擎音色", "使用上方密钥和音色合成，失败时提示原因") {
+        val config = java.util.Properties().apply {
+            val raw = model.raw
+            raw.keys().forEach { setProperty(it, raw.getString(it)) }
+        }
+        com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyTtsPreview.preview(previewContext, config)
     }
 }

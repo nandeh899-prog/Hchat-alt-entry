@@ -17,7 +17,8 @@ internal class KeywordReplyNativeRuntime(
     context: Context, snapshot: JSONObject, private val enabled: () -> Boolean,
     private val botFactory: ((Context, JSONObject, Properties) -> KeywordReplyBotDispatcher?)? = null,
     // 识图实现由生产入口注入，运行端本身不依赖 Android 图像与网络类，便于 JVM 回归。
-    private val visionDescribe: ((String, () -> Boolean) -> String?)? = null
+    private val visionDescribe: ((String, () -> Boolean) -> String?)? = null,
+    private val imageResolve: (WeChatMessage) -> String = { it.imagePath }
 ) : AutoCloseable {
     init {
         // 候选预检文件不能被调用方误当成已激活配置。
@@ -54,6 +55,11 @@ internal class KeywordReplyNativeRuntime(
     private val bot: KeywordReplyBotDispatcher? = if (config.getProperty("kr_bot_enable", "false").equals("true", true)) {
         botFactory?.invoke(host, snapshot, config)
     } else null
+    private data class RecentImage(val path: String, val time: Long)
+    private val images = java.util.concurrent.ConcurrentHashMap<Triple<String, String, String>, RecentImage>()
+    private val visionQueue = java.util.concurrent.ThreadPoolExecutor(1, 1, 0L,
+        java.util.concurrent.TimeUnit.MILLISECONDS, java.util.concurrent.ArrayBlockingQueue<Runnable>(16),
+        java.util.concurrent.ThreadFactory { Thread(it, "AeonLab-Vision").apply { isDaemon = true } })
     private var subscription: WeChatMessageChangeApi.Subscription? = null
 
     @Synchronized fun install(): Boolean {
@@ -79,23 +85,15 @@ internal class KeywordReplyNativeRuntime(
         val self = account()
         if (self.isBlank()) { diagnose("账号未就绪"); return }
         if (!message.isIncoming() || message.isSystem()) { diagnose("跳过出站或系统消息"); return }
-        // 图片消息只在识图开启且关键词命中时并入提问，其余图片不进入规则与机器人链路。
         if (message.isImage()) {
-            if (!KeywordReplyVisionPolicy.enabled(config) || visionDescribe == null) return
-            // 图片路径由生产入口解析后注入，运行端不直接依赖媒体 API。
-            val path = message.imagePath
-            if (path.isBlank()) return
-            val caption = message.bodyContent()
-            if (!KeywordReplyVisionPolicy.keywordHit(caption, config)) return
-            val description = visionDescribe.invoke(path) { alive.get() && enabled() } ?: return
-            val merged = KeywordReplyVisionPolicy.merge(caption, description)
-            val input = KeywordReplyPolicy.Input(self, message.talker, message.getSendTalker(), merged,
-                message.isGroupChat(), message.isAtMe(self), message.isNotifyAll() || message.isAnnounceAll(),
-                foreground(), WeChatApis.contact().contacts()?.isFriend(message.talker), message.getMsgSource(), minute(), 0,
-                WeChatApis.contact().contacts()?.getDisplayName(message.talker).orEmpty(),
-                message.msgId.takeIf { it > 0 } ?: message.msgSvrId)
-            bot?.receive(input) { alive.get() && enabled() && account() == self &&
-                permitted(input) }
+            if (!KeywordReplyVisionPolicy.enabled(config) || visionDescribe == null || bot == null) return
+            val path = imageResolve(message)
+            if (path.isBlank()) { diagnose("图片路径尚未就绪"); return }
+            val now = System.currentTimeMillis()
+            images.entries.removeIf { now - it.value.time > 120_000L }
+            if (images.size >= 64) images.keys.firstOrNull()?.let { images.remove(it) }
+            images[Triple(self, message.talker, message.getSendTalker())] = RecentImage(path, now)
+            diagnose("图片已缓存待提问")
             return
         }
         if (!message.isText()) { diagnose("跳过非文本消息"); return }
@@ -121,6 +119,25 @@ internal class KeywordReplyNativeRuntime(
         diagnose("规则入口=$result")
         when (result) {
             KeywordReplyIngress.Result.NO_MATCH, KeywordReplyIngress.Result.MATCH_FAILED -> {
+                val recent = images[Triple(self, input.talker, message.getSendTalker())]
+                if (recent != null && System.currentTimeMillis() - recent.time in 0L..120_000L &&
+                    KeywordReplyVisionPolicy.enabled(config) && visionDescribe != null && permitted(input)) {
+                    try {
+                        visionQueue.execute {
+                            val valid = { alive.get() && enabled() && account() == self && permitted(input) }
+                            if (valid()) {
+                                val description = runCatching { visionDescribe?.invoke(recent.path, valid) }
+                                    .onFailure { HLog.e("[AeonLab:KeywordReply] 识图执行失败", it) }.getOrNull()
+                                if (valid()) {
+                                    val combined = if (description.isNullOrBlank()) input else input.copy(
+                                        content = KeywordReplyVisionPolicy.merge(input.content, description))
+                                    bot?.receive(combined, valid)
+                                }
+                            }
+                        }
+                        return
+                    } catch (_: java.util.concurrent.RejectedExecutionException) { diagnose("识图队列已满或关闭") }
+                }
                 val botResult = bot?.receive(input) { alive.get() && enabled() && account() == self &&
                     permitted(input) }
                 diagnose("机器人入口=${botResult ?: "关闭"}")
@@ -138,12 +155,21 @@ internal class KeywordReplyNativeRuntime(
         process.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
     }.getOrNull()
 
-    internal fun awaitIdle(): Boolean = engine.barrier() && (bot?.awaitIdle() ?: true)
+    internal fun awaitIdle(): Boolean {
+        if (!engine.barrier()) return false
+        if (!visionQueue.isShutdown) {
+            try { visionQueue.submit {}.get(10, java.util.concurrent.TimeUnit.SECONDS) }
+            catch (_: Exception) { return false }
+        }
+        return bot?.awaitIdle() ?: true
+    }
 
     @Synchronized override fun close() {
         alive.set(false)
         subscription?.unsubscribe()
         subscription = null
+        visionQueue.shutdownNow()
+        images.clear()
         ingress.invalidate()
         bot?.close()
         engine.close()

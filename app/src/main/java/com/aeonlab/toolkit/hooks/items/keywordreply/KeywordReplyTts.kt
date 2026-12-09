@@ -48,19 +48,18 @@ internal class KeywordReplyTts(context: Context, private val plan: KeywordReplyT
         }
     }
 
-    /** 悟声/魔方/轩心云：先取音频地址再下载，扩展名按真实头部判定。 */
+    /** 悟声/轩心云：先取音频地址再下载，扩展名按真实头部判定。 */
     private fun cloud(text: String, dir: File, valid: () -> Boolean): File? {
         val link = when (plan.engine) {
             KeywordReplyTtsPolicy.Engine.WUSHENG -> post(WUSHENG_URL, wushengBody(text), valid)
-            KeywordReplyTtsPolicy.Engine.MOFANG -> post(MOFANG_URL, mofangBody(text), valid)
             KeywordReplyTtsPolicy.Engine.FA -> fa(text, valid)
             else -> null
         } ?: return null
         if (!valid()) return null
         val raw = File(dir, "voice.bin")
         val response = client.newCall(Request.Builder().url(link).get().build()).execute()
-        if (!response.isSuccessful) return null
         response.use { body ->
+            check(body.isSuccessful) { "下载语音失败，HTTP ${body.code}" }
             val stream = body.body?.byteStream() ?: return null
             raw.outputStream().use { output ->
                 val buffer = ByteArray(16 * 1024)
@@ -97,12 +96,6 @@ internal class KeywordReplyTts(context: Context, private val plan: KeywordReplyT
         put("srt", false)
     }
 
-    private fun mofangBody(text: String): JSONObject = JSONObject().apply {
-        put("voiceId", plan.voice)
-        put("text", text)
-        put("emoVec", JSONArray().apply { repeat(8) { put(0) } })
-    }
-
     /** 旧接口以 status=200 表示成功，非 200 重试一次后放弃。 */
     private fun post(url: String, body: JSONObject, valid: () -> Boolean): String? {
         for (attempt in 0 until 2) {
@@ -112,9 +105,10 @@ internal class KeywordReplyTts(context: Context, private val plan: KeywordReplyT
                 .addHeader("Content-Type", "application/json")
                 .post(body.toString().toRequestBody("application/json".toMediaType())).build()).execute()
             val text = response.use { it.body?.string().orEmpty() }
-            if (!response.isSuccessful || text.isBlank()) continue
+            check(response.isSuccessful) { "语音合成失败，HTTP ${response.code}" }
+            if (text.isBlank()) continue
             val json = runCatching { JSONObject(text) }.getOrNull() ?: continue
-            if (json.optInt("status", -1) != 200) continue
+            check(json.optInt("status", -1) == 200) { "语音合成服务拒绝请求，status=${json.optInt("status", -1)}" }
             val audio = json.optJSONObject("data")?.optString("audio").orEmpty()
             if (audio.isNotBlank()) return audio
         }
@@ -146,7 +140,6 @@ internal class KeywordReplyTts(context: Context, private val plan: KeywordReplyT
 
     companion object {
         private const val WUSHENG_URL = "https://v1.wusound.cn/api/tts/simple-generate"
-        private const val MOFANG_URL = "https://peiyinmofang.com/api/open/v1/tts/simple-generate"
         private const val MAX_BYTES = 16L * 1024 * 1024
     }
 }

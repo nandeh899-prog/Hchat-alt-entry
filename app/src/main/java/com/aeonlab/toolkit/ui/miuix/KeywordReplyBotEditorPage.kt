@@ -18,10 +18,11 @@ internal fun KeywordReplyBotEditorPage(
     model: KeywordReplySettingsModel,
     onChanged: () -> Unit,
     onBack: () -> Unit,
-    onManageProfiles: () -> Unit
+    onManageProfiles: () -> Unit,
+    onCategory: (String) -> Unit,
+    list: androidx.compose.foundation.lazy.LazyListState
 ) {
     val scroll = MiuixScrollBehavior()
-    val list = rememberLazyListState()
     PageScaffold(title = "机器人设置", largeTitle = "机器人设置", scrollBehavior = scroll,
         onBack = onBack, bottomBar = { BottomActionBar("返回", onBack) }) { padding ->
         LazyColumn(modifier = Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection), state = list,
@@ -60,17 +61,13 @@ internal fun KeywordReplyBotEditorPage(
                         model.setRaw("rai_context_length", it); onChanged()
                     }
                     InsetDivider()
-                    SwitchRow(model.rawBool("rai_enable_music_plugin"), "允许机器人点歌", "按已配置的平台顺序尝试发送") {
-                        model.setRawBool("rai_enable_music_plugin", it); onChanged()
-                    }
-                    if (model.rawBool("rai_enable_music_plugin")) {
-                        InsetDivider()
-                        KeywordReplyMusicSettingsRows(model, onChanged)
-                    }
+                    ActionRow("点歌设置", "点歌平台、女声翻唱与发送方式") { onCategory("music") }
                     InsetDivider()
-                    KeywordReplyTtsSettingsRows(model, onChanged)
+                    ActionRow("语音与 TTS", "合成引擎、密钥、音色与试听") { onCategory("tts") }
                     InsetDivider()
-                    KeywordReplyVisionSettingsRows(model, onChanged)
+                    ActionRow("识图设置", "视觉模型与图片上下文") { onCategory("vision") }
+                    InsetDivider()
+                    ActionRow("表情设置", "触发概率与微信表情") { onCategory("emoji") }
                 }
             } }
         }

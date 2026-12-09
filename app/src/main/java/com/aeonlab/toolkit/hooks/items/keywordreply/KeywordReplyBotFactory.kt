@@ -19,7 +19,11 @@ internal object KeywordReplyBotFactory {
         val quote = { input: KeywordReplyPolicy.Input, text: String, valid: () -> Boolean ->
             valid() && WeChatApis.message().sender()?.sendQuote(input.talker, input.messageId, text) == true
         }
-        val tts = KeywordReplyTtsPolicy.plan(config)?.let { KeywordReplyTts(context, it) }
+        val plan = KeywordReplyTtsPolicy.plan(config)
+        if (plan == null && config.getProperty("rai_tts_voice_reply", "false").equals("true", true)) {
+            HLog.e("[AeonLab:KeywordReply] 语音回复引擎缺少凭据，回退文本")
+        }
+        val tts = plan?.let { KeywordReplyTts(context, it) }
         val voice = { input: KeywordReplyPolicy.Input, text: String, valid: () -> Boolean ->
             val file = tts?.synthesize(text, valid)
             if (file == null) false else try {

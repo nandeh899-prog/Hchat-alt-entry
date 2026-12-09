@@ -19,6 +19,8 @@ internal object KeywordReplyRuntimeFactory {
         val issues = KeywordReplyActivation.issues(snapshot)
         require(issues.isEmpty()) { issues.joinToString("；") }
         val active = JSONObject(snapshot.toString()).put("activationReady", true)
-        return KeywordReplyNativeRuntime(host, active, enabled, KeywordReplyBotFactory::create, describe)
+        return KeywordReplyNativeRuntime(host, active, enabled, KeywordReplyBotFactory::create, describe,
+            { message -> com.aeonlab.toolkit.hooks.api.message.WeChatRetransmitPayloadFactory
+                .build(message, null)?.fileName.orEmpty() })
     }
 }

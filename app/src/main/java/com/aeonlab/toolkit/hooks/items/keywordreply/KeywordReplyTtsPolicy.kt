@@ -4,13 +4,12 @@ import java.util.Properties
 
 /** 语音回复的引擎与凭据解析；不依赖 Android，便于 JVM 回归。 */
 internal object KeywordReplyTtsPolicy {
-    enum class Engine { SYSTEM, WUSHENG, MOFANG, FA, MS, MODULE_ONLINE }
+    enum class Engine { SYSTEM, WUSHENG, FA, MS, MODULE_ONLINE }
 
     data class Plan(val engine: Engine, val voice: String, val token: String, val preset: String)
 
     fun engine(config: Properties): Engine = when (config.getProperty("rai_tts_engine", "system").trim().lowercase()) {
         "wusheng" -> Engine.WUSHENG
-        "mofang" -> Engine.MOFANG
         "fa" -> Engine.FA
         "ms" -> Engine.MS
         else -> Engine.SYSTEM
@@ -30,10 +29,6 @@ internal object KeywordReplyTtsPolicy {
             Engine.WUSHENG -> {
                 val token = value("rai_tts_ws_token")
                 if (token.isEmpty()) null else Plan(engine, value("rai_tts_ws_vid"), token, value("rai_tts_ws_preset").ifEmpty { "expressive" })
-            }
-            Engine.MOFANG -> {
-                val token = value("rai_tts_mf_token")
-                if (token.isEmpty()) null else Plan(engine, value("rai_tts_mf_vid"), token, "")
             }
             Engine.FA -> {
                 val key = value("rai_tts_fa_apikey")

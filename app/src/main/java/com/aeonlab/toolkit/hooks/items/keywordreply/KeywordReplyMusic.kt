@@ -13,6 +13,7 @@ internal class KeywordReplyMusic(context: Context, private val service: MusicSer
     private fun parse(text: String) = QQMusicOrderCommand.parse(text, settings.cardTriggers(), settings.voiceTriggers(), settings.customSingerEnabled())
     fun matches(text: String): Boolean = parse(text) != null || KeywordReplyMusicPolicy.parse(text, config) != null
     fun send(input: KeywordReplyPolicy.Input, text: String, valid: () -> Boolean): Boolean {
+        com.aeonlab.toolkit.utils.HLog.i("[AeonLab:KeywordReply] 点歌派发开始 thread=${Thread.currentThread().name}")
         val legacy = KeywordReplyMusicPolicy.parse(text, config)
         if (legacy?.voice == true) return deliver(input, legacy, valid)
         val command = parse(text) ?: return KeywordReplyMusicPolicy.parse(text, config)?.let { deliver(input, it, valid) } ?: false
@@ -23,6 +24,7 @@ internal class KeywordReplyMusic(context: Context, private val service: MusicSer
             return true
         }
         val voiceCommand = command.delivery == QQMusicOrderCommand.Delivery.VOICE
+        com.aeonlab.toolkit.utils.HLog.i("[AeonLab:KeywordReply] 点歌共享服务开始 voice=$voiceCommand")
         val result = service.send(input.talker, input.sender, command.keyword,
             card = if (voiceCommand) false else settings.sendAsCard(),
             voice = if (voiceCommand) true else settings.sendAsVoice(),
