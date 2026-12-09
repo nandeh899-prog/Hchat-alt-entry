@@ -1,6 +1,7 @@
 package com.aeonlab.toolkit.ui.miuix
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
 import com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplySettingsModel
 
 /** 语音回复：引擎切换后只显示该引擎需要的凭据，避免露出无效输入框。 */
@@ -10,6 +11,24 @@ internal fun KeywordReplyTtsSettingsRows(model: KeywordReplySettingsModel, onCha
         model.setRawBool("rai_tts_voice_reply", it); onChanged()
     }
     if (!model.rawBool("rai_tts_voice_reply")) return
+    InsetDivider()
+    SwitchRow(model.rawBool("rai_tts_module_online"), "使用模块在线 TTS", "使用文本转语音功能的在线音色生成关键词语音；关闭后使用下方引擎") {
+        model.setRawBool("rai_tts_module_online", it); onChanged()
+    }
+    if (model.rawBool("rai_tts_module_online")) {
+        val context = LocalContext.current
+        val voices = com.aeonlab.toolkit.hooks.items.textvoice.TextVoiceSettings.voiceOptions
+        val current = model.rawString("rai_tts_online_voice", com.aeonlab.toolkit.hooks.items.textvoice.TextVoiceSettings.DEFAULT_VOICE)
+        InsetDivider()
+        PopupChoiceRow(title = "在线音色", summary = voices.firstOrNull { it.key == current }?.label ?: "选择音色",
+            options = voices.map { PopupChoice(it.label, it.key) }, currentValue = current,
+            onValueChanged = { model.setRaw("rai_tts_online_voice", it); onChanged() })
+        InsetDivider()
+        ActionRow("试听当前音色", "生成并播放：你好，这是音色试听") {
+            com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyTtsPreview.preview(context, model.rawString("rai_tts_online_voice", com.aeonlab.toolkit.hooks.items.textvoice.TextVoiceSettings.DEFAULT_VOICE))
+        }
+        return
+    }
     InsetDivider()
     val engines = listOf("system" to "系统 TTS", "wusheng" to "悟声", "mofang" to "配音魔方",
         "fa" to "轩心云", "ms" to "微软 Edge")

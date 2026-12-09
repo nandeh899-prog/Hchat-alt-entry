@@ -22,6 +22,30 @@ fun runMusicPolicyRegression(): Int {
     verify(KeywordReplyMusicPolicy.parse("点歌 偏爱", p) != null)
     verify(KeywordReplyMusicPolicy.parse("点歌 &歌手", p) == null)
     verify(KeywordReplyMusicPolicy.parse("普通聊天", p) == null)
+    // 自然语言放宽：普通“发首歌”也要进入意图识别，否定与闲聊不触发。
+    verify(KeywordReplyMusicPolicy.naturalCandidate("给我发首歌"))
+    verify(KeywordReplyMusicPolicy.naturalCandidate("来首歌听听"))
+    verify(KeywordReplyMusicPolicy.naturalCandidate("放首歌"))
+    verify(KeywordReplyMusicPolicy.naturalCandidate("唱首歌"))
+    verify(KeywordReplyMusicPolicy.naturalCandidate("听首歌"))
+    verify(KeywordReplyMusicPolicy.naturalCandidate("给我点歌"))
+    verify(KeywordReplyMusicPolicy.naturalCandidate("来一首周杰伦的晴天"))
+    verify(!KeywordReplyMusicPolicy.naturalCandidate("今天天气不错"))
+    verify(!KeywordReplyMusicPolicy.naturalCandidate("这首歌真好听"))
+    // 意图解析：翻唱开关决定 girl，语音失败由上层回退卡片。
+    val intentConfig = Properties().apply { setProperty("rai_enable_girlfc_plugin", "true") }
+    val girlAnswer = "{\"requested\":true,\"keyword\":\"晴天\",\"voice\":true,\"girl\":true}"
+    verify(KeywordReplyMusicPolicy.intentCommand(girlAnswer, true) == "语音点歌 女生翻唱 晴天")
+    verify(KeywordReplyMusicPolicy.intentCommand(girlAnswer, false) == "语音点歌 晴天")
+    val cardAnswer = "{\"requested\":true,\"keyword\":\"晴天\",\"voice\":false,\"girl\":false}"
+    verify(KeywordReplyMusicPolicy.intentCommand(cardAnswer, true) == "点歌 晴天")
+    verify(KeywordReplyMusicPolicy.intentCommand("{\"requested\":false}", true) == null)
+    verify(KeywordReplyMusicPolicy.intentCommand("{\"requested\":true,\"keyword\":\"\"}", true) == null)
+    verify(KeywordReplyMusicPolicy.intentCommand("{\"requested\":true,\"keyword\":\"晴天\",\"singer\":\"周杰伦\"}", true) == "点歌 晴天&周杰伦")
+    // 翻唱默认开启时，语音计划优先 girlfc，失败后仍有其它源可回退。
+    val girlPlan = KeywordReplyMusicPolicy.voicePlan("晴天", Properties().apply {
+        setProperty("rai_enable_girlfc_plugin", "true"); setProperty("rai_girlfc_default", "true") })
+    verify(girlPlan.sources.first() == "girlfc" && girlPlan.sources.size > 1)
     val attempted = mutableListOf<String>()
     verify(KeywordReplyMusicPolicy.execute(normal, { true }) { source, _, valid -> attempted += source; valid() && source == "qq" })
     verify(attempted == listOf("netease", "qq"))

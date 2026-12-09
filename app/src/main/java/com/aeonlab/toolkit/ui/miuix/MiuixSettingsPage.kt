@@ -15793,9 +15793,8 @@ private fun QQMusicOrderMainPage(
     var customSingerEnabled by remember {
         mutableStateOf(sp.getBoolean(QQMusicOrderSettings.KEY_CUSTOM_SINGER, QQMusicOrderSettings.DEFAULT_CUSTOM_SINGER))
     }
-    var triggers by remember {
-        mutableStateOf(sp.getString(QQMusicOrderSettings.KEY_TRIGGERS, QQMusicOrderSettings.DEFAULT_TRIGGERS).orEmpty())
-    }
+    var cardTriggers by remember { mutableStateOf(sp.getString(QQMusicOrderSettings.KEY_CARD_TRIGGERS, "").orEmpty()) }
+    var voiceTriggers by remember { mutableStateOf(sp.getString(QQMusicOrderSettings.KEY_VOICE_TRIGGERS, "").orEmpty()) }
     var defaultSinger by remember {
         mutableStateOf(sp.getString(QQMusicOrderSettings.KEY_DEFAULT_SINGER, QQMusicOrderSettings.DEFAULT_SINGER).orEmpty())
     }
@@ -15862,9 +15861,14 @@ private fun QQMusicOrderMainPage(
             item { SmallTitle(modifier = Modifier.padding(top = 10.dp), text = "指令") }
             item {
                 SettingsCard {
-                    InputRow("触发词", "多个触发词用逗号分隔", triggers) {
-                        triggers = it
-                        sp.edit().putString(QQMusicOrderSettings.KEY_TRIGGERS, it).commit()
+                    InputRow("卡片点歌触发词", "多个触发词用逗号分隔；留空沿用旧触发词", cardTriggers) {
+                        cardTriggers = it
+                        sp.edit().putString(QQMusicOrderSettings.KEY_CARD_TRIGGERS, it).commit()
+                    }
+                    InsetDivider()
+                    InputRow("语音点歌触发词", "多个触发词用逗号分隔；语音失败回退音乐卡片", voiceTriggers) {
+                        voiceTriggers = it
+                        sp.edit().putString(QQMusicOrderSettings.KEY_VOICE_TRIGGERS, it).commit()
                     }
                 }
             }

@@ -109,6 +109,10 @@ internal class KeywordReplySettingsModel(source: JSONObject) {
         rule(ruleIndex).put(key, value)
     }
 
+    fun setRuleMatchType(ruleIndex: Int, value: Int) {
+        require(value in 0..3)
+        rule(ruleIndex).put("matchType", value)
+    }
     fun setRuleEnabled(ruleIndex: Int, enabled: Boolean) {
         rule(ruleIndex).put("enabled", enabled)
     }
@@ -159,7 +163,7 @@ internal class KeywordReplySettingsModel(source: JSONObject) {
     }
 
     fun setAiField(name: String, key: String, value: String) {
-        check(key in setOf("apiKey", "apiUrl", "apiPath", "modelName", "systemPrompt")) { "不支持的 AI 字段" }
+        check(key in setOf("apiKey", "apiUrl", "apiPath", "modelName", "systemPrompt", "botName")) { "不支持的 AI 字段" }
         aiProfile(name).put(key, value)
     }
 
@@ -240,7 +244,7 @@ internal class KeywordReplySettingsModel(source: JSONObject) {
             "netease_switch", "qq_switch", "kugou_switch", "kuwo_switch", "soda_switch", "migu_switch",
             "multi_netease_enabled", "multi_qq_enabled", "multi_kugou_enabled", "multi_kuwo_enabled",
             "multi_soda_enabled", "multi_migu_enabled",
-            "rai_tts_engine", "rai_tts_system_voice", "rai_tts_ws_token", "rai_tts_ws_vid", "rai_tts_ws_preset",
+            "rai_tts_module_online", "rai_tts_online_voice", "rai_tts_engine", "rai_tts_system_voice", "rai_tts_ws_token", "rai_tts_ws_vid", "rai_tts_ws_preset",
             "rai_tts_mf_token", "rai_tts_mf_vid", "rai_tts_fa_apikey", "rai_tts_fa_vid", "rai_tts_ms_vid",
             "rai_vision_api_url", "rai_vision_api_key", "rai_vision_model", "rai_vision_prompt", "rai_vision_keyword",
             "rai_emoji_probability", "rai_emoji_wx_native",

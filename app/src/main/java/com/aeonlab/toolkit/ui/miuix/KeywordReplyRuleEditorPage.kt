@@ -50,6 +50,11 @@ internal fun KeywordReplyRuleEditorPage(
                     model.setRuleText(index, "keyword", it); onChanged()
                 }
                 InsetDivider()
+                PopupChoiceRow(title = "匹配方式", summary = "全匹配要求消息正文与关键词相同",
+                    options = listOf("包含匹配", "全匹配", "正则匹配", "任意消息").mapIndexed { i, label -> PopupChoice(label, i.toString()) },
+                    currentValue = rule.optInt("matchType", 0).toString(),
+                    onValueChanged = { model.setRuleMatchType(index, it.toInt()); onChanged() })
+                InsetDivider()
                 InputRow("排除词", "沿用旧规则的排除词设置", rule.optString("excludedKeywords")) {
                     model.setRuleText(index, "excludedKeywords", it); onChanged()
                 }

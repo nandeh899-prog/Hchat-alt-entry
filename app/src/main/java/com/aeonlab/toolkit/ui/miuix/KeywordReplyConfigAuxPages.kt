@@ -29,7 +29,7 @@ internal fun KeywordReplyProfileListPage(
             bottom = padding.calculateBottomPadding() + 84.dp)) {
             items(model.aiProfileNames().size) { index ->
                 val name = model.aiProfileNames()[index]
-                SettingsCard { ActionRow(name, if (name == model.textAiProfile()) "文本机器人当前使用" else "点击编辑") { onOpen(name) } }
+                SettingsCard { ActionRow(model.aiProfile(name).optString("botName").ifBlank { name }, if (name == model.textAiProfile()) "文本机器人当前使用" else "点击编辑") { onOpen(name) } }
             }
         }
     }

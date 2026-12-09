@@ -32,8 +32,13 @@ internal object KeywordReplyPolicy {
     fun matches(rule: JSONObject, content: String, selfNames: List<String> = emptyList()): Boolean {
         if (!rule.optBoolean("enabled", true)) return false
         val keywords = rule.optString("keyword", "").split(',').map(String::trim).filter(String::isNotEmpty)
-        if (keywords.isEmpty()) return false
         val plain = stripAtPrefix(content, selfNames)
+        when (rule.optInt("matchType", 0)) {
+            1 -> return keywords.any { it == content.trim() || it == plain }
+            2 -> return keywords.any { keyword -> runCatching { Regex(keyword).containsMatchIn(plain) }.getOrDefault(false) }
+            3 -> return true
+        }
+        if (keywords.isEmpty()) return false
         if (!rule.optBoolean("legacyWordBoundary", false)) return keywords.any { content.contains(it) || plain.contains(it) }
         return keywords.any { keyword ->
             val pattern = Pattern.compile("(?<=^|[\\s\\p{Punct}\\u00A0\\u2005])" + Pattern.quote(keyword) + "(?=$|[\\s\\p{Punct}\\u00A0\\u2005])")

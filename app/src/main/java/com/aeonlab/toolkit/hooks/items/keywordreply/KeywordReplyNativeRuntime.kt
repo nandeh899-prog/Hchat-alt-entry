@@ -112,15 +112,20 @@ internal class KeywordReplyNativeRuntime(
         val executor = KeywordReplyRuleExecutor(sender::send,
             { HLog.e("[AeonLab:KeywordReply] 回复内容执行失败", it) })
         val selfNames = listOfNotNull(contacts?.getDisplayName(self), config.getProperty("kr_bot_name"))
-        val result = ingress.receive(event, config, rules, ::day, selfNames, live) { rule, valid ->
-            executor.execute(rule, config, input, valid)
-        }
-        // 只有权威入口确认新消息且无关键词匹配时才交给机器人；冷却/限额/发送失败均不转 AI。
+        val result = ingress.receive(event, config, rules, ::day, selfNames, live,
+            send = { rule, valid -> executor.execute(rule, config, input, valid) },
+            onMatchedSendFailure = {
+                bot?.receive(input) { alive.get() && enabled() && account() == self && permitted(input) }
+            })
+        // 无匹配、入队失败或规则发送失败时交给机器人兜底；冷却与限额属于规则命中。
         diagnose("规则入口=$result")
-        if (result == KeywordReplyIngress.Result.NO_MATCH) {
-            val botResult = bot?.receive(input) { alive.get() && enabled() && account() == self &&
-                permitted(input) }
-            diagnose("机器人入口=${botResult ?: "关闭"}")
+        when (result) {
+            KeywordReplyIngress.Result.NO_MATCH, KeywordReplyIngress.Result.MATCH_FAILED -> {
+                val botResult = bot?.receive(input) { alive.get() && enabled() && account() == self &&
+                    permitted(input) }
+                diagnose("机器人入口=${botResult ?: "关闭"}")
+            }
+            else -> Unit
         }
     }
 

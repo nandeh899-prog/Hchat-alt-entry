@@ -2614,3 +2614,16 @@ LayoutListenerView   1240..2480,0-2772   (第 2 页)
 该改动不涉及新的微信内部接口；现有目标为 8.0.49/user 999，其余微信版本未真机验证。外部音乐与女生翻唱接口的现场可用性仍需新包请求日志及接收端验收。
 
 本轮回归：原生运行端 398 项、AI 本地 HTTP 57 项、音乐服务/运行端 94 项通过；音乐测试使用本地 HTTP 注入响应，不等于真机发歌成功。外部只读探测中，QQ smartbox 搜索“晴天”返回 HTTP 200/code=0/4 首结果，女生翻唱接口返回 HTTP 302；说明搜索/入口当时可达，重定向后的音频下载、转码与微信发送仍待真机验收。
+
+### 1116 真机验收与 1117 第二轮优化（待新包验证）
+1116 在 user 999 真机确认：命中关键词只触发关键词回复、未命中时 AI/TTS 正常；名单保存提示正常；网络表情搜索预览选中正常。遗留问题为“关键词命中后发送失败没有 AI 兜底”和“点歌必须会话带翻唱才触发”。
+1117 的改动：
+- 规则路由：`KeywordReplyIngress.Result` 增加 `MATCH_FAILED`，`engine.submit` 的决策映射为 NO_MATCH→NO_MATCH、QUEUED→SUBMITTED、DENIED→IGNORED、COOLING→SUBMITTED、SATURATED/CLOSED→MATCH_FAILED。冷却与限额仍视为规则命中，不转 AI；无匹配、入队失败、规则发送失败（`onMatchedSendFailure`）才交给机器人兜底，避免静默。
+- 自然语言点歌：`naturalCandidate` 放宽为覆盖“发首歌/来首歌/放首歌/唱首歌/听首歌/给我点歌/来一首…”等形态；`intentCommand` 解析 `requested/keyword/singer/voice/girl`，翻唱开关关闭时不再拒绝请求而是降级为内置语音点歌；`voicePlan` 在明确翻唱或 `rai_girlfc_default` 开启时把 `girlfc` 放在首位并保留其它语音源，语音链路全部失败后回退音乐卡片（删除原先“女生翻唱暂时不可用”直接返回的分支）。
+- 点歌触发词分离：`QQMusicOrderSettings` 新增 `qq_music_order_card_triggers` / `qq_music_order_voice_triggers`，缺省回落到旧 `qq_music_order_triggers`；`QQMusicOrderCommand.parse` 返回 `Delivery.CARD/VOICE`，独立点歌运行时与关键词点歌按类别决定卡片或语音。
+- 规则列表状态：`KeywordReplyPolicy.matches` 补齐 `matchType`（0 包含、1 全匹配、2 正则、3 任意消息），`KeywordReplySettingsModel.setRuleMatchType` 与规则编辑页“匹配方式”选项接通；主页面规则卡片显示“关键词 · 匹配方式 · 冷却 N 秒 · 启用状态”。
+- AI 自定义名：AI 档案新增 `botName` 字段（`setAiField` 白名单同步），档案页可填写；为空时回落到机器人全局 `rai_bot_custom_name`。
+- 在线 TTS：新增 `rai_tts_module_online` 开关与 `rai_tts_online_voice` 音色键，`KeywordReplyTtsPolicy.Engine.MODULE_ONLINE` 复用模块“文本转语音”的 `BiliTextVoiceClient` 与 `TextVoiceSettings.voiceOptions`；设置页提供音色列表与“试听当前音色”（`KeywordReplyTtsPreview`，播放后删除临时文件）。
+本轮回归：原生运行端 420 项、AI 本地 HTTP 57 项、音乐服务/运行端 95 项通过。以上均为 JVM 回归，真机效果待 1117 云产物在 user 999 验收。
+
+- 1117 收尾核对：自定义档案名称仅用于档案列表展示，保留内部档案键与既有绑定，不注入 AI 提示词。

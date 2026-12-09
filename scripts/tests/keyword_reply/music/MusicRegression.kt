@@ -69,11 +69,13 @@ fun main() {
   }
   val policy = com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyMusicPolicy
   verify(policy.voicePlan("女声测试", girlConfig).keyword == "测试")
-  verify(policy.voicePlan("女声测试", girlConfig).sources == listOf("girlfc"))
+  // 明确要求翻唱时先走 girlfc，失败后仍保留其它语音源与卡片回退。
+  verify(policy.voicePlan("女声测试", girlConfig).sources.first() == "girlfc")
+  verify(policy.voicePlan("女声测试", girlConfig).sources.size > 1)
   girlConfig.setProperty("rai_voice_priority", "2")
-  verify(policy.voicePlan("女声测试", girlConfig).sources == listOf("girlfc"))
+  verify(policy.voicePlan("女声测试", girlConfig).sources.first() == "girlfc")
   girlConfig.setProperty("rai_voice_priority", "3")
-  verify(policy.voicePlan("女声测试", girlConfig).sources == listOf("girlfc"))
+  verify(policy.voicePlan("女声测试", girlConfig).sources.first() == "girlfc")
   verify(policy.parse("点歌 女生翻唱 晴天", girlConfig)?.voice == true)
   verify(policy.voicePlan("女生翻唱 晴天", girlConfig).keyword == "晴天")
   verify("girlfc" !in policy.voicePlan("测试", girlConfig).sources)

@@ -73,7 +73,9 @@ internal fun KeywordReplyConfigMainPage(
             item { SmallTitle(text = "规则（${model.ruleCount()}）") }
             items(model.ruleCount(), key = { model.rule(it).getString("id") }) { index ->
                 val rule = model.rule(index)
-                SettingsCard { ActionRow(rule.optString("name"), rule.optString("keyword").ifBlank { "未设置关键词" }) { onRule(index) } }
+                SettingsCard { ActionRow(rule.optString("name"), listOf(rule.optString("keyword").ifBlank { "未设置关键词" },
+                    listOf("包含匹配", "全匹配", "正则匹配", "任意消息").getOrElse(rule.optInt("matchType", 0)) { "包含匹配" },
+                    "冷却 ${rule.optLong("cooldownSeconds")} 秒", if (rule.optBoolean("enabled", true)) "已启用" else "已停用").joinToString(" · ")) { onRule(index) } }
             }
             item { SettingsCard { ActionRow("新增规则", "新增独立规则及回复步骤") {
                 val index = model.addRule(); onChanged(); onRule(index)

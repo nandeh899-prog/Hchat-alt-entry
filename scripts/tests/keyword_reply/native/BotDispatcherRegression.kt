@@ -109,7 +109,8 @@ fun runBotDispatcherRegression(): Int {
         verify(bridge.awaitIdle() && resolved==1 && naturalSongs==1, "canceled natural music never resolves or sends")
     }
     verify(KeywordReplyMusicPolicy.intentCommand("{\"requested\":true,\"keyword\":\"晴天\",\"girl\":true}",true)=="语音点歌 女生翻唱 晴天", "music action preserves explicit girl voice")
-    verify(KeywordReplyMusicPolicy.intentCommand("{\"requested\":true,\"keyword\":\"晴天\",\"girl\":true}",false)==null, "disabled girl plugin rejects action")
+    // 翻唱开关关闭时不再拒绝请求，而是降级为内置语音点歌（失败再回退卡片）。
+    verify(KeywordReplyMusicPolicy.intentCommand("{\"requested\":true,\"keyword\":\"晴天\",\"girl\":true}",false)=="点歌 晴天", "disabled girl plugin falls back to builtin card")
     verify(KeywordReplyMusicPolicy.intentCommand("{\"requested\":false,\"keyword\":\"晴天\"}",true)==null, "negative music intent rejected")
     verify(KeywordReplyMusicPolicy.intentCommand("not json",true)==null, "invalid music action rejected")
     verify(KeywordReplyMusicPolicy.intentCommand("{\"requested\":true,\"keyword\":\"\"}",true)==null, "unspecified song does not fabricate a command")

@@ -28,6 +28,10 @@ internal fun KeywordReplyAiProfilePage(
                 bottom = padding.calculateBottomPadding() + 84.dp)) {
             item { SmallTitle(text = "OpenAI 兼容接口") }
             item { SettingsCard {
+                InputRow("档案名称", "仅用于档案列表显示；留空显示原名称", profile.optString("botName")) {
+                    model.setAiField(name, "botName", it); onChanged()
+                }
+                InsetDivider()
                 InputRow("接口地址", "保留自定义地址，不自动添加 /v1", profile.optString("apiUrl")) {
                     model.setAiField(name, "apiUrl", it); onChanged()
                 }

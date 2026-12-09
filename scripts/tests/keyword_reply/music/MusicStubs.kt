@@ -6,6 +6,8 @@ class QQMusicOrderSettings(context: Context) {
  fun sendAsVoice() = false
  fun interceptOwnCommand() = true
  fun triggers() = listOf("点歌")
+ fun cardTriggers() = listOf("点歌")
+ fun voiceTriggers() = listOf("语音点歌")
  fun allowedTalkers() = allowed
  fun saveAllowedTalkers(values: Set<String>) {}
  companion object { @Volatile var enabled = true; var allowed = emptySet<String>(); var customSinger = false }

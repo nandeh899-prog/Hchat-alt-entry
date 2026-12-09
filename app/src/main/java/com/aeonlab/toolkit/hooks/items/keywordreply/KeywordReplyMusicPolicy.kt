@@ -6,18 +6,19 @@ import java.util.Properties
 internal object KeywordReplyMusicPolicy {
     val sources = listOf("netease", "qq", "kugou", "kuwo", "soda", "migu")
     private val prefixes = listOf("网易点歌", "QQ点歌", "酷狗点歌", "酷我点歌", "汽水点歌", "咪咕点歌")
-    fun naturalCandidate(text: String): Boolean =
-        text.length <= 16_384 && (Regex("(发|来|放|唱|听|点|播放|想要).{0,80}(歌|音乐|翻唱|女声|女生|《)").containsMatchIn(text) ||
-            Regex("(想听|唱一首|唱首|播放|听一下|听听).{1,80}").containsMatchIn(text))
+    private val musicRequest = Regex("(?is)(?:发|来|放|唱|听|点|播放|想(?:听|要)|给.{0,12}放|给.{0,12}来).{0,80}(?:歌|音乐|单曲|曲子|翻唱|女声|女生|《)|(?:想听|唱一首|唱首|播放|听一下|听听|(?:来|放|唱|听)一首).{1,80}|(?:歌曲|音乐).{0,30}(?:卡片|语音|听|来一首)")
+    fun naturalCandidate(text: String): Boolean = text.length <= 16_384 && musicRequest.containsMatchIn(text)
     fun intentCommand(answer: String, girlEnabled: Boolean): String? = runCatching {
         val body = answer.substringAfterLast("</think>").trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
         val action = org.json.JSONObject(body)
         if (!action.optBoolean("requested", false)) return null
         val keyword = action.optString("keyword").trim()
         if (keyword.isBlank() || keyword.length > 160 || keyword.any { it == '\n' || it == '\r' || it == '|' || it == '&' }) return null
-        val girl = action.optBoolean("girl", false)
-        if (girl && !girlEnabled) return null
-        (if (girl || action.optBoolean("voice", false)) "语音点歌 " else "点歌 ") + (if (girl) "女生翻唱 " else "") + keyword
+        val girl = action.optBoolean("girl", false) && girlEnabled
+        val singer = action.optString("singer", "").trim()
+        if (singer.length > 100 || singer.any { it == '\n' || it == '\r' || it == '&' || it == '|' }) return null
+        (if (girl || action.optBoolean("voice", false)) "语音点歌 " else "点歌 ") +
+            (if (girl) "女生翻唱 " else "") + keyword + if (singer.isBlank()) "" else "&" + singer
     }.getOrNull()
     data class Request(val keyword: String, val singer: String, val voice: Boolean, val platforms: List<String>)
 
@@ -70,7 +71,8 @@ internal object KeywordReplyMusicPolicy {
             "3" -> listOf("girlfc", "qq", "kuwo")
             else -> listOf("qq", "kuwo", "girlfc")
         }
-        return VoicePlan(song, if (explicitGirl) listOf("girlfc") else order.filter { it != "girlfc" || girl })
+        return VoicePlan(song, if (explicitGirl || girl && enabled("rai_girlfc_default"))
+            listOf("girlfc") + order.filter { it != "girlfc" } else order.filter { it != "girlfc" || girl })
     }
 
     /** 已成功发送就立即结束；失败或取消不会重复已成功的副作用。 */

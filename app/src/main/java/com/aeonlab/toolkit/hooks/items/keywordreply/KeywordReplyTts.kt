@@ -16,6 +16,7 @@ import java.util.concurrent.TimeUnit
 internal class KeywordReplyTts(context: Context, private val plan: KeywordReplyTtsPolicy.Plan) {
     private val host = context.applicationContext ?: context
     private val system = AndroidTtsFileSynthesizer(host)
+    private val online = com.aeonlab.toolkit.hooks.items.textvoice.BiliTextVoiceClient()
     private val client = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS).callTimeout(90, TimeUnit.SECONDS).build()
     private fun directory() = File(host.cacheDir, "keyword_reply_tts").apply { check(isDirectory || mkdirs()) }
@@ -29,6 +30,11 @@ internal class KeywordReplyTts(context: Context, private val plan: KeywordReplyT
             result = when (plan.engine) {
                 KeywordReplyTtsPolicy.Engine.SYSTEM -> system.synthesize(
                     plain, "", plan.voice, 1f, false, File(dir, "voice.wav"))
+                KeywordReplyTtsPolicy.Engine.MODULE_ONLINE -> {
+                    val option = com.aeonlab.toolkit.hooks.items.textvoice.TextVoiceSettings.voiceOptions.firstOrNull { it.key == plan.voice }
+                        ?: com.aeonlab.toolkit.hooks.items.textvoice.TextVoiceSettings.voiceOptions.first()
+                    online.synthesize(plain, option.voiceId, 0, File(dir, "voice.mp3"))
+                }
                 KeywordReplyTtsPolicy.Engine.MS -> KeywordReplyEdgeTts.synthesize(plain, plan.voice, File(dir, "voice.mp3"), valid)
                 else -> cloud(plain, dir, valid)
             }

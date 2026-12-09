@@ -10,7 +10,7 @@ import com.aeonlab.toolkit.hooks.items.musicorder.QQMusicOrderCommand
 internal class KeywordReplyMusic(context: Context, private val service: MusicService, config: Properties = Properties()) {
     private val config = Properties().apply { putAll(config) }
     private val settings = QQMusicOrderSettings(context)
-    private fun parse(text: String) = QQMusicOrderCommand.parse(text, settings.triggers(), settings.customSingerEnabled())
+    private fun parse(text: String) = QQMusicOrderCommand.parse(text, settings.cardTriggers(), settings.voiceTriggers(), settings.customSingerEnabled())
     fun matches(text: String): Boolean = parse(text) != null || KeywordReplyMusicPolicy.parse(text, config) != null
     fun send(input: KeywordReplyPolicy.Input, text: String, valid: () -> Boolean): Boolean {
         val legacy = KeywordReplyMusicPolicy.parse(text, config)
@@ -22,8 +22,10 @@ internal class KeywordReplyMusic(context: Context, private val service: MusicSer
             com.aeonlab.toolkit.utils.HLog.i("[AeonLab:KeywordReply] 点歌原始指令交由独立点歌入口")
             return true
         }
+        val voiceCommand = command.delivery == QQMusicOrderCommand.Delivery.VOICE
         val result = service.send(input.talker, input.sender, command.keyword,
-            card = settings.sendAsCard(), voice = settings.sendAsVoice(),
+            card = if (voiceCommand) false else settings.sendAsCard(),
+            voice = if (voiceCommand) true else settings.sendAsVoice(),
             customSinger = command.customSinger, valid = valid)
         com.aeonlab.toolkit.utils.HLog.i("[AeonLab:KeywordReply] 点歌共享服务完成 sent=${result.sent}")
         if (!result.sent && result.error.isNotBlank() && valid()) {
@@ -59,11 +61,6 @@ internal class KeywordReplyMusic(context: Context, private val service: MusicSer
                 if (result.sent) return true
             }
             if (!valid() || Thread.currentThread().isInterrupted) return false
-            if (plan.sources == listOf("girlfc")) {
-                com.aeonlab.toolkit.utils.HLog.e("[AeonLab:KeywordReply] 女生翻唱服务未完成发送")
-                if (valid()) com.aeonlab.toolkit.hooks.api.core.WeChatApis.message().sender()?.sendText(input.talker, "女生翻唱暂时不可用，请稍后重试")
-                return true
-            }
             return service.send(input.talker, input.sender, plan.keyword, MusicService.Platform.QQ,
                 card = true, voice = false, customSinger = request.singer.takeIf(String::isNotBlank),
                 config = config, valid = valid).sent

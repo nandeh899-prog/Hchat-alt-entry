@@ -29,15 +29,28 @@ fun runIngressRegression(): Int {
   active=false; verify(receive(event(4))==KeywordReplyIngress.Result.IGNORED)
   active=true; account="other"; verify(receive(event(4))==KeywordReplyIngress.Result.IGNORED)
   account="self";foreground=true
-  verify(receive(event(4))==KeywordReplyIngress.Result.SUBMITTED && engine.barrier() && sent.get()==2)
-  foreground=false;verify(receive(event(4))==KeywordReplyIngress.Result.DUPLICATE)
+  // 前台且仅后台响应属于策略拒绝：不回复，也不转交 AI 兜底。
+  verify(receive(event(4))==KeywordReplyIngress.Result.IGNORED)
+  foreground=false
+  verify(receive(event(8))==KeywordReplyIngress.Result.SUBMITTED && engine.barrier() && sent.get()==3)
+  verify(receive(event(8))==KeywordReplyIngress.Result.DUPLICATE)
   now+=40000
   verify(receive(event(5).copy(createTime=now-31000))==KeywordReplyIngress.Result.IGNORED)
-  verify(receive(event(6))==KeywordReplyIngress.Result.SUBMITTED && engine.barrier() && sent.get()==3)
+  verify(receive(event(6))==KeywordReplyIngress.Result.SUBMITTED && engine.barrier() && sent.get()==4)
   var oldValid:(()->Boolean)?=null
   ingress.receive(event(7),config,rules,{"day"},emptyList(),{input},{_,valid->oldValid=valid;false})
   verify(engine.barrier() && oldValid!!.invoke())
   ingress.invalidate();verify(!oldValid!!.invoke())
+  // 规则命中但发送失败：必须触发一次 AI 兜底，不能静默。
+  var fallback=0
+  verify(ingress.receive(event(9),config,rules,{"day"},emptyList(),{input},{_,valid->valid() && false},{fallback++})==KeywordReplyIngress.Result.SUBMITTED)
+  verify(engine.barrier() && fallback==1)
+  // 冷却期属于规则命中：不重复回复，也不转交 AI。
+  val coolRules=JSONArray().put(JSONObject().put("id","cool").put("keyword","hello").put("cooldownSeconds",60))
+  var coolFallback=0
+  verify(ingress.receive(event(10),config,coolRules,{"day"},emptyList(),{input},{_,valid->valid()},{coolFallback++})==KeywordReplyIngress.Result.SUBMITTED && engine.barrier())
+  verify(ingress.receive(event(11),config,coolRules,{"day"},emptyList(),{input},{_,valid->valid()},{coolFallback++})==KeywordReplyIngress.Result.SUBMITTED && engine.barrier())
+  verify(coolFallback==0)
  } finally {engine.close()}
  return checks
 }

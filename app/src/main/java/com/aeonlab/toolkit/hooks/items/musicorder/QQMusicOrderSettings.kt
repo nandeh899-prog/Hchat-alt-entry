@@ -25,14 +25,10 @@ class QQMusicOrderSettings(context: Context?) {
 
     fun appId(): String = string(KEY_APP_ID, DEFAULT_APP_ID).trim().ifBlank { DEFAULT_APP_ID }
 
-    fun triggers(): List<String> {
-        val value = string(KEY_TRIGGERS, DEFAULT_TRIGGERS)
-        return value.split(',', '，', '\n')
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .distinct()
-            .ifEmpty { listOf(DEFAULT_TRIGGERS) }
-    }
+    private fun splitTriggers(value: String): List<String> = value.split(',', '，', '\n').map(String::trim).filter(String::isNotEmpty).distinct()
+    fun cardTriggers(): List<String> = splitTriggers(string(KEY_CARD_TRIGGERS, "")).ifEmpty { triggers() }
+    fun voiceTriggers(): List<String> = splitTriggers(string(KEY_VOICE_TRIGGERS, "")).ifEmpty { triggers() }
+    fun triggers(): List<String> = splitTriggers(string(KEY_TRIGGERS, DEFAULT_TRIGGERS)).ifEmpty { listOf(DEFAULT_TRIGGERS) }
 
     fun allowedTalkers(): Set<String> = parseStringSet(string(KEY_ALLOWED_TALKERS, ""))
 
@@ -59,6 +55,8 @@ class QQMusicOrderSettings(context: Context?) {
         const val KEY_DEFAULT_SINGER = "qq_music_order_default_singer"
         const val KEY_APP_ID = "qq_music_order_app_id"
         const val KEY_TRIGGERS = "qq_music_order_triggers"
+        const val KEY_CARD_TRIGGERS = "qq_music_order_card_triggers"
+        const val KEY_VOICE_TRIGGERS = "qq_music_order_voice_triggers"
         const val KEY_REPLACE_COVER_WITH_AVATAR = "qq_music_order_replace_cover_with_avatar"
         const val KEY_REPLACE_SINGER_WITH_NICKNAME = "qq_music_order_replace_singer_with_nickname"
         const val KEY_ALLOWED_TALKERS = "qq_music_order_allowed_talkers"

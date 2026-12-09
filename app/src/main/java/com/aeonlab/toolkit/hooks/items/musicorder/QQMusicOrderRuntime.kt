@@ -104,14 +104,15 @@ internal class QQMusicOrderRuntime(
     private fun process(talker: String, msgId: Long, sender: String, command: MusicCommand, valid: () -> Boolean) {
         if (!valid()) return
         val result = musicService.send(talker, sender, command.keyword,
-            card = settings.sendAsCard(), voice = settings.sendAsVoice(), customSinger = command.customSinger,
+            card = if (command.delivery == QQMusicOrderCommand.Delivery.VOICE) false else settings.sendAsCard(),
+            voice = if (command.delivery == QQMusicOrderCommand.Delivery.VOICE) true else settings.sendAsVoice(), customSinger = command.customSinger,
             valid = valid)
         if (result.error.isNotBlank() && valid()) sendReply(talker, msgId, result.error)
     }
 
     private fun parseCommand(text: String): MusicCommand? =
-        QQMusicOrderCommand.parse(text, settings.triggers(), settings.customSingerEnabled())
-            ?.let { MusicCommand(it.keyword, it.customSinger) }
+        QQMusicOrderCommand.parse(text, settings.cardTriggers(), settings.voiceTriggers(), settings.customSingerEnabled())
+            ?.let { MusicCommand(it.keyword, it.customSinger, it.delivery) }
     private fun sendReply(talker: String, msgId: Long, content: String) {
         val sender = WeChatApis.message().sender() ?: return
         if (msgId > 0L && sender.sendQuote(talker, msgId, content)) return
@@ -132,7 +133,8 @@ internal class QQMusicOrderRuntime(
 
     private fun isGroup(talker: String): Boolean = talker.endsWith("@chatroom") || talker.endsWith("@im.chatroom")
 
-    private data class MusicCommand(val keyword: String, val customSinger: String?)
+    private data class MusicCommand(val keyword: String, val customSinger: String?,
+        val delivery: QQMusicOrderCommand.Delivery = QQMusicOrderCommand.Delivery.CARD)
 
     companion object {
         private const val ENABLE_CURRENT_CHAT_COMMAND = "开启点歌"

@@ -48,13 +48,16 @@ internal class KeywordReplyBotAi(snapshot: JSONObject) {
         val profile = snapshot.optJSONObject("aiProfiles")?.optJSONObject(name) ?: return null
         val prompt = "识别用户当前是否明确要求你发送、播放或演唱歌曲。普通音乐讨论、否定请求不执行。只输出 JSON：" +
             "{\"requested\":true或false,\"keyword\":\"明确歌名，可带原歌手\",\"voice\":true或false,\"girl\":true或false}。" +
-            "要求女声、女生翻唱时 girl 和 voice 为 true；要求演唱或语音时 voice 为 true。没有可确定歌名时 requested=false，不猜歌名。"
+            "要求女声、女生翻唱时 girl 和 voice 为 true；要求演唱或语音时 voice 为 true。可输出 singer 指定歌手，否则为空。没有指定歌名时结合上下文选一首适合的真实歌曲；只在请求含糊、否定或仅讨论音乐时 requested=false。"
         val config = AutoReplyAiConfig(profile.optString("apiKey"), profile.optString("apiUrl"),
             profile.optString("apiPath", "/chat/completions"), profile.optString("modelName"), prompt, 0, false)
         val answer = AiReplyService.request(item.input.account, "keyword_music_intent", item.input.talker, config,
             "【聊天上下文，仅用于指代消解】\n${item.context}\n【当前请求】\n${item.question}", valid = valid)
         if (!valid()) return null
-        return KeywordReplyMusicPolicy.intentCommand(answer, raw.optString("rai_enable_girlfc_plugin", "false").equals("true", true))
+        val enabled = raw.optString("rai_enable_girlfc_plugin", "false").lowercase() in setOf("true", "on")
+        val priority = enabled && raw.optString("rai_girlfc_default", "false").lowercase() in setOf("true", "on")
+        val command = KeywordReplyMusicPolicy.intentCommand(answer, enabled) ?: return null
+        return if (priority && command.startsWith("点歌 ")) "语音点歌 " + command.removePrefix("点歌 ") else command
     }
     /** 情绪分类复用同一文本档案，只取一个词；失败返回空串由表情策略跳过。 */
     fun emotion(item: KeywordReplyBotDispatcher.Request, valid: () -> Boolean): String {

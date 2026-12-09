@@ -15,7 +15,7 @@ internal class KeywordReplyIngress(
     data class Event(val insert: Boolean, val incoming: Boolean, val text: Boolean,
         val system: Boolean, val msgId: Long, val serverId: Long, val createTime: Long,
         val input: KeywordReplyPolicy.Input)
-    enum class Result { IGNORED, DUPLICATE, SUBMITTED, NO_MATCH }
+    enum class Result { IGNORED, DUPLICATE, SUBMITTED, NO_MATCH, MATCH_FAILED }
     private val startedAt = clock()
     private val seen = HashMap<String, Long>()
     private val lock = Any()
@@ -24,7 +24,8 @@ internal class KeywordReplyIngress(
 
     fun receive(event: Event, config: Properties, rules: JSONArray, day: () -> String,
                 selfNames: List<String>, liveInput: () -> KeywordReplyPolicy.Input,
-                send: (JSONObject, () -> Boolean) -> Boolean): Result {
+                send: (JSONObject, () -> Boolean) -> Boolean,
+                onMatchedSendFailure: () -> Unit = {}): Result {
         val currentAccount = account()
         if (!enabled() || currentAccount.isBlank() || event.input.account != currentAccount ||
             !event.insert || !event.incoming || !event.text || event.system) return Result.IGNORED
@@ -64,9 +65,19 @@ internal class KeywordReplyIngress(
             enabled() && account() == currentAccount && synchronized(lock) { generation == entered } &&
                 KeywordReplyPolicy.deny(snapshot, liveInput()) == null
         }
-        val decision = engine.submit(snapshot, rules, event.input, day, selfNames, valid, send)
+        val decision = engine.submit(snapshot, rules, event.input, day, selfNames, valid) { rule, current ->
+            val sent = send(rule, current)
+            if (!sent && current()) runCatching(onMatchedSendFailure)
+            sent
+        }
         diagnostic("规则决策=$decision")
-        return if (decision == KeywordReplyRuleEngine.Decision.NO_MATCH) Result.NO_MATCH else Result.SUBMITTED
+        return when (decision) {
+            KeywordReplyRuleEngine.Decision.NO_MATCH -> Result.NO_MATCH
+            KeywordReplyRuleEngine.Decision.QUEUED -> Result.SUBMITTED
+            KeywordReplyRuleEngine.Decision.DENIED -> Result.IGNORED
+            KeywordReplyRuleEngine.Decision.COOLING -> Result.SUBMITTED
+            KeywordReplyRuleEngine.Decision.SATURATED, KeywordReplyRuleEngine.Decision.CLOSED -> Result.MATCH_FAILED
+        }
     }
 
     fun invalidate() {
