@@ -59,7 +59,7 @@ internal fun KeywordReplyRuleEditorPage(
                     model.setRuleText(index, "excludedKeywords", it); onChanged()
                 }
                 InsetDivider()
-                SwitchRow(rule.optBoolean("legacyWordBoundary", false), "全匹配", "按完整关键词匹配，两侧须为空白、标点或消息边界") {
+                SwitchRow(rule.optBoolean("legacyWordBoundary", false), "按词边界匹配", "关键词两侧须为边界或空白、标点") {
                     model.setRuleWordBoundary(index, it); onChanged()
                 }
                 InsetDivider()

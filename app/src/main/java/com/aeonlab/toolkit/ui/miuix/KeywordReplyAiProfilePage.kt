@@ -3,7 +3,10 @@ package com.aeonlab.toolkit.ui.miuix
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.TextStyle
@@ -21,6 +24,9 @@ internal fun KeywordReplyAiProfilePage(
 ) {
     val scroll = MiuixScrollBehavior()
     val profile = model.aiProfile(name)
+    val scope = rememberCoroutineScope()
+    var testing by remember(name) { mutableStateOf(false) }
+    var testResult by remember(name) { mutableStateOf("测试当前草稿模型的流式和非流式请求") }
     PageScaffold(title = name, largeTitle = name, scrollBehavior = scroll, onBack = onBack,
         bottomBar = { BottomActionBar("返回", onBack, secondaryText = "删除档案", onSecondaryClick = onRemove) }) { padding ->
         LazyColumn(modifier = Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection),
@@ -49,6 +55,24 @@ internal fun KeywordReplyAiProfilePage(
                 InsetDivider()
                 InputRow("模型", "填写服务提供的完整模型名称", profile.optString("modelName")) {
                     model.setAiField(name, "modelName", it); onChanged()
+                }
+                InsetDivider()
+                ActionRow(if (testing) "正在测试模型" else "模型连通测试", testResult) {
+                    if (!testing) {
+                        val config = com.aeonlab.toolkit.hooks.items.autoreply.AutoReplyAiConfig(
+                            profile.optString("apiKey"), profile.optString("apiUrl"),
+                            profile.optString("apiPath", "/chat/completions"), profile.optString("modelName"),
+                            profile.optString("systemPrompt"), 0, false)
+                        testing = true
+                        scope.launch {
+                            try {
+                                testResult = withContext(Dispatchers.IO) {
+                                    runCatching { com.aeonlab.toolkit.hooks.items.autoreply.AiReplyService.testAiConnectivity(config) }
+                                        .getOrElse { com.aeonlab.toolkit.utils.HLog.e("[AeonLab:KeywordReply] 模型连通测试失败", it); "测试失败，请查看接口配置与网络" }
+                                }
+                            } finally { testing = false }
+                        }
+                    }
                 }
                 InsetDivider()
                 InputRow("人设", "作为机器人的默认人设", profile.optString("systemPrompt"), minLines = 4) {

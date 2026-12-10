@@ -15,7 +15,7 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 internal fun KeywordReplyConfigMainPage(
     model: KeywordReplySettingsModel, listState: LazyListState, status: String, busy: Boolean,
     onChanged: () -> Unit, onSave: () -> Unit, onBack: () -> Unit,
-    onRule: (Int) -> Unit, onBot: () -> Unit, onPick: (String) -> Unit
+    onRule: (Int) -> Unit, onBot: () -> Unit, onPick: (String) -> Unit, onProfiles: () -> Unit
 ) {
     val scroll = MiuixScrollBehavior()
     PageScaffold(title = "规则与机器人", largeTitle = "规则与机器人", scrollBehavior = scroll,
@@ -81,7 +81,8 @@ internal fun KeywordReplyConfigMainPage(
                 val index = model.addRule(); onChanged(); onRule(index)
             } } }
             item { SmallTitle(text = "机器人") }
-            item { SettingsCard { ActionRow("机器人与 AI 档案", "触发方式、上下文、点歌与接口配置", onBot) } }
+            item { SettingsCard { ActionRow("机器人设置", "触发方式、上下文、点歌、识图与语音", onBot) } }
+            item { SettingsCard { ActionRow("AI 档案", "管理模型接口、密钥与连通测试", onProfiles) } }
             if (status.isNotBlank()) item { SmallTitle(text = status) }
             val issues = model.issues()
             if (issues.isNotEmpty()) item { SmallTitle(text = issues.joinToString("\n")) }

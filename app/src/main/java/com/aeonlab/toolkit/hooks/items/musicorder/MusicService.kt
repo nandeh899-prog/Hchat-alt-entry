@@ -42,6 +42,7 @@ internal class MusicService(context: Context, private val providers: NativeMusic
             if (!valid()) return Result(error = "请求已取消")
             // 旧配置的自定义接口不可用时，仍尝试本平台内置源；不能跳过当前平台或伪装成功。
             val builtinConfig = Properties().apply { putAll(snapshot); remove("api_url_$source") }
+            HLog.i("[AeonLab:Music] 搜索完成 configured=${configuredTrack != null}")
             val track = configuredTrack ?: if (platform != Platform.QQ) {
                 providers.search(source, keyword, builtinConfig, valid) ?: return Result(error = "未搜到可用歌曲")
             } else when (val result = client.search(keyword)) {
@@ -49,6 +50,7 @@ internal class MusicService(context: Context, private val providers: NativeMusic
                 QQMusicSearchResult.NotFound -> return Result(error = "未搜到")
                 QQMusicSearchResult.Unavailable -> return Result(error = "获取失败，可能是版权限制或数字专辑")
             }
+            HLog.i("[AeonLab:Music] 曲目信息已就绪 platform=$platform")
             if (!valid()) return Result(error = "请求已取消")
             val sentCard = if (card) {
                 val singer = resolveSinger(talker, sender, customSinger, track.singer)
@@ -56,9 +58,12 @@ internal class MusicService(context: Context, private val providers: NativeMusic
                     WeChatApis.contact().contacts()?.getAvatarUrl(sender, true).orEmpty().ifBlank { track.coverUrl }
                 } else track.coverUrl
                 val thumbData = downloadThumb(albumUrl.replace("R500x500", "R300x300"), valid)
-                valid() && WeChatApis.interaction().media()?.shareMusicWithMetadata(
+                HLog.i("[AeonLab:Music] 封面处理完成 bytes=${thumbData?.size ?: 0}")
+                val result = valid() && WeChatApis.interaction().media()?.shareMusicWithMetadata(
                     talker, track.title, singer, track.landingUrl, track.playUrl,
                     track.lyric.ifBlank { "[99:99.99]暂无歌词" }, albumUrl, thumbData, settings.appId()) == true
+                HLog.i("[AeonLab:Music] 微信卡片接口返回 sent=$result")
+                result
             } else false
             val sentVoice = voice && valid() && sendTrackAsVoice(talker, track, valid)
             val error = when {

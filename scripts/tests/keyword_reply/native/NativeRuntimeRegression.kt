@@ -66,7 +66,7 @@ fun runRuntimeRegression():Int {
  } finally { routing.close() }
  // 图片跨会话隔离、图片解析器接线及关闭后不再识别。
  val visionSnapshot=org.json.JSONObject(routingSnapshot.toString())
- visionSnapshot.getJSONObject("raw").put("rai_vision_enabled","true").put("rai_vision_api_key","test")
+ visionSnapshot.getJSONObject("raw").put("rai_vision_enabled","true").put("rai_vision_api_key","test").put("rai_vision_keyword","这是什么,看看")
  val visionCalls=java.util.concurrent.atomic.AtomicInteger()
  val resolved=java.util.concurrent.atomic.AtomicInteger()
  val visionTexts=java.util.concurrent.CopyOnWriteArrayList<String>()
@@ -74,16 +74,20 @@ fun runRuntimeRegression():Int {
   KeywordReplyBotDispatcher(p,{Api.self},{request,_->visionTexts.add(request.input.content);"AI"},
    {_,_,valid->valid()},{_,_,_->false},{throw it})
  }, {path,valid-> if(valid()){verify(path=="/resolved/image.jpg");visionCalls.incrementAndGet();"一只猫"}else null},
- {resolved.incrementAndGet();"/resolved/image.jpg"})
+ {if(resolved.incrementAndGet()==1) "" else "/resolved/image.jpg"})
  try {
   verify(visionRuntime.install())
   Api.changes.emit(WeChatMessage(201,content="",text=false,image=true,imagePath="db-token"))
   verify(visionRuntime.awaitIdle() && resolved.get()==1 && visionCalls.get()==0)
   Api.changes.emit(WeChatMessage(202,talker="other",content="#这是什么"))
   verify(visionRuntime.awaitIdle() && visionCalls.get()==0)
+  Api.changes.emit(WeChatMessage(205,content="#今天天气"))
+  verify(visionRuntime.awaitIdle() && visionCalls.get()==0 && resolved.get()==1)
   Api.changes.emit(WeChatMessage(203,content="#这是什么"))
-  verify(visionRuntime.awaitIdle() && visionCalls.get()==1)
+  verify(visionRuntime.awaitIdle() && resolved.get()==2 && visionCalls.get()==1)
   verify(visionTexts.any {it.contains("一只猫") && it.contains("这是什么")})
+  Api.changes.emit(WeChatMessage(206,content="#这是什么"))
+  verify(visionRuntime.awaitIdle() && visionCalls.get()==1)
  } finally {visionRuntime.close()}
  Api.changes.emit(WeChatMessage(204,content="#看看"))
  verify(visionCalls.get()==1)

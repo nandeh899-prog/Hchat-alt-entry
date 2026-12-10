@@ -10,7 +10,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private enum class KeywordConfigRoute(val depth: Int) {
-    MAIN(0), RULE(1), BOT(1), STEP(2), CATEGORY(2), PROFILES(2), PROFILE(3), CONTACTS(3), FAVORITE(3), FILE(3), EMOJI(3)
+    MAIN(0), RULE(1), BOT(1), STEP(2), CATEGORY(2), VOICES(3), PROFILES(1), PROFILE(2), CONTACTS(3), FAVORITE(3), FILE(3), EMOJI(3)
 }
 
 /** 草稿与持久化分离。IO 生命周期绑定页面；保存期间的新编辑不会被旧保存结果覆盖。 */
@@ -33,6 +33,8 @@ internal fun KeywordReplyNativeSettingsPage(
     var profileName by remember { mutableStateOf("") }
     val mainList = rememberLazyListState()
     val botList = rememberLazyListState()
+    val categoryList = rememberLazyListState()
+    var voiceEngine by remember { mutableStateOf("online") }
     var category by remember { mutableStateOf("music") }
     val changed: () -> Unit = {
         model = model?.let { KeywordReplySettingsModel(it.toJson()) }
@@ -81,7 +83,7 @@ internal fun KeywordReplyNativeSettingsPage(
                 changed, save, onBack, { ruleIndex = it; route = KeywordConfigRoute.RULE },
                 { route = KeywordConfigRoute.BOT }, { field ->
                     pickField = field; pickerBack = KeywordConfigRoute.MAIN; route = KeywordConfigRoute.CONTACTS
-                })
+                }, { route = KeywordConfigRoute.PROFILES })
             KeywordConfigRoute.RULE -> KeywordReplyRuleEditorPage(draft, ruleIndex, changed,
                 { route = KeywordConfigRoute.MAIN }, { stepIndex = it; route = KeywordConfigRoute.STEP }, {
                     draft.removeRule(ruleIndex); changed(); route = KeywordConfigRoute.MAIN
@@ -102,11 +104,13 @@ internal fun KeywordReplyNativeSettingsPage(
             KeywordConfigRoute.BOT -> KeywordReplyBotEditorPage(draft, changed,
                 { route = KeywordConfigRoute.MAIN }, { route = KeywordConfigRoute.PROFILES },
                 { category = it; route = KeywordConfigRoute.CATEGORY }, botList)
-            KeywordConfigRoute.CATEGORY -> KeywordReplyBotCategoryPage(draft, category, changed, { route = KeywordConfigRoute.BOT })
+            KeywordConfigRoute.CATEGORY -> KeywordReplyBotCategoryPage(draft, category, changed, { route = KeywordConfigRoute.BOT },
+                { voiceEngine = it; route = KeywordConfigRoute.VOICES }, categoryList)
+            KeywordConfigRoute.VOICES -> KeywordReplyVoicePickerPage(draft, voiceEngine, changed, { route = KeywordConfigRoute.CATEGORY })
             KeywordConfigRoute.PROFILES -> KeywordReplyProfileListPage(draft,
                 { profileName = it; route = KeywordConfigRoute.PROFILE }, {
                     profileName = draft.addAiProfile(); changed(); route = KeywordConfigRoute.PROFILE
-                }, { route = KeywordConfigRoute.BOT })
+                }, { route = KeywordConfigRoute.MAIN })
             KeywordConfigRoute.PROFILE -> KeywordReplyAiProfilePage(draft, profileName, changed,
                 { route = KeywordConfigRoute.PROFILES }, {
                     runCatching { draft.removeAiProfile(profileName) }.fold({

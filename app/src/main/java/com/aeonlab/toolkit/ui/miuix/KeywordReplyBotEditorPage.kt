@@ -37,8 +37,8 @@ internal fun KeywordReplyBotEditorPage(
                     InsetDivider()
                     val names = model.aiProfileNames()
                     if (names.isNotEmpty()) {
-                        PopupChoiceRow(title = "文本 AI 档案", summary = "快捷提问与群聊共用此接口配置",
-                            options = names.map { PopupChoice(it, it) }, currentValue = model.textAiProfile(),
+                        PopupChoiceRow(title = "文本 AI 档案", summary = names.firstOrNull { it == model.textAiProfile() }?.let { model.aiProfile(it).optString("botName").ifBlank { it } } ?: "请选择文本 AI 档案",
+                            options = names.map { PopupChoice(model.aiProfile(it).optString("botName").ifBlank { it }, it) }, currentValue = model.textAiProfile(),
                             onValueChanged = { model.setTextAiProfile(it); onChanged() })
                         InsetDivider()
                     }

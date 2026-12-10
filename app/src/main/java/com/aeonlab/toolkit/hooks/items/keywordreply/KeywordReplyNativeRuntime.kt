@@ -55,7 +55,7 @@ internal class KeywordReplyNativeRuntime(
     private val bot: KeywordReplyBotDispatcher? = if (config.getProperty("kr_bot_enable", "false").equals("true", true)) {
         botFactory?.invoke(host, snapshot, config)
     } else null
-    private data class RecentImage(val path: String, val time: Long)
+    private data class RecentImage(val path: String, val time: Long, val imageMessageId: Long, val sender: String, val message: WeChatMessage)
     private val images = java.util.concurrent.ConcurrentHashMap<Triple<String, String, String>, RecentImage>()
     private val visionQueue = java.util.concurrent.ThreadPoolExecutor(1, 1, 0L,
         java.util.concurrent.TimeUnit.MILLISECONDS, java.util.concurrent.ArrayBlockingQueue<Runnable>(16),
@@ -88,11 +88,10 @@ internal class KeywordReplyNativeRuntime(
         if (message.isImage()) {
             if (!KeywordReplyVisionPolicy.enabled(config) || visionDescribe == null || bot == null) return
             val path = imageResolve(message)
-            if (path.isBlank()) { diagnose("图片路径尚未就绪"); return }
             val now = System.currentTimeMillis()
             images.entries.removeIf { now - it.value.time > 120_000L }
             if (images.size >= 64) images.keys.firstOrNull()?.let { images.remove(it) }
-            images[Triple(self, message.talker, message.getSendTalker())] = RecentImage(path, now)
+            images[Triple(self, message.talker, message.getSendTalker())] = RecentImage(path, now, message.msgId, message.getSendTalker(), message)
             diagnose("图片已缓存待提问")
             return
         }
@@ -120,14 +119,23 @@ internal class KeywordReplyNativeRuntime(
         when (result) {
             KeywordReplyIngress.Result.NO_MATCH, KeywordReplyIngress.Result.MATCH_FAILED -> {
                 val recent = images[Triple(self, input.talker, message.getSendTalker())]
+                val requested = KeywordReplyVisionPolicy.keywordHit(input.content, config)
                 if (recent != null && System.currentTimeMillis() - recent.time in 0L..120_000L &&
-                    KeywordReplyVisionPolicy.enabled(config) && visionDescribe != null && permitted(input)) {
+                    KeywordReplyVisionPolicy.enabled(config) && visionDescribe != null && requested && permitted(input)) {
+                    val imageKey = Triple(self, input.talker, message.getSendTalker())
+                    if (!images.remove(imageKey, recent)) return
                     try {
                         visionQueue.execute {
                             val valid = { alive.get() && enabled() && account() == self && permitted(input) }
                             if (valid()) {
-                                val description = runCatching { visionDescribe?.invoke(recent.path, valid) }
-                                    .onFailure { HLog.e("[AeonLab:KeywordReply] 识图执行失败", it) }.getOrNull()
+                                val description = runCatching {
+                                    val imagePath = recent.path.ifBlank { imageResolve(recent.message) }
+                                    if (imagePath.isBlank()) {
+                                        diagnose("图片本地路径仍未就绪")
+                                        if (valid()) images.putIfAbsent(imageKey, recent)
+                                        null
+                                    } else visionDescribe?.invoke(imagePath, valid)
+                                }.onFailure { HLog.e("[AeonLab:KeywordReply] 识图执行失败", it) }.getOrNull()
                                 if (valid()) {
                                     val combined = if (description.isNullOrBlank()) input else input.copy(
                                         content = KeywordReplyVisionPolicy.merge(input.content, description))
@@ -136,8 +144,12 @@ internal class KeywordReplyNativeRuntime(
                             }
                         }
                         return
-                    } catch (_: java.util.concurrent.RejectedExecutionException) { diagnose("识图队列已满或关闭") }
+                    } catch (_: java.util.concurrent.RejectedExecutionException) {
+                        if (alive.get()) images.putIfAbsent(imageKey, recent)
+                        diagnose("识图队列已满或关闭")
+                    }
                 }
+                if (recent != null && KeywordReplyVisionPolicy.enabled(config) && !requested) diagnose("近期图片存在但文本未命中识图触发词")
                 val botResult = bot?.receive(input) { alive.get() && enabled() && account() == self &&
                     permitted(input) }
                 diagnose("机器人入口=${botResult ?: "关闭"}")

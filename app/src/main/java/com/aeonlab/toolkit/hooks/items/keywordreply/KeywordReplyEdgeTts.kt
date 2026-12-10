@@ -119,14 +119,14 @@ internal object KeywordReplyEdgeTts {
         }
     }
 
-    private fun sendText(output: java.io.OutputStream, payload: String) {
+    internal fun sendText(output: java.io.OutputStream, payload: String) {
         val data = payload.toByteArray(Charsets.UTF_8)
         output.write(0x81)
         when {
-            data.size < 126 -> output.write(data.size)
-            data.size < 65536 -> { output.write(126); output.write(data.size shr 8); output.write(data.size and 255) }
+            data.size < 126 -> output.write(data.size or 0x80)
+            data.size < 65536 -> { output.write(126 or 0x80); output.write(data.size shr 8); output.write(data.size and 255) }
             else -> {
-                output.write(127)
+                output.write(127 or 0x80)
                 for (shift in intArrayOf(56, 48, 40, 32, 24, 16, 8, 0)) output.write((data.size.toLong() shr shift).toInt() and 255)
             }
         }

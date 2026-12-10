@@ -8,12 +8,13 @@ import com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplySettingsModel
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 @Composable
 internal fun KeywordReplyBotCategoryPage(model: KeywordReplySettingsModel, category: String,
-    onChanged: () -> Unit, onBack: () -> Unit) {
+    onChanged: () -> Unit, onBack: () -> Unit, onVoices: (String) -> Unit,
+    listState: androidx.compose.foundation.lazy.LazyListState) {
     val title = when(category) { "music" -> "点歌设置"; "tts" -> "语音与 TTS"; "vision" -> "识图设置"; else -> "表情设置" }
     val scroll = MiuixScrollBehavior()
     PageScaffold(title = title, largeTitle = title, scrollBehavior = scroll, onBack = onBack,
         bottomBar = { BottomActionBar("返回", onBack) }) { padding ->
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = padding.calculateTopPadding() + 8.dp,
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(top = padding.calculateTopPadding() + 8.dp,
             bottom = padding.calculateBottomPadding() + 84.dp)) {
             item { SettingsCard {
                 when(category) {
@@ -26,7 +27,7 @@ internal fun KeywordReplyBotCategoryPage(model: KeywordReplySettingsModel, categ
                             KeywordReplyGirlSettingsRows(model, onChanged)
                         }
                     }
-                    "tts" -> KeywordReplyTtsSettingsRows(model, onChanged)
+                    "tts" -> KeywordReplyTtsSettingsRows(model, onChanged, onVoices)
                     "vision" -> KeywordReplyVisionSettingsRows(model, onChanged)
                     else -> KeywordReplyEmojiSettingsRows(model, onChanged)
                 }
