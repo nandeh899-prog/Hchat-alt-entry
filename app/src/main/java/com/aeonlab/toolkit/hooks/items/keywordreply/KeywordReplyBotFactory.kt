@@ -11,8 +11,14 @@ import java.util.Properties
 /** 生产机器人装配：AI 传输、六平台音乐、语音、表情与文本发送都复用既有原生实现。 */
 internal object KeywordReplyBotFactory {
     fun create(context: Context, snapshot: JSONObject, config: Properties): KeywordReplyBotDispatcher? {
+        // 提问音频与回复共用引擎配置；即使关闭语音回复，小智长文本仍需要音频输入。
+        val inputConfig = Properties().apply { putAll(config); setProperty("rai_tts_voice_reply", "true") }
+        val inputTts = KeywordReplyTtsPolicy.plan(inputConfig)?.let { KeywordReplyTts(context, it) }
         val ai = KeywordReplyBotAi(snapshot) { talker, purpose, question, valid ->
-            com.aeonlab.toolkit.hooks.items.autoreply.AutoReplyRuntime.requestKeywordXiaozhiText(context, talker, purpose, question, valid)
+            com.aeonlab.toolkit.hooks.items.autoreply.AutoReplyRuntime.requestKeywordXiaozhiText(
+                context, talker, purpose, question, valid, questionAudio = { text, active ->
+                    inputTts?.synthesize(text, active, preserveText = true)
+                })
         }
         val music = KeywordReplyMusic(context, MusicService(context), config)
         val sender = { input: KeywordReplyPolicy.Input, text: String, valid: () -> Boolean ->

@@ -495,9 +495,10 @@ object AutoReplyRuntime {
 
     /** 关键词机器人复用小智配置；仅返回文本，本地音乐发送仍由关键词 Dispatcher 统一处理。 */
     internal fun requestKeywordXiaozhiText(context: Context, talker: String, purpose: String,
-        question: String, valid: () -> Boolean): String {
+        question: String, valid: () -> Boolean,
+        questionAudio: ((String, () -> Boolean) -> File?)? = null): String {
         if (!valid()) return ""
-        val reply = requestXiaozhiReply(context, talker, question, valid = valid, keywordScope = purpose)
+        val reply = requestXiaozhiReply(context, talker, question, valid = valid, keywordScope = purpose, questionAudio = questionAudio)
         return if (valid()) reply.text else ""
     }
     private fun requestXiaozhiReply(
@@ -506,7 +507,8 @@ object AutoReplyRuntime {
         question: String,
         forceVoice: Boolean = false,
         valid: () -> Boolean = { true },
-        keywordScope: String = ""
+        keywordScope: String = "",
+        questionAudio: ((String, () -> Boolean) -> File?)? = null
     ): XiaozhiReply {
         if (!valid()) return XiaozhiReply()
         val stored = AutoReplySettings(context).xiaozhiConfig()
@@ -613,7 +615,10 @@ object AutoReplyRuntime {
                     config,
                     ttsStarted,
                     finished,
-                    fallbackRef
+                    fallbackRef,
+                    questionAudio = questionAudio,
+                    valid = valid,
+                    inputFailed = { finish(closeSocket = true) }
                 )
             },
             onText = text@ { webSocket, obj ->
@@ -1020,28 +1025,52 @@ object AutoReplyRuntime {
         config: AutoReplyXiaozhiConfig,
         ttsStarted: AtomicBoolean,
         finished: AtomicBoolean,
-        fallbackRef: AtomicReference<ScheduledFuture<*>?>
+        fallbackRef: AtomicReference<ScheduledFuture<*>?>,
+        questionAudio: ((String, () -> Boolean) -> File?)? = null,
+        valid: () -> Boolean = { true },
+        inputFailed: () -> Unit = {}
     ) {
         fallbackRef.getAndSet(null)?.cancel(false)
-        if (finished.get() || ttsStarted.get()) return
+        if (!valid() || finished.get() || ttsStarted.get()) return
         if (question.length <= XIAOZHI_WAKE_TEXT_MAX_LENGTH) {
             webSocket.send(xiaozhiDetectPayload(sessionId, question, config).toString())
             return
         }
         val future = scheduler.schedule({
-            if (finished.get() || ttsStarted.get()) return@schedule
-            val frames = synthesizeQuestionOpusFrames(context, question)
+            val active = { valid() && !finished.get() && !ttsStarted.get() }
+            if (!active()) return@schedule
+            val frames = if (questionAudio == null) synthesizeQuestionOpusFrames(context, question)
+                else synthesizeConfiguredQuestionOpusFrames(question, questionAudio, active)
+            if (!active()) return@schedule
             if (frames.isEmpty()) {
                 HLog.e("$TAG 小智AI长文本输入音频为空: questionLen=${question.length}")
+                inputFailed()
                 return@schedule
             }
             webSocket.send(xiaozhiListenStatePayload(sessionId, "start", config).toString())
-            frames.forEach { frame -> webSocket.send(ByteString.of(*frame)) }
-            webSocket.send(xiaozhiListenStatePayload(sessionId, "stop", config).toString())
+            for (frame in frames) {
+                if (!active()) return@schedule
+                webSocket.send(ByteString.of(*frame))
+            }
+            if (active()) webSocket.send(xiaozhiListenStatePayload(sessionId, "stop", config).toString())
         }, 0L, TimeUnit.MILLISECONDS)
         fallbackRef.set(future)
     }
 
+    private fun synthesizeConfiguredQuestionOpusFrames(question: String,
+        synthesize: (String, () -> Boolean) -> File?, valid: () -> Boolean): List<ByteArray> = try {
+        val pcm = XiaozhiQuestionAudio.pcm16k(question, valid, synthesize) { audio, target ->
+            val decoded = AacCodec.autoToMonoPcmWithInfo(audio.absolutePath, target.absolutePath,
+                SilkCodec(), XIAOZHI_SILK_SAMPLE_RATE)
+            check(decoded.code == 0) { "小智提问音频解码失败: code=${decoded.code}" }
+            decoded.sampleRate
+        }
+        if (!valid() || pcm.isEmpty()) emptyList() else encodePcmToOpusFrames(pcm,
+            XIAOZHI_INPUT_SAMPLE_RATE, XIAOZHI_INPUT_CHANNELS, XIAOZHI_INPUT_FRAME_DURATION_MS)
+    } catch (error: Exception) {
+        HLog.e("$TAG 小智配置TTS提问音频失败", error)
+        emptyList()
+    }
     private fun synthesizeQuestionOpusFrames(context: Context, question: String): List<ByteArray> {
         val dir = File(context.cacheDir, "aeonlab_xiaozhi_question").apply { mkdirs() }
         val wavFile = File.createTempFile("question_", ".wav", dir)

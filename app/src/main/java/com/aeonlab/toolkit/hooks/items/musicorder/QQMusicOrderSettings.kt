@@ -27,7 +27,8 @@ class QQMusicOrderSettings(context: Context?) {
 
     private fun splitTriggers(value: String): List<String> = value.split(',', '，', '\n').map(String::trim).filter(String::isNotEmpty).distinct()
     fun cardTriggers(): List<String> = splitTriggers(string(KEY_CARD_TRIGGERS, "")).ifEmpty { triggers() }
-    fun voiceTriggers(): List<String> = splitTriggers(string(KEY_VOICE_TRIGGERS, "")).ifEmpty { triggers() }
+    /** 语音触发词独立配置；未配置时只认默认语音指令，不能回退成通用触发词，否则卡片指令会被判成语音。 */
+    fun voiceTriggers(): List<String> = splitTriggers(string(KEY_VOICE_TRIGGERS, "")).ifEmpty { listOf(DEFAULT_VOICE_TRIGGERS) }
     fun triggers(): List<String> = splitTriggers(string(KEY_TRIGGERS, DEFAULT_TRIGGERS)).ifEmpty { listOf(DEFAULT_TRIGGERS) }
 
     fun allowedTalkers(): Set<String> = parseStringSet(string(KEY_ALLOWED_TALKERS, ""))
@@ -69,6 +70,7 @@ class QQMusicOrderSettings(context: Context?) {
         const val DEFAULT_SINGER = ""
         const val DEFAULT_APP_ID = "wx485a97c844086dc9"
         const val DEFAULT_TRIGGERS = "点歌"
+        const val DEFAULT_VOICE_TRIGGERS = "语音点歌"
         const val DEFAULT_REPLACE_COVER_WITH_AVATAR = false
         const val DEFAULT_REPLACE_SINGER_WITH_NICKNAME = false
 

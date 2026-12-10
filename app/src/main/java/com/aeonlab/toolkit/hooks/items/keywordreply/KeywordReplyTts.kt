@@ -23,9 +23,9 @@ internal class KeywordReplyTts(context: Context, private val plan: KeywordReplyT
         .readTimeout(60, TimeUnit.SECONDS).callTimeout(90, TimeUnit.SECONDS).build()
     private fun directory() = File(host.cacheDir, "keyword_reply_tts").apply { check(isDirectory || mkdirs()) }
 
-    fun synthesize(text: String, valid: () -> Boolean): File? {
+    fun synthesize(text: String, valid: () -> Boolean, preserveText: Boolean = false): File? {
         failureMessage = ""
-        val plain = KeywordReplyTtsPolicy.speakable(text)
+        val plain = if (preserveText) text.trim() else KeywordReplyTtsPolicy.speakable(text)
         if (plain.isEmpty() || !valid()) return null
         val dir = File(directory(), java.util.UUID.randomUUID().toString()).apply { mkdirs() }
         var result: File? = null
@@ -48,7 +48,7 @@ internal class KeywordReplyTts(context: Context, private val plan: KeywordReplyT
             HLog.e("[AeonLab:KeywordReply] 语音合成失败", error)
             return null
         } finally {
-            if (result == null) dir.deleteRecursively()
+            if (result == null || !valid()) dir.deleteRecursively()
         }
     }
 
