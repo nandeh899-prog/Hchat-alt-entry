@@ -26,8 +26,8 @@ internal class KeywordReplyMusic(context: Context, private val service: MusicSer
         val voiceCommand = command.delivery == QQMusicOrderCommand.Delivery.VOICE
         com.aeonlab.toolkit.utils.HLog.i("[AeonLab:KeywordReply] 点歌共享服务开始 voice=$voiceCommand")
         val result = service.send(input.talker, input.sender, command.keyword,
-            card = if (voiceCommand) false else settings.sendAsCard(),
-            voice = if (voiceCommand) true else settings.sendAsVoice(),
+            card = !voiceCommand,
+            voice = voiceCommand,
             customSinger = command.customSinger, valid = valid)
         com.aeonlab.toolkit.utils.HLog.i("[AeonLab:KeywordReply] 点歌共享服务完成 sent=${result.sent}")
         if (!result.sent && result.error.isNotBlank() && valid()) {

@@ -17,11 +17,15 @@ compiler = [jar('org.jetbrains.kotlin', 'kotlin-compiler-embeddable', '2.4.0'), 
 deps = [stdlib, jar('org.json', 'json', '20240303'),
         '/root/work/kotlinlib/okhttp-4.12.0.jar', '/root/work/kotlinlib/okio-jvm-3.6.0.jar']
 base = ROOT/'app/src/main/java/com/aeonlab/toolkit/hooks/items/keywordreply'
-sources = [base/name for name in ['KeywordReplyVoiceCatalog.kt', 'KeywordReplyTtsVoices.kt', 'KeywordReplyFaVoices.kt', 'KeywordReplyEdgeTts.kt']]
+sources = [base/name for name in ['KeywordReplyVoiceCatalog.kt', 'KeywordReplyTtsVoices.kt', 'KeywordReplyFaVoices.kt', 'KeywordReplyEdgeTts.kt', 'KeywordReplyFaResponse.kt']]
 sources += [ROOT/'scripts/tests/keyword_reply/Log.kt', ROOT/'scripts/tests/keyword_reply/VoiceRegression.kt']
 
 env = dict(os.environ, PATH='/usr/bin:/bin', HOME='/root', TMPDIR='/tmp')
 with tempfile.TemporaryDirectory(prefix='keyword-voice-') as output:
+    subprocess.run(['javac', '-d', output, str(base/'KeywordReplyEdgeToken.java'),
+                    str(ROOT/'scripts/tests/keyword_reply/EdgeTokenRegression.java')], check=True, timeout=30)
+    subprocess.run(['java', '-cp', output, 'com.aeonlab.toolkit.hooks.items.keywordreply.EdgeTokenRegression'], check=True, timeout=10)
+    deps.append(output)
     artifact = str(Path(output)/'tests.jar')
     subprocess.run(['java', '-Xmx256m', '-cp', ':'.join(compiler), 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
                     '-no-stdlib', '-no-reflect', '-classpath', ':'.join(deps), '-d', artifact,

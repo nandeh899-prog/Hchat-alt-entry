@@ -493,13 +493,25 @@ object AutoReplyRuntime {
     private fun requestAi(talker: String, config: AutoReplyAiConfig, question: String): String =
         AiReplyService.request(WeChatApis.contact().account()?.selfWxId().orEmpty(), "auto_reply", talker, config, question)
 
+    /** 关键词机器人复用小智配置；仅返回文本，本地音乐发送仍由关键词 Dispatcher 统一处理。 */
+    internal fun requestKeywordXiaozhiText(context: Context, talker: String, purpose: String,
+        question: String, valid: () -> Boolean): String {
+        if (!valid()) return ""
+        val reply = requestXiaozhiReply(context, talker, question, valid = valid, keywordScope = purpose)
+        return if (valid()) reply.text else ""
+    }
     private fun requestXiaozhiReply(
         context: Context,
         talker: String,
         question: String,
-        forceVoice: Boolean = false
+        forceVoice: Boolean = false,
+        valid: () -> Boolean = { true },
+        keywordScope: String = ""
     ): XiaozhiReply {
-        val config = AutoReplySettings(context).xiaozhiConfig()
+        if (!valid()) return XiaozhiReply()
+        val stored = AutoReplySettings(context).xiaozhiConfig()
+        val config = if (keywordScope.isBlank()) stored else stored.copy(
+            mcpKugouEnabled = false, mcpBridgeEnabled = false, musicMcpEnabled = false)
         val collectVoice = forceVoice
         val serveUrl = config.serveUrl.trim()
         if (serveUrl.isBlank()) {
@@ -510,9 +522,9 @@ object AutoReplyRuntime {
         val musicEntered = musicGeneration.get()
         val musicTool = NativeMusicTool(MusicService(context), musicAccount,
             currentAccount = { WeChatApis.contact().account()?.selfWxId().orEmpty() },
-            active = { musicGeneration.get() == musicEntered && AutoReplySettings(context).xiaozhiConfig().mcpKugouEnabled })
+            active = { valid() && keywordScope.isBlank() && musicGeneration.get() == musicEntered && AutoReplySettings(context).xiaozhiConfig().mcpKugouEnabled })
         val requestStartAt = System.currentTimeMillis()
-        val sessionKey = xiaozhiSessionKey(config, talker)
+        val sessionKey = xiaozhiSessionKey(config, if (keywordScope.isBlank()) talker else "$keywordScope:$talker")
         val sessionId = xiaozhiSessionId(sessionKey, talker)
         val actualQuestion = xiaozhiToolAwareQuestion(question, config)
         val mergeVoiceSegments = shouldMergeXiaozhiVoiceSegments(question, config)
@@ -589,7 +601,8 @@ object AutoReplyRuntime {
             }
         }
         socketRequest = XiaozhiSocketRequest(
-            onReady = { webSocket, audio ->
+            onReady = ready@ { webSocket, audio ->
+                if (!valid()) { finish(closeSocket = true); return@ready }
                 mcpBridgeForRequest?.touch()
                 applyAudioParams(audio)
                 sendXiaozhiQuestionInput(
@@ -603,7 +616,8 @@ object AutoReplyRuntime {
                     fallbackRef
                 )
             },
-            onText = { webSocket, obj ->
+            onText = text@ { webSocket, obj ->
+                if (!valid()) { finish(closeSocket = true); return@text }
                 mcpBridgeForRequest?.touch()
                 if (obj.optString("type") == "alert") {
                     finish(closeSocket = true)
@@ -611,7 +625,7 @@ object AutoReplyRuntime {
                     when (obj.optString("type")) {
                         "mcp" -> {
                             val payload = obj.optJSONObject("payload")
-                            val bridge = xiaozhiMcpBridgeRef.get()
+                            val bridge = if (mcpEnabledForRequest) xiaozhiMcpBridgeRef.get() else null
                             val responsePayload = bridge?.handleMcpPayload(payload, "main-ws")
                             if (responsePayload != null) {
                                 val replySessionId = obj.optString("session_id").ifBlank { sessionId }
@@ -677,7 +691,8 @@ object AutoReplyRuntime {
                     }
                 }
             },
-            onBytes = { bytes ->
+            onBytes = bytes@ { bytes ->
+                if (!valid()) { finish(closeSocket = true); return@bytes }
                 mcpBridgeForRequest?.touch()
                 if (receivingAudio.get()) appendAudio(bytes.toByteArray())
             },
@@ -695,12 +710,14 @@ object AutoReplyRuntime {
         )
         requestRef.set(socketRequest)
         return runCatching {
+            if (!valid()) return@runCatching XiaozhiReply()
             val socketSession = xiaozhiSocketSession(context, sessionKey, serveUrl, config, mcpEnabledForRequest)
             socketSessionRef.set(socketSession)
             socketSession.submit(socketRequest)
-            if (!latch.await(60, TimeUnit.SECONDS)) {
-                finish(closeSocket = true)
-            }
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60)
+            while (valid() && System.nanoTime() < deadline && !latch.await(200, TimeUnit.MILLISECONDS)) { /* bounded cancellation check */ }
+            if (!valid() || latch.count > 0) finish(closeSocket = true)
+            if (!valid()) return@runCatching XiaozhiReply()
             if (!textCompletedEarly.get()) {
                 socketSession.complete(socketRequest)
             }
@@ -741,6 +758,15 @@ object AutoReplyRuntime {
         }.getOrElse {
             HLog.e("$TAG 小智AI 请求失败: ${it.message}", it)
             XiaozhiReply()
+        }.also {
+            if (keywordScope.isNotBlank()) {
+                fallbackRef.getAndSet(null)?.cancel(false)
+                voiceStopRef.getAndSet(null)?.cancel(false)
+                socketSessionRef.get()?.let { session ->
+                    session.complete(socketRequest)
+                    session.close("keyword request completed")
+                }
+            }
         }
     }
 

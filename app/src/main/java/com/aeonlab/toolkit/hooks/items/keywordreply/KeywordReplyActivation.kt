@@ -46,7 +46,8 @@ internal object KeywordReplyActivation {
             raw.optString("rai_vision_api_key", "").isBlank()) {
             result += "识图已开启但缺少 API Key"
         }
-        if (raw.optString("kr_bot_enable", "false").equals("true", true)) {
+        if (raw.optString("kr_bot_enable", "false").equals("true", true) &&
+            !raw.optString("rai_use_xiaozhi", "false").equals("true", true)) {
             // 机器人已原生实现，但缺少可用 AI 档案时不能静默变成“只回规则”。
             val name = textProfileName(snapshot)
             val profile = snapshot.optJSONObject("aiProfiles")?.optJSONObject(name)

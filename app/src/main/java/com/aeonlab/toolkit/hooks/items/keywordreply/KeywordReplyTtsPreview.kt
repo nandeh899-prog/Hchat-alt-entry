@@ -48,9 +48,10 @@ internal object KeywordReplyTtsPreview {
             try {
                 val plan = KeywordReplyTtsPolicy.plan(snapshot)
                 if (plan == null) { notify(host, "请先填写密钥并开启语音回复", valid); return@execute }
-                val audio = KeywordReplyTts(host, plan).synthesize("你好，这是音色试听", valid)
+                val tts = KeywordReplyTts(host, plan)
+                val audio = tts.synthesize("你好，这是音色试听", valid)
                 file = audio
-                if (audio == null) { notify(host, "试听合成失败，请检查密钥、音色和网络", valid); return@execute }
+                if (audio == null) { notify(host, tts.failureMessage.ifBlank { "试听合成失败，请检查密钥、音色和网络" }, valid); return@execute }
                 if (!valid()) { cleanup(audio); return@execute }
                 val accepted = main.post {
                     if (!valid()) { cleanup(audio); return@post }

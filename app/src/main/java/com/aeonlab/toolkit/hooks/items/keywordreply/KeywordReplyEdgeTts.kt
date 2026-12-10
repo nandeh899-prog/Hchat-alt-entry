@@ -2,13 +2,11 @@ package com.aeonlab.toolkit.hooks.items.keywordreply
 
 import com.aeonlab.toolkit.utils.HLog
 import java.io.File
-import java.security.MessageDigest
 import java.util.Locale
 
 /** 微软 Edge 朗读接口：握手后发送 SSML 文本帧，按二进制帧拼接音频。 */
 internal object KeywordReplyEdgeTts {
     private const val TOKEN = "6A5AA1D4EAFF4E9FB37E23D68491D6F4"
-    private const val WIN_EPOCH = 11644473600L
     private const val CHROMIUM = "143.0.3650.75"
     private const val HOST = "speech.platform.bing.com"
     private const val PATH = "/consumer/speech/synthesize/readaloud/edge/v1?TrustedClientToken="
@@ -20,26 +18,29 @@ internal object KeywordReplyEdgeTts {
             socket.soTimeout = 30_000
             val ssl = ((javax.net.ssl.SSLSocketFactory.getDefault() as javax.net.ssl.SSLSocketFactory)
                 .createSocket(socket, HOST, 443, true) as javax.net.ssl.SSLSocket)
+            ssl.sslParameters = ssl.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
             ssl.startHandshake()
             val output = ssl.getOutputStream()
             val input = ssl.getInputStream()
             val key = java.util.Base64.getEncoder().encodeToString(ByteArray(16).also { java.security.SecureRandom().nextBytes(it) })
+            val connection = connectionId()
             val request = buildString {
-                append("GET ").append(PATH).append(TOKEN).append(" HTTP/1.1\r\n")
+                append("GET ").append(PATH).append(TOKEN)
+                    .append("&ConnectionId=").append(connection)
+                    .append("&Sec-MS-GEC=").append(KeywordReplyEdgeToken.generate(System.currentTimeMillis()))
+                    .append("&Sec-MS-GEC-Version=2-").append(CHROMIUM).append(" HTTP/1.1\r\n")
                 append("Host: ").append(HOST).append("\r\n")
                 append("Upgrade: websocket\r\nConnection: Upgrade\r\n")
                 append("Sec-WebSocket-Key: ").append(key).append("\r\n")
                 append("Sec-WebSocket-Version: 13\r\n")
-                append("Sec-MS-GEC: ").append(gec()).append("\r\n")
-                append("Sec-MS-GEC-Version: 1-").append(CHROMIUM).append("\r\n")
+                append("Cookie: muid=").append(connectionId().uppercase(Locale.ROOT)).append(";\r\n")
                 append("User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/")
                     .append(CHROMIUM).append(" Safari/537.36 Edg/").append(CHROMIUM).append("\r\n")
                 append("Origin: chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold\r\n\r\n")
             }
             output.write(request.toByteArray(Charsets.ISO_8859_1))
             output.flush()
-            if (!readHead(input)) return null
-            val connection = connectionId()
+            check(readHead(input)) { "微软语音握手失败，请检查网络和设备时间" }
             sendText(output, "Content-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n" +
                 "{\"context\":{\"synthesis\":{\"audio\":{\"metadataoptions\":{\"sentenceBoundaryEnabled\":\"false\"," +
                 "\"wordBoundaryEnabled\":\"false\"},\"outputFormat\":\"audio-24khz-48kbitrate-mono-mp3\"}}}}")
@@ -79,15 +80,6 @@ internal object KeywordReplyEdgeTts {
             "<voice name='$name'><prosody rate='+0%' pitch='+0Hz'>$escaped</prosody></voice></speak>"
     }
 
-    /** Sec-MS-GEC 由对齐到 5 分钟的 Windows 时间刻度与固定 token 拼接后取 SHA-256 大写十六进制。 */
-    private fun gec(): String {
-        var ticks = System.currentTimeMillis() / 1000L + WIN_EPOCH
-        ticks -= ticks % 300L
-        val raw = String.format(Locale.ROOT, "%.0f", ticks.toDouble() * 1e7) + TOKEN
-        return MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02X".format(it.toInt() and 255) }
-    }
-
     private fun connectionId(): String = java.util.UUID.randomUUID().toString().replace("-", "")
 
     private fun dateString(): String {
@@ -105,6 +97,7 @@ internal object KeywordReplyEdgeTts {
             head.append(line).append('\n')
             if (head.length > 8192) return false
         }
+        if (!head.startsWith("HTTP/1.1 101")) HLog.e("[AeonLab:KeywordReply] Edge 握手被拒绝：${head.lineSequence().firstOrNull()}")
         return head.startsWith("HTTP/1.1 101") || head.contains(" 101 ")
     }
 

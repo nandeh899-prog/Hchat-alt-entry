@@ -2,8 +2,8 @@ package com.aeonlab.toolkit.hooks.items.musicorder
 import android.content.Context
 class QQMusicOrderSettings(context: Context) {
  fun isEnabled() = enabled
- fun sendAsCard() = true
- fun sendAsVoice() = false
+ fun sendAsCard() = false
+ fun sendAsVoice() = true
  fun interceptOwnCommand() = true
  fun triggers() = listOf("点歌")
  fun cardTriggers() = listOf("点歌")

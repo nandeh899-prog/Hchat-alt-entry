@@ -64,11 +64,14 @@ fun runBotAiRegression(): Int {
             verify(replies == listOf("回答") && bodies.size == count + 1, "merge to real HTTP to send callback chain")
         }
         snapshot.getJSONObject("raw").put("rai_enable_girlfc_plugin","true")
+        snapshot.getJSONObject("raw").put("rai_girlfc_default", "true")
         val musicAi=KeywordReplyBotAi(snapshot)
         val musicItem=item.copy(question="请发一首女生翻唱的晴天")
         answer="{\"requested\":true,\"keyword\":\"晴天\",\"girl\":true,\"voice\":true}"
         verify(musicAi.musicCommand(musicItem){true}=="语音点歌 女生翻唱 晴天", "real HTTP intent produces playable girl command")
         verify(bodies.last().getJSONArray("messages").getJSONObject(0).getString("content").contains("JSON"), "music classification uses action prompt instead of persona")
+        answer="""{"requested":true,"keyword":"晴天","girl":false,"voice":false}"""
+        verify(musicAi.musicCommand(musicItem.copy(question="给我放一首晴天")){true}=="点歌 晴天", "girl default never upgrades card delivery")
         val beforeIntent=bodies.size
         verify(musicAi.musicCommand(item){true}==null && bodies.size==beforeIntent, "nonmusic chat does not make an extra AI request")
         verify(musicAi.musicCommand(musicItem){false}==null && bodies.size==beforeIntent, "canceled intent does not request")
@@ -76,6 +79,28 @@ fun runBotAiRegression(): Int {
         verify(musicAi.musicCommand(musicItem){true}==null, "AI decline never becomes music command")
         answer="malformed"
         verify(musicAi.musicCommand(musicItem){true}==null, "invalid real HTTP action rejected")
-    } finally {server.stop(0); workers.shutdownNow()}
+            val xSnapshot=JSONObject().put("raw",JSONObject().put("kr_bot_enable","true").put("rai_use_xiaozhi","true"))
+            .put("version", KeywordReplyLegacyConfig.VERSION).put("rules",JSONArray())
+        verify(KeywordReplyActivation.issues(xSnapshot).isEmpty(), "Xiaozhi needs no separate AI profile")
+        val calls=mutableListOf<Pair<String,String>>()
+        val xAi=KeywordReplyBotAi(xSnapshot) { _, purpose, question, valid ->
+            check(valid());calls.add(purpose to question)
+            when(purpose) { "keyword_music_intent" -> """{"requested":true,"keyword":"晴天","voice":false}"""; "keyword_emotion" -> "happy"; else -> "小智回答" }
+        }
+        val httpBefore=bodies.size
+        verify(xAi.request(item){true}=="小智回答", "Xiaozhi request without profile")
+        verify(calls.last().first=="keyword_chat" && calls.last().second.contains("成员甲"), "Xiaozhi receives named context")
+        verify(xAi.request(item.copy(direct=true)){true}=="小智回答" && calls.last().second.contains("300"), "Xiaozhi direct question prompt")
+        verify(xAi.musicCommand(musicItem){true}=="点歌 晴天" && calls.last().second.contains("只输出 JSON"), "Xiaozhi music intent routes through adapter")
+        verify(xAi.emotion(item){true}=="happy", "Xiaozhi emotion routes through adapter")
+        verify(bodies.size==httpBefore, "Xiaozhi never requests OpenAI endpoint")
+        val callsBefore=calls.size
+        verify(xAi.request(item){false}.isEmpty() && calls.size==callsBefore, "Xiaozhi cancel before request")
+        var stillValid=true
+        val late=KeywordReplyBotAi(xSnapshot){ _,_,_,_ -> stillValid=false; "晚到结果" }
+        verify(late.request(item){stillValid}.isEmpty(), "Xiaozhi drops canceled late result")
+        xSnapshot.getJSONObject("raw").put("rai_use_xiaozhi","false")
+        verify(KeywordReplyActivation.issues(xSnapshot).any {it.contains("AI 接口")}, "disabling Xiaozhi restores profile validation")
+} finally {server.stop(0); workers.shutdownNow()}
     return checks
 }

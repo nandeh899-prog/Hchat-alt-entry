@@ -236,7 +236,7 @@ internal class KeywordReplySettingsModel(source: JSONObject) {
             "kr_master", "kr_wl_mode", "kr_wl_friends", "kr_wl_groups", "kr_group_at_only",
             "kr_non_friend", "kr_bg_only", "kr_pc_cancel", "kr_time_enable", "kr_time_range",
             "kr_max_enable", "kr_max_daily", "kr_delay_enable", "kr_delay_range",
-            "kr_bot_enable", "rai_random_probability", "rai_context_length", "rai_enable_music_plugin",
+            "rai_use_xiaozhi", "kr_bot_enable", "rai_random_probability", "rai_context_length", "rai_enable_music_plugin",
             "card_music_commands", "rai_vision_enabled", "rai_tts_voice_reply", "rai_enable_emoji_plugin",
             "rai_enable_quote_reply", "rai_enable_girlfc_plugin", "kr_auto_at", "kr_sign", "kr_sign_enable",
             "rai_bot_custom_name", "rai_context_expire_minutes", "rai_quote_reply_probability",

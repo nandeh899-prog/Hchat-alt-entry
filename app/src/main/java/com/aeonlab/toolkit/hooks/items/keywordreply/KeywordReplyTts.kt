@@ -14,6 +14,8 @@ import java.util.concurrent.TimeUnit
 
 /** 返回的临时文件由调用方拥有；合成失败回退文本。 */
 internal class KeywordReplyTts(context: Context, private val plan: KeywordReplyTtsPolicy.Plan) {
+    var failureMessage: String = ""
+        private set
     private val host = context.applicationContext ?: context
     private val system = AndroidTtsFileSynthesizer(host)
     private val online = com.aeonlab.toolkit.hooks.items.textvoice.BiliTextVoiceClient()
@@ -22,6 +24,7 @@ internal class KeywordReplyTts(context: Context, private val plan: KeywordReplyT
     private fun directory() = File(host.cacheDir, "keyword_reply_tts").apply { check(isDirectory || mkdirs()) }
 
     fun synthesize(text: String, valid: () -> Boolean): File? {
+        failureMessage = ""
         val plain = KeywordReplyTtsPolicy.speakable(text)
         if (plain.isEmpty() || !valid()) return null
         val dir = File(directory(), java.util.UUID.randomUUID().toString()).apply { mkdirs() }
@@ -41,6 +44,7 @@ internal class KeywordReplyTts(context: Context, private val plan: KeywordReplyT
             if (!valid()) { result = null; return null }
             return result
         } catch (error: Exception) {
+            failureMessage = if (plan.engine == KeywordReplyTtsPolicy.Engine.FA && error is IllegalStateException) error.message.orEmpty() else "语音合成失败，请检查引擎配置与网络"
             HLog.e("[AeonLab:KeywordReply] 语音合成失败", error)
             return null
         } finally {
@@ -121,8 +125,7 @@ internal class KeywordReplyTts(context: Context, private val plan: KeywordReplyT
             "&text=" + encode(text) + "&apikey=" + encode(plan.token)
         val response = client.newCall(Request.Builder().url(url).get().build()).execute()
         val body = response.use { it.body?.string().orEmpty() }
-        if (!response.isSuccessful || body.isBlank()) return null
-        return runCatching { JSONObject(body).optString("url") }.getOrNull()?.takeIf(String::isNotBlank)
+        return KeywordReplyFaResponse.audioUrl(response.code, body)
     }
 
     private fun encode(value: String): String = java.net.URLEncoder.encode(value, "UTF-8")

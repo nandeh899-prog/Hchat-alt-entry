@@ -24,5 +24,18 @@ fun main() {
     check(fa.size == 2 && fa[1].id == "2" && fa[1].name == "懒羊羊")
     val ms = KeywordReplyVoiceCatalog.parseMicrosoft("""[{"ShortName":"zh-CN-XiaoxiaoNeural","Locale":"zh-CN","Gender":"Female"},{"ShortName":"zh-CN-liaoning-XiaobeiNeural","Locale":"zh-CN-liaoning","Gender":"Female"},{}]""")
     check(ms.size == 2 && ms[0].name == "晓晓（普通话女声）" && ms[1].name.contains("东北话"))
+    check(KeywordReplyFaResponse.audioUrl(200, """{"url":"https://example.com/voice.aac"}""") == "https://example.com/voice.aac")
+    for ((status, body) in listOf(403 to "{}", 200 to """{"code":"403","url":"https://example.com/a.aac"}""",
+        200 to """{"url":"https://example.com/秘钥错误.aac"}""", 200 to "{}", 500 to "{}")) {
+        check(runCatching { KeywordReplyFaResponse.audioUrl(status, body) }.isFailure)
+    }
+    if (System.getenv("KEYWORD_EDGE_LIVE_TEST") == "1") {
+        val file = java.io.File.createTempFile("keyword-edge-", ".mp3")
+        try {
+            check(KeywordReplyEdgeTts.synthesize("你好，这是语音合成测试", "zh-CN-XiaoxiaoNeural", file) { true } != null)
+            check(file.length() > 1024) { "No playable-sized Edge audio" }
+            println("Edge live synthesis received ${file.length()} audio bytes")
+        } finally { file.delete() }
+    }
     println("Voice catalog and WebSocket boundary regression passed")
 }

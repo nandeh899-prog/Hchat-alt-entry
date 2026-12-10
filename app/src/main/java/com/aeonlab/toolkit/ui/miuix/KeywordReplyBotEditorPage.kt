@@ -31,19 +31,25 @@ internal fun KeywordReplyBotEditorPage(
                 bottom = padding.calculateBottomPadding() + 84.dp)) {
             item { SmallTitle(text = "AI 机器人") }
             item { SettingsCard {
-                SwitchRow(model.rawBool("kr_bot_enable"), "启用机器人", "使用所选 AI 档案响应消息") {
+                SwitchRow(model.rawBool("kr_bot_enable"), "启用机器人", "使用 AI 档案或模块内置小智响应消息") {
                     model.setRawBool("kr_bot_enable", it); onChanged()
                 }
                 if (model.rawBool("kr_bot_enable")) {
                     InsetDivider()
-                    val names = model.aiProfileNames()
-                    if (names.isNotEmpty()) {
-                        PopupChoiceRow(title = "文本 AI 档案", summary = names.firstOrNull { it == model.textAiProfile() }?.let { model.aiProfile(it).optString("botName").ifBlank { it } } ?: "请选择文本 AI 档案",
-                            options = names.map { PopupChoice(model.aiProfile(it).optString("botName").ifBlank { it }, it) }, currentValue = model.textAiProfile(),
-                            onValueChanged = { model.setTextAiProfile(it); onChanged() })
-                        InsetDivider()
+                    SwitchRow(model.rawBool("rai_use_xiaozhi"), "调用模块内置小智 AI", "复用模块小智的地址、登录态和智能体；无需另配 AI 档案，语音沿用本页 TTS 设置") {
+                        model.setRawBool("rai_use_xiaozhi", it); onChanged()
                     }
-                    ActionRow("管理 AI 档案", "设置接口地址、模型及密钥", onManageProfiles)
+                    if (!model.rawBool("rai_use_xiaozhi")) {
+                        InsetDivider()
+                        val names = model.aiProfileNames()
+                        if (names.isNotEmpty()) {
+                            PopupChoiceRow(title = "文本 AI 档案", summary = names.firstOrNull { it == model.textAiProfile() }?.let { model.aiProfile(it).optString("botName").ifBlank { it } } ?: "请选择文本 AI 档案",
+                                options = names.map { PopupChoice(model.aiProfile(it).optString("botName").ifBlank { it }, it) }, currentValue = model.textAiProfile(),
+                                onValueChanged = { model.setTextAiProfile(it); onChanged() })
+                            InsetDivider()
+                        }
+                        ActionRow("管理 AI 档案", "设置接口地址、模型及密钥", onManageProfiles)
+                    }
                     InsetDivider()
                     SwitchRow(model.rawBool("rai_enable_quote_reply"), "引用回复", "普通机器人回复按概率引用原消息，快捷提问保持文本") {
                         model.setRawBool("rai_enable_quote_reply", it); onChanged()

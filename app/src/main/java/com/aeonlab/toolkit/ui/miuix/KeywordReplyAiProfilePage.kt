@@ -1,6 +1,11 @@
 package com.aeonlab.toolkit.ui.miuix
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.sp
+import top.yukonga.miuix.kmp.basic.Text
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.*
@@ -49,8 +54,14 @@ internal fun KeywordReplyAiProfilePage(
                 SmallTitle(text = "API 密钥")
                 BasicTextField(value = profile.optString("apiKey"), singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
-                    textStyle = TextStyle(color = MiuixTheme.colorScheme.onSurface),
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    textStyle = TextStyle(color = MiuixTheme.colorScheme.onSurface, fontSize = 14.sp),
+                    decorationBox = { field -> Box {
+                        if (profile.optString("apiKey").isBlank()) Text("请输入 API 密钥", color = MiuixTheme.colorScheme.onSurfaceVariantSummary, fontSize = 14.sp)
+                        field()
+                    } },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
+                        .clip(RoundedCornerShape(10.dp)).background(MiuixTheme.colorScheme.secondaryVariant)
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
                     onValueChange = { model.setAiField(name, "apiKey", it); onChanged() })
                 InsetDivider()
                 InputRow("模型", "填写服务提供的完整模型名称", profile.optString("modelName")) {

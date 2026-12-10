@@ -11,7 +11,9 @@ import java.util.Properties
 /** 生产机器人装配：AI 传输、六平台音乐、语音、表情与文本发送都复用既有原生实现。 */
 internal object KeywordReplyBotFactory {
     fun create(context: Context, snapshot: JSONObject, config: Properties): KeywordReplyBotDispatcher? {
-        val ai = KeywordReplyBotAi(snapshot)
+        val ai = KeywordReplyBotAi(snapshot) { talker, purpose, question, valid ->
+            com.aeonlab.toolkit.hooks.items.autoreply.AutoReplyRuntime.requestKeywordXiaozhiText(context, talker, purpose, question, valid)
+        }
         val music = KeywordReplyMusic(context, MusicService(context), config)
         val sender = { input: KeywordReplyPolicy.Input, text: String, valid: () -> Boolean ->
             KeywordReplySender(context, input, config).send("text", text, valid)
