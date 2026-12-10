@@ -20,11 +20,12 @@ internal fun KeywordReplyBotEditorPage(
     onBack: () -> Unit,
     onManageProfiles: () -> Unit,
     onCategory: (String) -> Unit,
-    list: androidx.compose.foundation.lazy.LazyListState
+    list: androidx.compose.foundation.lazy.LazyListState,
+    onSave: () -> Unit, busy: Boolean
 ) {
     val scroll = MiuixScrollBehavior()
     PageScaffold(title = "机器人设置", largeTitle = "机器人设置", scrollBehavior = scroll,
-        onBack = onBack, bottomBar = { BottomActionBar("返回", onBack) }) { padding ->
+        onBack = onBack, bottomBar = { BottomActionBar(if (busy) "保存中" else "保存", { if (!busy) onSave() }, secondaryText = "返回", onSecondaryClick = onBack) }) { padding ->
         LazyColumn(modifier = Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection), state = list,
             contentPadding = PaddingValues(top = padding.calculateTopPadding() + 8.dp,
                 bottom = padding.calculateBottomPadding() + 84.dp)) {

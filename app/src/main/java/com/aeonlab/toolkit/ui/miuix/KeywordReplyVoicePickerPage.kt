@@ -5,6 +5,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -65,21 +66,26 @@ internal fun KeywordReplyVoicePickerPage(model: KeywordReplySettingsModel, engin
             } }
             items(filtered, key = { it.id }) { voice ->
                 SettingsCard {
-                    ActionRow((if (model.rawString(field) == voice.id) "已选 · " else "") + voice.name, voice.id) {
-                        model.setRaw(field, voice.id)
-                        model.setRaw(field + "_label", voice.name)
-                        onChanged()
-                    }
-                    InsetDivider()
-                    ActionRow("试听", voice.name) {
-                        val config = java.util.Properties().apply {
-                            model.raw.keys().forEach { setProperty(it, model.raw.getString(it)) }
-                            setProperty(field, voice.id)
-                            setProperty("rai_tts_voice_reply", "true")
-                            setProperty("rai_tts_module_online", (engine == "online").toString())
-                            if (engine != "online") setProperty("rai_tts_engine", engine)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) {
+                            ActionRow((if (model.rawString(field) == voice.id) "已选 · " else "") + voice.name, voice.id) {
+                                model.setRaw(field, voice.id)
+                                model.setRaw(field + "_label", voice.name)
+                                onChanged()
+                            }
                         }
-                        KeywordReplyTtsPreview.preview(context, config)
+                        Box(Modifier.width(88.dp)) {
+                            ActionRow("试听", "") {
+                                val config = java.util.Properties().apply {
+                                    model.raw.keys().forEach { setProperty(it, model.raw.getString(it)) }
+                                    setProperty(field, voice.id)
+                                    setProperty("rai_tts_voice_reply", "true")
+                                    setProperty("rai_tts_module_online", (engine == "online").toString())
+                                    if (engine != "online") setProperty("rai_tts_engine", engine)
+                                }
+                                KeywordReplyTtsPreview.preview(context, config)
+                            }
+                        }
                     }
                 }
             }

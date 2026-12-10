@@ -15,6 +15,7 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 @Composable
 internal fun KeywordReplyMiuixPage(context: Context, provider: FeatureSettingsProvider, onBack: () -> Unit) {
     var showEditor by remember { mutableStateOf(false) }
+    var botEntry by remember { mutableStateOf(false) }
     val sp = remember { AeonLabStorage.preferences(context, KeywordReplyRuntime.PREFS) }
     var enabled by remember { mutableStateOf(sp.getBoolean(KeywordReplyRuntime.ENABLE, false)) }
     var busy by remember { mutableStateOf(false) }
@@ -28,7 +29,7 @@ internal fun KeywordReplyMiuixPage(context: Context, provider: FeatureSettingsPr
             try {
                 val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { KeywordReplyRuntime.prepareMigration() }
                 migrationStatus = result.fold({ preview ->
-                    if (preview == null) "尚无旧配置，请先在规则与机器人设置中保存配置"
+                    if (preview == null) "尚无旧配置，请先在规则或机器人页面保存配置"
                     else "已备份：${preview.rules} 条规则、${preview.aiProfiles} 个 AI 配置、${preview.issues} 项待适配内容"
                 }, { error -> "预检失败：${error.message ?: "未知错误"}" })
             } finally { busy = false }
@@ -48,7 +49,7 @@ internal fun KeywordReplyMiuixPage(context: Context, provider: FeatureSettingsPr
     }
     SettingsRouteTransition(showEditor, label = "KeywordReplyEditor", depthOf = { if (it) 1 else 0 }) { editing ->
     if (editing) {
-        KeywordReplyNativeSettingsPage(context, onBack = { showEditor = false }, onSaved = {
+        KeywordReplyNativeSettingsPage(context, startWithBot = botEntry, onBack = { showEditor = false }, onSaved = {
             // 配置保存后立即重载，避免用户必须重启微信才能让新 AI/规则生效。
             if (enabled) revision++
         })
@@ -70,8 +71,12 @@ internal fun KeywordReplyMiuixPage(context: Context, provider: FeatureSettingsPr
                 }
                 if (enabled) {
                     InsetDivider()
-                    ActionRow("规则与机器人设置", if (busy) "引擎加载中" else "规则、权限、回复内容、AI 与点歌") {
-                        if (!busy) showEditor = true
+                    ActionRow("规则", "规则、权限与回复内容") {
+                        if (!busy) { botEntry = false; showEditor = true }
+                    }
+                    InsetDivider()
+                    ActionRow("机器人", "AI 档案、上下文、点歌、识图与语音") {
+                        if (!busy) { botEntry = true; showEditor = true }
                     }
                 }
                 InsetDivider()

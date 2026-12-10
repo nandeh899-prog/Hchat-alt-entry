@@ -131,6 +131,7 @@ fun main() {
     checks += runBotDispatcherRegression()
     checks += runConfigStoreRegression()
     checks += runSettingsModelRegression()
+    checks += runVoiceSelectionRegression()
     checks += runBotReplyRegression()
     CapabilityRegression.run()
     checks += CapabilityRegression.passed()

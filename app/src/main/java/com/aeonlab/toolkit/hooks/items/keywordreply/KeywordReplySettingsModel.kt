@@ -232,6 +232,7 @@ internal class KeywordReplySettingsModel(source: JSONObject) {
         private val RULE_TEXT_KEYS = setOf("name", "keyword", "excludedKeywords")
         /** 设置页允许编辑的旧配置键；其余键原样保留，不做隐式改写。 */
         val RAW_KEYS = setOf(
+            "rai_tts_online_voice_label", "rai_tts_ws_vid_label", "rai_tts_fa_vid_label", "rai_tts_ms_vid_label", "rai_tts_ws_voice_label",
             "kr_master", "kr_wl_mode", "kr_wl_friends", "kr_wl_groups", "kr_group_at_only",
             "kr_non_friend", "kr_bg_only", "kr_pc_cancel", "kr_time_enable", "kr_time_range",
             "kr_max_enable", "kr_max_daily", "kr_delay_enable", "kr_delay_range",
