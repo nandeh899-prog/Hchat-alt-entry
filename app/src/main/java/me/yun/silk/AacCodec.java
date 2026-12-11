@@ -321,8 +321,9 @@ public class AacCodec {
                 if (Thread.currentThread().isInterrupted()) {
                     return new DecodeResult(-804, new AudioInfo(outputSampleRate, 1));
                 }
-                if (!sawInputEOS) {
-                    int inputBufferIndex = codec.dequeueInputBuffer(TIMEOUT_US);
+                boolean queuedInput = false;
+                for (int fed = 0; fed < 16 && !sawInputEOS; fed++) {
+                    int inputBufferIndex = codec.dequeueInputBuffer(0);
                     if (inputBufferIndex >= 0) {
                         ByteBuffer inputBuffer = inputBuffers[inputBufferIndex];
                         inputBuffer.clear();
@@ -334,11 +335,12 @@ public class AacCodec {
                             codec.queueInputBuffer(inputBufferIndex, 0, sampleSize, extractor.getSampleTime(), 0);
                             extractor.advance();
                         }
+                        queuedInput = true;
                         lastProgressAt = SystemClock.elapsedRealtime();
-                    }
+                    } else break;
                 }
 
-                int outputBufferIndex = codec.dequeueOutputBuffer(bufferInfo, TIMEOUT_US);
+                int outputBufferIndex = codec.dequeueOutputBuffer(bufferInfo, queuedInput ? 0 : TIMEOUT_US);
                 if (outputBufferIndex >= 0) {
                     boolean outputEos =
                         (bufferInfo.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
@@ -819,7 +821,9 @@ public class AacCodec {
         String tempPcm = silkPath + ".temp.pcm";
         String resampledPcm = silkPath + ".temp." + hz + ".pcm";
         try {
+            long decodeStarted = SystemClock.elapsedRealtime();
             DecodeResult decodeResult = decodeAacFileWithInfo(mp4Path, tempPcm, null);
+            com.aeonlab.toolkit.utils.HLog.i("[AeonLab:Voice] Android解码结束 ms=" + (SystemClock.elapsedRealtime() - decodeStarted) + " code=" + decodeResult.code);
             if (decodeResult.code != 0) return decodeResult.code - 2000;
             AudioInfo audioInfo = decodeResult.audioInfo;
 
@@ -833,7 +837,10 @@ public class AacCodec {
                 encodePcmHz = hz;
             }
 
-            return codec.pcmToSilk(encodePcm, silkPath, hz, encodePcmHz, 1);
+            long encodeStarted = SystemClock.elapsedRealtime();
+            int result = codec.pcmToSilk(encodePcm, silkPath, hz, encodePcmHz, 1);
+            com.aeonlab.toolkit.utils.HLog.i("[AeonLab:Voice] Silk编码结束 ms=" + (SystemClock.elapsedRealtime() - encodeStarted) + " code=" + result);
+            return result;
         } catch (Exception e) {
             e.printStackTrace();
             return -1031;

@@ -39,6 +39,9 @@ fun main() {
     verify(KeywordReplyPolicy.matches(first, "hello there"), "word boundary permits longer message")
     verify(!KeywordReplyPolicy.matches(first, "helloworld"), "word boundary rejects partial word")
     verify(KeywordReplyPolicy.matches(first, "@我的 名字\u2005你好", listOf("我的 名字")), "at display name removed")
+    verify(!KeywordReplyPolicy.matches(JSONObject().put("keyword", "hello").put("excludedKeywords", "spam,不要"), "hello spam world"), "excluded word blocks contains rule")
+    verify(KeywordReplyPolicy.matches(JSONObject().put("keyword", "hello").put("excludedKeywords", "spam,不要"), "hello friend"), "non excluded message matches")
+    verify(KeywordReplyPolicy.stripAtPrefix("@\u00A0\u2005点歌 红唇", emptyList()) == "点歌 红唇", "WeChat mention separator preserves command text")
     verify(!KeywordReplyPolicy.matches(first, ""), "empty keyword input")
     verify(!KeywordReplyPolicy.matches(JSONObject().put("keyword", ""), "hello"), "empty keyword rule does not match all")
     verify(!KeywordReplyPolicy.matches(JSONObject(first.toString()).put("enabled", false), "hello"), "disabled rule")
@@ -47,6 +50,15 @@ fun main() {
     verify(!KeywordReplyPolicy.inTimeRange("23:00-02:00", 720), "overnight excluded")
     verify(KeywordReplyPolicy.inTimeRange("09:00-10:00", 600), "inclusive end")
     verify(!KeywordReplyPolicy.inTimeRange("25:00-26:00", 600), "invalid time fails closed")
+    for (mode in 0..3) {
+        val excluded = JSONObject().put("keyword", "hello").put("matchType", mode).put("excludedKeywords", "hello")
+        verify(!KeywordReplyPolicy.matches(excluded, "hello"), "exclusions apply before match mode $mode")
+    }
+    for (name in listOf("可儿", "我的 名字", "\u00a0       \u00a0")) {
+        verify(KeywordReplyPolicy.stripAtPrefix("@$name\u2005语音点歌人间烟火", emptyList()) == "语音点歌人间烟火", "mention preserves full song command")
+    }
+    verify(KeywordReplyPolicy.stripAtPrefix("@可儿 点歌人间烟火", emptyList()) == "点歌人间烟火", "ordinary space mention delimiter")
+    verify(KeywordReplyPolicy.stripAtPrefix("@可儿", emptyList()) == "@可儿", "delimiter required for unknown mention")
     val input = KeywordReplyPolicy.Input("self", "friend", "friend", "hello", false, false, false, false, true, "", 720, 0)
     fun deny() = KeywordReplyPolicy.deny(p, input)
     verify(deny() == null, "normal friend allowed")

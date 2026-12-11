@@ -60,11 +60,13 @@ internal object AiReplyService {
                 addAll(history.takeLast(config.contextLimit.coerceIn(0, 50) * 2))
                 add(AiMessage("user", question, images))
             }
-            val answer = if (config.stream) {
+            val answer = (if (purpose == "keyword_music_intent") {
+                callAiOnce(config, request, current).orEmpty()
+            } else if (config.stream) {
                 callAiStream(config, request, current) ?: if (current()) callAiOnce(config, request, current) else null
             } else {
                 callAiOnce(config, request, current) ?: if (current()) callAiStream(config, request, current) else null
-            }.orEmpty().cleanAiText()
+            }).orEmpty().cleanAiText()
             // 清空上下文时丢弃迟到结果，不能重建已清除的历史。
             if (!current()) return ""
             if (answer.isNotBlank() && config.contextLimit > 0) {
@@ -123,8 +125,9 @@ internal object AiReplyService {
                 val text = readResponseText(it)
                 if (!it.isSuccessful) { logHttpFailure(it.code, text, config.apiKey); return@runCatching null }
                 if (!valid() || text.isBlank() || text.length > MAX_API_RESPONSE_CHARS) return@runCatching null
-                contentText(JSONObject(text).optJSONArray("choices")?.optJSONObject(0)
-                    ?.optJSONObject("message")?.opt("content")).takeIf(String::isNotBlank)
+                val obj = JSONObject(text)
+                (if (isResponses(config)) responseText(obj) else contentText(obj.optJSONArray("choices")?.optJSONObject(0)
+                    ?.optJSONObject("message")?.opt("content"))).takeIf(String::isNotBlank)
             }
         }.onFailure { HLog.e("[AeonLab:AiReply] 智聊传输失败", it) }.getOrNull()
     }
@@ -139,6 +142,7 @@ internal object AiReplyService {
                 if (!it.isSuccessful) { logHttpFailure(it.code, it.peekBody(4096).string(), config.apiKey); return@runCatching null }
                 val reader = it.body?.byteStream()?.bufferedReader(Charsets.UTF_8) ?: return@runCatching null
                 val out = StringBuilder()
+                val responses = isResponses(config)
                 reader.use {
                     while (true) {
                         if (!valid()) return@runCatching null
@@ -146,14 +150,31 @@ internal object AiReplyService {
                         val data = line.trim().removePrefix("data:").trim()
                         if (data.isBlank() || data == line.trim() || data == "[DONE]") continue
                         val obj = runCatching { JSONObject(data) }.getOrNull() ?: continue
-                        val choice = obj.optJSONArray("choices")?.optJSONObject(0) ?: continue
-                        val delta = choice.optJSONObject("delta")
-                        val piece = contentText(delta?.opt("content") ?: choice.optJSONObject("message")?.opt("content"))
-                        if (piece.isNotEmpty()) out.append(piece)
+                        if (responses) {
+                            when (obj.optString("type")) {
+                                "response.output_text.delta" -> out.append(obj.optString("delta"))
+                                "response.completed" -> {
+                                    val completed = obj.optJSONObject("response")
+                                    if (completed == null || completed.optString("status", "completed") != "completed" || completed.has("error") && !completed.isNull("error")) return@runCatching null
+                                    if (out.isEmpty()) out.append(responseText(completed))
+                                    if (out.length > MAX_API_RESPONSE_CHARS) return@runCatching null
+                                    return@runCatching out.toString().takeIf(String::isNotBlank)
+                                }
+                                "response.failed", "response.incomplete", "error" -> {
+                                    logHttpFailure(200, obj.toString(), config.apiKey)
+                                    return@runCatching null
+                                }
+                            }
+                        } else {
+                            val choice = obj.optJSONArray("choices")?.optJSONObject(0) ?: continue
+                            val delta = choice.optJSONObject("delta")
+                            val piece = contentText(delta?.opt("content") ?: choice.optJSONObject("message")?.opt("content"))
+                            if (piece.isNotEmpty()) out.append(piece)
+                        }
                         if (out.length > MAX_API_RESPONSE_CHARS) return@runCatching null
                     }
                 }
-                out.toString().takeIf { value -> value.isNotBlank() }
+                if (responses) null else out.toString().takeIf { value -> value.isNotBlank() }
             }
         }.onFailure { HLog.e("[AeonLab:AiReply] 智聊传输失败", it) }.getOrNull()
     }
@@ -206,14 +227,17 @@ internal object AiReplyService {
             put("model", config.model)
             put("temperature", 0.7)
             put("stream", stream)
-            put("messages", JSONArray().apply {
+            val responses = isResponses(config)
+            if (responses) put("store", false)
+            put(if (responses) "input" else "messages", JSONArray().apply {
                 history.forEach { msg ->
                     put(JSONObject().apply {
                         put("role", msg.role)
                         put("content", if (msg.images.isEmpty()) msg.content else JSONArray().apply {
-                            put(JSONObject().put("type", "text").put("text", msg.content))
+                            put(JSONObject().put("type", if (responses) "input_text" else "text").put("text", msg.content))
                             msg.images.forEach { url ->
-                                put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", url)))
+                                put(if (responses) JSONObject().put("type", "input_image").put("image_url", url)
+                                    else JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", url)))
                             }
                         })
                     })
@@ -222,6 +246,16 @@ internal object AiReplyService {
         }
     }
 
+    private fun isResponses(config: AutoReplyAiConfig): Boolean =
+        java.net.URI(finalAiUrl(config)).path.orEmpty().trimEnd('/').endsWith("/responses", true)
+    private fun responseText(obj: JSONObject): String {
+        if (obj.optString("status") in setOf("failed", "incomplete", "cancelled") || obj.has("error") && !obj.isNull("error")) return ""
+        val output = obj.optJSONArray("output") ?: return obj.optString("output_text")
+        return (0 until output.length()).mapNotNull { index ->
+            val item = output.optJSONObject(index) ?: return@mapNotNull null
+            if (item.optString("type") == "message" && item.optString("role", "assistant") == "assistant") contentText(item.opt("content")) else null
+        }.joinToString("")
+    }
     private fun validImage(value: String): Boolean {
         if (value.isBlank() || value.length > 8 * 1024 * 1024) return false
         if (value.startsWith("data:image/")) {
@@ -240,9 +274,9 @@ internal object AiReplyService {
         val base = config.apiBaseUrl.trim().trimEnd('/')
         val endpoint = config.apiPath.trim().trim('/').ifBlank { AutoReplySettings.DEFAULT_AI_API_PATH.trim('/') }
         // 完整接口地址直接使用；自定义网关前缀保留，不擅自补版本。
-        if (base.endsWith("/chat/completions", true) || base.endsWith("/$endpoint", true)) return base
+        if (base.endsWith("/chat/completions", true) || base.endsWith("/responses", true) || base.endsWith("/$endpoint", true)) return base
         val basePath = java.net.URI(base).path.orEmpty().trim('/')
-        if (basePath.isEmpty() && endpoint == "chat/completions") return "$base/v1/$endpoint"
+        if (basePath.isEmpty() && endpoint in setOf("chat/completions", "responses")) return "$base/v1/$endpoint"
         val segments = endpoint.split('/')
         val overlap = (segments.size downTo 1).firstOrNull { basePath.endsWith(segments.take(it).joinToString("/")) } ?: 0
         return base + "/" + segments.drop(overlap).joinToString("/")

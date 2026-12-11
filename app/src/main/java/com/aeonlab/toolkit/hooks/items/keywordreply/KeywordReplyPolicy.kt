@@ -33,6 +33,8 @@ internal object KeywordReplyPolicy {
         if (!rule.optBoolean("enabled", true)) return false
         val keywords = rule.optString("keyword", "").split(',').map(String::trim).filter(String::isNotEmpty)
         val plain = stripAtPrefix(content, selfNames)
+        val excluded = rule.optString("excludedKeywords", "").split(',').map(String::trim).filter(String::isNotEmpty)
+        if (excluded.any { plain.contains(it) }) return false
         when (rule.optInt("matchType", 0)) {
             1 -> return keywords.any { it == content.trim() || it == plain }
             2 -> return keywords.any { keyword -> runCatching { Regex(keyword).containsMatchIn(plain) }.getOrDefault(false) }
@@ -51,7 +53,13 @@ internal object KeywordReplyPolicy {
         selfNames.filter(String::isNotBlank).forEach { name ->
             text = text.replaceFirst(Regex("^\\s*@\\s*" + Pattern.quote(name.trim()) + "[\\s\\u00A0\\u2005]*"), "").trim()
         }
-        repeat(3) { text = text.replaceFirst(Regex("^\\s*@\\S+[\\s\\u00A0\\u2005]*"), "").trim() }
+        repeat(3) {
+            if (text.startsWith("@")) {
+                val delimiter = text.indexOf('\u2005')
+                text = if (delimiter >= 0) text.substring(delimiter + 1).trim()
+                else text.replaceFirst(Regex("^@[^\\s\\u00A0]+[\\s\\u00A0]+"), "").trim()
+            }
+        }
         return text
     }
 

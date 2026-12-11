@@ -51,7 +51,7 @@ internal fun KeywordReplyAiProfilePage(
                     model.setAiField(name, "apiUrl", it); onChanged()
                 }
                 InsetDivider()
-                InputRow("请求路径", "默认 /chat/completions；自定义网关路径保持原值", profile.optString("apiPath")) {
+                InputRow("请求路径", "Chat Completions 填 /chat/completions；Responses 填 /responses", profile.optString("apiPath")) {
                     model.setAiField(name, "apiPath", it); onChanged()
                 }
                 InsetDivider()

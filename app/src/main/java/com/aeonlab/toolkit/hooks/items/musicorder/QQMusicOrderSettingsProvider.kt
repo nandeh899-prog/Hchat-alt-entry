@@ -6,6 +6,6 @@ import com.aeonlab.toolkit.ui.SimpleFeatureSettingsProvider
 class QQMusicOrderSettingsProvider : SimpleFeatureSettingsProvider(
     QQMusicOrderFeature.ID,
     "QQ点歌",
-    "搜索 QQ 音乐并发送音乐卡片或歌曲语音，可同时发送",
+    "通过独立卡片、语音触发词选择对应的单一投递方式",
     FeatureSettingsProvider.CATEGORY_ENTERTAINMENT
 )

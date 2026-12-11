@@ -15835,22 +15835,6 @@ private fun QQMusicOrderMainPage(
                         QQMusicOrderSettings.DEFAULT_INTERCEPT_OWN_COMMAND
                     )
                     InsetDivider()
-                    SwitchRow(
-                        sp,
-                        QQMusicOrderSettings.KEY_SEND_AS_CARD,
-                        "点歌发送卡片",
-                        "开启后发送音乐卡片，可与歌曲语音同时发送",
-                        QQMusicOrderSettings.DEFAULT_SEND_AS_CARD
-                    )
-                    InsetDivider()
-                    SwitchRow(
-                        sp,
-                        QQMusicOrderSettings.KEY_SEND_AS_VOICE,
-                        "点歌发送语音",
-                        "开启后发送歌曲语音，可与音乐卡片同时发送",
-                        QQMusicOrderSettings.DEFAULT_SEND_AS_VOICE
-                    )
-                    InsetDivider()
                     ActionRow(
                         "允许他人点歌的聊天",
                         if (allowedTalkers.isEmpty()) "未选择" else "已选 ${allowedTalkers.size} 个聊天",

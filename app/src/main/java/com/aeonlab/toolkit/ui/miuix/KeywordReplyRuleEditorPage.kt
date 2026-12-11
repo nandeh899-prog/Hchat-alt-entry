@@ -55,7 +55,7 @@ internal fun KeywordReplyRuleEditorPage(
                     currentValue = rule.optInt("matchType", 0).toString(),
                     onValueChanged = { model.setRuleMatchType(index, it.toInt()); onChanged() })
                 InsetDivider()
-                InputRow("排除词", "沿用旧规则的排除词设置", rule.optString("excludedKeywords")) {
+                InputRow("排除词", "消息正文包含任一排除词就跳过此规则，多个用英文逗号分隔", rule.optString("excludedKeywords")) {
                     model.setRuleText(index, "excludedKeywords", it); onChanged()
                 }
                 InsetDivider()

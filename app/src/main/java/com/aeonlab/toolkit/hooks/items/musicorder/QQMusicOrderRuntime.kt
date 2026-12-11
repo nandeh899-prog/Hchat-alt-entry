@@ -90,8 +90,10 @@ internal class QQMusicOrderRuntime(
         if (account.isBlank() || !alive.get() || !settings.isEnabled()) return
         // 在入队时捕获账号，不能把旧账号的排队任务交给新账号执行。
         val valid = { alive.get() && settings.isEnabled() && WeChatApis.contact().account()?.selfWxId() == account }
+        val queuedAt = System.nanoTime()
         runCatching {
             executor.execute {
+                com.aeonlab.toolkit.utils.HLog.i("[AeonLab:Music] 点歌队列等待 ms=${(System.nanoTime() - queuedAt) / 1_000_000}")
                 if (valid()) runCatching { process(talker, msgId, sender, command, valid) }
                     .onFailure {
                         logError("QQ点歌处理异常", it)
@@ -104,8 +106,8 @@ internal class QQMusicOrderRuntime(
     private fun process(talker: String, msgId: Long, sender: String, command: MusicCommand, valid: () -> Boolean) {
         if (!valid()) return
         val result = musicService.send(talker, sender, command.keyword,
-            card = if (command.delivery == QQMusicOrderCommand.Delivery.VOICE) false else settings.sendAsCard(),
-            voice = if (command.delivery == QQMusicOrderCommand.Delivery.VOICE) true else settings.sendAsVoice(), customSinger = command.customSinger,
+            card = command.delivery == QQMusicOrderCommand.Delivery.CARD,
+            voice = command.delivery == QQMusicOrderCommand.Delivery.VOICE, customSinger = command.customSinger,
             valid = valid)
         if (result.error.isNotBlank() && valid()) sendReply(talker, msgId, result.error)
     }

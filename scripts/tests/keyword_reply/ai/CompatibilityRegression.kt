@@ -27,6 +27,18 @@ fun runCompatibilityRegression(): Int {
         } else {
             val body = JSONObject(ex.requestBody.bufferedReader().use { it.readText() })
             bodies.add(body)
+            val responses = ex.requestURI.path.endsWith("/responses")
+            if (responses) {
+                val stream = body.optBoolean("stream")
+                val broken = body.optString("model") == "responses-failed"
+                val text = if (broken && stream) "data: {\"type\":\"response.output_text.delta\",\"delta\":\"partial\"}\n\ndata: {\"type\":\"response.incomplete\"}\n\n"
+                else if (broken) "{\"status\":\"incomplete\",\"output_text\":\"partial\"}"
+                else if (stream) {
+                    "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Hello\"}\n\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\" world\"}\n\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Hello world\"}]}]}}\n\n"
+                } else "{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Hello Responses\"}]}]}"
+                val bytes = text.toByteArray()
+                ex.sendResponseHeaders(200, bytes.size.toLong()); ex.responseBody.use { it.write(bytes) }; ex.close(); return@createContext
+            }
             val model = body.getString("model")
             if (model == "reject-temperature" && body.has("temperature")) {
                 status = 400; """{"error":{"message":"Unsupported parameter: temperature"}}"""
@@ -73,6 +85,21 @@ fun runCompatibilityRegression(): Int {
         verify(AiReplyService.listModels(cfg.copy(apiBaseUrl = "$base/gateway")).isNotEmpty() && paths.last() == "/gateway/models", "model prefix preserved")
         verify(AiReplyService.listModels(cfg.copy(apiBaseUrl = "$base/denied")).isEmpty(), "models HTTP failure handled")
         verify(AiReplyService.listModels(cfg.copy(apiBaseUrl = "$base/broken")).isEmpty(), "malformed model list handled")
+        val responseCfg = cfg.copy(apiBaseUrl = base, apiPath = "/responses")
+        verify(AiReplyService.request("self", "responses", "room", responseCfg, "question") == "Hello Responses", "Responses output parsed")
+        val responseBody = bodies.last()
+        verify(paths.last() == "/v1/responses" && responseBody.has("input") && !responseBody.has("messages") && responseBody.optBoolean("store") == false, "Responses request schema and endpoint")
+        verify(AiReplyService.request("self", "responses-stream", "room", responseCfg.copy(stream = true), "question") == "Hello world", "Responses SSE deltas parsed")
+        for (baseUrl in listOf("$base/v1", "$base/v1/responses", "$base/gateway")) {
+            verify(ask(responseCfg.copy(apiBaseUrl = baseUrl)) == "Hello Responses", "Responses accepts v1, full endpoint and gateway")
+        }
+        val image = "data:image/png;base64,aGVsbG8="
+        verify(AiReplyService.request("self", "responses-image", "room", responseCfg, "describe", listOf(image)) == "Hello Responses", "Responses image accepted")
+        val parts = bodies.last().getJSONArray("input").getJSONObject(1).getJSONArray("content")
+        verify(parts.getJSONObject(0).getString("type") == "input_text" && parts.getJSONObject(1).getString("type") == "input_image" && parts.getJSONObject(1).getString("image_url") == image, "Responses image wire schema")
+        for (stream in listOf(false, true)) verify(ask(responseCfg.copy(model = "responses-failed", stream = stream)).isEmpty(), "Responses failed or incomplete drops partial text")
+        val beforeIntent = bodies.size
+        verify(AiReplyService.request("self", "keyword_music_intent", "room", cfg.copy(model = "reject-other"), "点歌").isEmpty() && bodies.size == beforeIntent + 1, "music intent failure never retries with streaming")
         val seen = paths.size
         verify(AiReplyService.listModels(cfg.copy(apiKey = "")).isEmpty() && paths.size == seen, "missing key sends no model request")
         return checks

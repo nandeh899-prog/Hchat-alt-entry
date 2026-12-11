@@ -52,5 +52,20 @@ fun runMusicRuntimeRegression(context: Context, track: QQMusicTrack): Int {
   // 发送有效性回调由服务在搜索之后复查；销毁后即使底层返回也不提交发送。
   verify(Api.cards == before)
  } finally { unblock.countDown(); dead.destroy() }
+ val delivery = QQMusicOrderRuntime(context) { _, error -> if (error != null) throw AssertionError(error) }
+ try {
+  Api.account = "self"; Api.cardResult = true; Api.voiceResult = true
+  QQMusicClient.handler = { QQMusicSearchResult.Success(track) }
+  delivery.install {}
+  val cards = Api.cards; val voices = Api.voices
+  val executorField = delivery.javaClass.getDeclaredField("executor").apply { isAccessible = true }
+  val queue = executorField.get(delivery) as java.util.concurrent.ExecutorService
+  verify(Button.handler("点歌测试卡片"))
+  queue.submit {}.get(10, TimeUnit.SECONDS)
+  verify(Api.cards == cards + 1 && Api.voices == voices)
+  verify(Button.handler("语音点歌测试语音"))
+  queue.submit {}.get(10, TimeUnit.SECONDS)
+  verify(Api.cards == cards + 1 && Api.voices == voices + 1)
+ } finally { delivery.destroy() }
  return checks
 }

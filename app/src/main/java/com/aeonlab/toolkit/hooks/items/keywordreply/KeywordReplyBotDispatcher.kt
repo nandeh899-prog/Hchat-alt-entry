@@ -91,9 +91,13 @@ internal class KeywordReplyBotDispatcher(
             pending.remove(key)
             running++
             // 入队与计数处于同一锁内；close 不会漏掉刚提交的任务。
+            val queuedAt = System.nanoTime()
             try {
                 worker.execute {
-                    try { execute(key, batch, version) }
+                    try {
+                        diagnostic("机器人队列等待 ms=${TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - queuedAt)}")
+                        execute(key, batch, version)
+                    }
                     catch (error: Exception) { failure(error) }
                     finally { synchronized(lock) { running--; lock.notifyAll() } }
                 }
