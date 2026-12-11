@@ -19,28 +19,12 @@ internal fun KeywordReplyMiuixPage(context: Context, provider: FeatureSettingsPr
     val sp = remember { AeonLabStorage.preferences(context, KeywordReplyRuntime.PREFS) }
     var enabled by remember { mutableStateOf(sp.getBoolean(KeywordReplyRuntime.ENABLE, false)) }
     var busy by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("") }
     var revision by remember { mutableStateOf(0) }
-    var migrationRevision by remember { mutableStateOf(0) }
-    var migrationStatus by remember { mutableStateOf("检查旧配置并生成备份，完成后保留当前设置") }
-    LaunchedEffect(migrationRevision) {
-        if (migrationRevision > 0) {
-            busy = true
-            try {
-                val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { KeywordReplyRuntime.prepareMigration() }
-                migrationStatus = result.fold({ preview ->
-                    if (preview == null) "尚无旧配置，请先在规则或机器人页面保存配置"
-                    else "已备份：${preview.rules} 条规则、${preview.aiProfiles} 个 AI 配置、${preview.issues} 项待适配内容"
-                }, { error -> "预检失败：${error.message ?: "未知错误"}" })
-            } finally { busy = false }
-        }
-    }
     LaunchedEffect(revision) {
         if (revision > 0) {
             busy = true
             val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { KeywordReplyRuntime.reload() }
             val error = result.exceptionOrNull()
-            status = error?.message ?: if (enabled) "引擎已启用" else "引擎已关闭"
             busy = false
             if (error != null) {
                 Toast.makeText(context, "加载失败：" + (error.message ?: "未知错误"), Toast.LENGTH_LONG).show()
@@ -77,17 +61,6 @@ internal fun KeywordReplyMiuixPage(context: Context, provider: FeatureSettingsPr
                     InsetDivider()
                     ActionRow("机器人", "AI 档案、上下文、点歌、识图与语音") {
                         if (!busy) { botEntry = true; showEditor = true }
-                    }
-                }
-                InsetDivider()
-                ActionRow("重新加载引擎", if (busy) "引擎加载中" else status.ifBlank { "启用后自动加载，失败可重试" }) {
-                    if (!busy) revision++
-                }
-                InsetDivider()
-                ActionRow("原生迁移预检", if (busy) "正在处理" else migrationStatus) {
-                    if (!busy) {
-                        busy = true
-                        migrationRevision++
                     }
                 }
             } }

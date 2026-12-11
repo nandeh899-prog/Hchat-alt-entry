@@ -393,7 +393,11 @@ internal object ConversationGlobalMenu {
                 val host = entryGuardRoot?.get() as? ViewGroup
                 if (current != null && host != null) {
                     val entry = overlayEntry?.get()
-                    if (entry != null && entry.parent === host) {
+                    if (com.aeonlab.toolkit.ui.miuix.MiuixSettingsPage.isShowing(current)) {
+                        // 设置页也是 decor 子层，不能再把首页入口提到它上面。
+                        ownEntryRef?.get()?.visibility = View.INVISIBLE
+                        entry?.visibility = View.INVISIBLE
+                    } else if (entry != null && entry.parent === host) {
                         // 入口就在覆盖层上：只更新位置，不重建、不移除，切页面时完全无闪动。
                         positionOverlayEntry(current, host, entry)
                     } else if (!guardRemountPosted && homeListVisible()) {
@@ -633,6 +637,10 @@ internal object ConversationGlobalMenu {
      * 既不会遮挡宿主的按钮，也不会触发任何重建，所以不会闪。
      */
     private fun positionOverlayEntry(activity: Activity, host: ViewGroup, entry: View) {
+        if (com.aeonlab.toolkit.ui.miuix.MiuixSettingsPage.isShowing(activity)) {
+            if (entry.visibility != View.INVISIBLE) entry.visibility = View.INVISIBLE
+            return
+        }
         val anchor = resolveOverlayAnchor(host)
         if (anchor == null) {
             if (entry.visibility != View.INVISIBLE) entry.visibility = View.INVISIBLE

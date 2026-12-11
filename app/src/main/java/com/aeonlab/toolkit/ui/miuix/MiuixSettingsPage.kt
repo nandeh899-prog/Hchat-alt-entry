@@ -539,7 +539,6 @@ import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.NavKey
 import top.yukonga.miuix.kmp.nav.core.navBackStackOf
 import top.yukonga.miuix.kmp.nav.transition.NavTransitions
-import top.yukonga.miuix.kmp.utils.springAnimateToPage
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
@@ -1369,6 +1368,13 @@ object MiuixSettingsPage {
         }
         installActivityBackHooks()
         page.requestFocus()
+    }
+
+    /** 设置页与宿主首页共用 decor，供首页覆盖层判断遮挡状态。 */
+    @JvmStatic
+    fun isShowing(activity: Activity): Boolean {
+        val decor = activity.window?.decorView as? ViewGroup ?: return false
+        return findExistingPage(decor)?.visibility == View.VISIBLE
     }
 
     private fun findExistingPage(decor: ViewGroup): View? {
@@ -2983,7 +2989,8 @@ private fun MainSettingsPage(
                 glass = glassSupported && glassNav,
                 backdrop = it,
                 onSelected = { tab ->
-                    scope.launch { pagerState.springAnimateToPage(tab.ordinal) }
+                    // 底部按钮直接到目标页，避免跨页弹簧停在中间页面；手势滑动仍由 Pager 处理。
+                    scope.launch { pagerState.scrollToPage(tab.ordinal) }
                 }
             )
         }

@@ -16,6 +16,8 @@ import java.nio.ByteBuffer;
 public class AacCodec {
 
     private static final int TIMEOUT_US = 10000;
+    // 解码不按音频播放节奏等待：短等待让输入及时补充，随后批量排空输出。
+    private static final int DECODE_POLL_US = 1000;
     private static final long DECODE_STALL_TIMEOUT_MS = 30000L;
     private static final int DEFAULT_SAMPLE_RATE = 44100;
     private static final int DEFAULT_CHANNEL_COUNT = 1;
@@ -266,7 +268,7 @@ public class AacCodec {
         
         MediaExtractor extractor = new MediaExtractor();
         MediaCodec codec = null;
-        FileOutputStream fos = null;
+        java.io.BufferedOutputStream fos = null;
         boolean decodeSucceeded = false;
         try {
             File inputFile = new File(aacPath);
@@ -307,7 +309,7 @@ public class AacCodec {
             codec.configure(inputFormat, null, null, 0);
             codec.start();
 
-            fos = new FileOutputStream(pcmPath);
+            fos = new java.io.BufferedOutputStream(new FileOutputStream(pcmPath), 64 * 1024);
             ByteBuffer[] inputBuffers = codec.getInputBuffers();
             ByteBuffer[] outputBuffers = codec.getOutputBuffers();
 
@@ -315,6 +317,11 @@ public class AacCodec {
             boolean sawInputEOS = false;
             boolean sawOutputEOS = false;
             long decodedBytes = 0L;
+            byte[] buffer = new byte[0];
+            byte[] monoBuffer = new byte[0];
+            long decodeStarted = SystemClock.elapsedRealtime();
+            long outputPackets = 0L;
+            long outputWaits = 0L;
             long lastProgressAt = SystemClock.elapsedRealtime();
 
             while (!sawOutputEOS) {
@@ -340,57 +347,65 @@ public class AacCodec {
                     } else break;
                 }
 
-                int outputBufferIndex = codec.dequeueOutputBuffer(bufferInfo, queuedInput ? 0 : TIMEOUT_US);
-                if (outputBufferIndex >= 0) {
-                    boolean outputEos =
-                        (bufferInfo.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
-                    if (bufferInfo.size > 0) {
-                        lastProgressAt = SystemClock.elapsedRealtime();
-                        ByteBuffer outputBuffer = outputBuffers[outputBufferIndex];
-                        outputBuffer.position(bufferInfo.offset);
-                        outputBuffer.limit(bufferInfo.offset + bufferInfo.size);
+                for (int drained = 0; drained < 16 && !sawOutputEOS; drained++) {
+                    int waitUs = drained == 0 && !queuedInput ? DECODE_POLL_US : 0;
+                    if (waitUs > 0) outputWaits++;
+                    int outputBufferIndex = codec.dequeueOutputBuffer(bufferInfo, waitUs);
+                    if (outputBufferIndex >= 0) {
+                        boolean outputEos =
+                            (bufferInfo.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+                        if (bufferInfo.size > 0) {
+                            lastProgressAt = SystemClock.elapsedRealtime();
+                            ByteBuffer outputBuffer = outputBuffers[outputBufferIndex];
+                            outputBuffer.position(bufferInfo.offset);
+                            outputBuffer.limit(bufferInfo.offset + bufferInfo.size);
                         
-                        byte[] buffer = new byte[bufferInfo.size];
-                        outputBuffer.get(buffer);
+                            outputPackets++;
+                            if (buffer.length < bufferInfo.size) buffer = new byte[bufferInfo.size];
+                            outputBuffer.get(buffer, 0, bufferInfo.size);
                         
-                        if (outputChannelCount == 1) {
-                            fos.write(buffer);
-                            decodedBytes += buffer.length;
-                        } else {
-                            int channels = Math.max(1, outputChannelCount);
-                            int frameCount = bufferInfo.size / (channels * 2);
-                            byte[] monoBuffer = new byte[frameCount * 2];
-                            for (int frame = 0; frame < frameCount; frame++) {
-                                long sum = 0L;
-                                for (int channel = 0; channel < channels; channel++) {
-                                    int index = (frame * channels + channel) * 2;
-                                    sum += (short) ((buffer[index] & 0xFF) | (buffer[index + 1] << 8));
+                            if (outputChannelCount == 1) {
+                                fos.write(buffer, 0, bufferInfo.size);
+                                decodedBytes += bufferInfo.size;
+                            } else {
+                                int channels = Math.max(1, outputChannelCount);
+                                int frameCount = bufferInfo.size / (channels * 2);
+                                int monoSize = frameCount * 2;
+                                if (monoBuffer.length < monoSize) monoBuffer = new byte[monoSize];
+                                for (int frame = 0; frame < frameCount; frame++) {
+                                    long sum = 0L;
+                                    for (int channel = 0; channel < channels; channel++) {
+                                        int index = (frame * channels + channel) * 2;
+                                        sum += (short) ((buffer[index] & 0xFF) | (buffer[index + 1] << 8));
+                                    }
+                                    int sample = (int) (sum / channels);
+                                    monoBuffer[frame * 2] = (byte)(sample & 0xFF);
+                                    monoBuffer[frame * 2 + 1] = (byte)((sample >> 8) & 0xFF);
                                 }
-                                int sample = (int) (sum / channels);
-                                monoBuffer[frame * 2] = (byte)(sample & 0xFF);
-                                monoBuffer[frame * 2 + 1] = (byte)((sample >> 8) & 0xFF);
+                                fos.write(monoBuffer, 0, monoSize);
+                                decodedBytes += monoSize;
                             }
-                            fos.write(monoBuffer);
-                            decodedBytes += monoBuffer.length;
                         }
-                    }
-                    codec.releaseOutputBuffer(outputBufferIndex, false);
-                    if (outputEos) {
-                        sawOutputEOS = true;
+                        codec.releaseOutputBuffer(outputBufferIndex, false);
+                        if (outputEos) {
+                            sawOutputEOS = true;
+                            lastProgressAt = SystemClock.elapsedRealtime();
+                        }
+                    } else if (outputBufferIndex == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED) {
+                        outputBuffers = codec.getOutputBuffers();
                         lastProgressAt = SystemClock.elapsedRealtime();
+                    } else if (outputBufferIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        MediaFormat outputFormat = codec.getOutputFormat();
+                        if (outputFormat.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                            outputSampleRate = outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+                        }
+                        if (outputFormat.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                            outputChannelCount = outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+                        }
+                        lastProgressAt = SystemClock.elapsedRealtime();
+                    } else {
+                        break; // 暂无就绪输出，回到外层继续补充输入。
                     }
-                } else if (outputBufferIndex == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED) {
-                    outputBuffers = codec.getOutputBuffers();
-                    lastProgressAt = SystemClock.elapsedRealtime();
-                } else if (outputBufferIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                    MediaFormat outputFormat = codec.getOutputFormat();
-                    if (outputFormat.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
-                        outputSampleRate = outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE);
-                    }
-                    if (outputFormat.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
-                        outputChannelCount = outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
-                    }
-                    lastProgressAt = SystemClock.elapsedRealtime();
                 }
                 if (SystemClock.elapsedRealtime() - lastProgressAt > DECODE_STALL_TIMEOUT_MS) {
                     if (callback != null) callback.onMessage("解码超时: 解码器长时间无输出");
@@ -407,6 +422,11 @@ public class AacCodec {
             }
             fos.close();
             fos = null;
+            com.aeonlab.toolkit.utils.HLog.i("[AeonLab:Voice] 解码吞吐 ms=" +
+                (SystemClock.elapsedRealtime() - decodeStarted) + " audioMs=" +
+                (decodedBytes * 1000L / (Math.max(1, outputSampleRate) * 2L)) +
+                " sampleRate=" + outputSampleRate + " channels=" + outputChannelCount +
+                " packets=" + outputPackets + " waits=" + outputWaits);
             if (callback != null) callback.onMessage("解码完成");
             decodeSucceeded = true;
             return new DecodeResult(0, new AudioInfo(outputSampleRate, 1));
@@ -829,6 +849,7 @@ public class AacCodec {
 
             String encodePcm = tempPcm;
             int encodePcmHz = audioInfo.sampleRate;
+            long resampleStarted = SystemClock.elapsedRealtime();
             if (audioInfo.sampleRate != hz) {
                 if (!resampleMonoPcm16(tempPcm, resampledPcm, audioInfo.sampleRate, hz)) {
                     return -701;
@@ -837,9 +858,11 @@ public class AacCodec {
                 encodePcmHz = hz;
             }
 
+            com.aeonlab.toolkit.utils.HLog.i("[AeonLab:Voice] 重采样结束 ms=" +
+                (SystemClock.elapsedRealtime() - resampleStarted) + " fromHz=" + audioInfo.sampleRate + " toHz=" + hz);
             long encodeStarted = SystemClock.elapsedRealtime();
             int result = codec.pcmToSilk(encodePcm, silkPath, hz, encodePcmHz, 1);
-            com.aeonlab.toolkit.utils.HLog.i("[AeonLab:Voice] Silk编码结束 ms=" + (SystemClock.elapsedRealtime() - encodeStarted) + " code=" + result);
+            com.aeonlab.toolkit.utils.HLog.i("[AeonLab:Voice] Silk编码结束 ms=" + (SystemClock.elapsedRealtime() - encodeStarted) + " code=" + result + " audioMs=" + (new File(encodePcm).length() * 1000L / (Math.max(1, encodePcmHz) * 2L)));
             return result;
         } catch (Exception e) {
             e.printStackTrace();
