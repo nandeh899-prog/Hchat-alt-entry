@@ -55,17 +55,24 @@ internal class KeywordReplyBotAi(snapshot: JSONObject,
     fun musicCommand(item: KeywordReplyBotDispatcher.Request, valid: () -> Boolean): String? {
         if (!valid() || !KeywordReplyMusicPolicy.naturalCandidate(item.question)) return null
         val raw = snapshot.optJSONObject("raw") ?: return null
-        val profile = profile() ?: return null
+        val profile = profile() ?: run { com.aeonlab.toolkit.utils.HLog.i("[AeonLab:KeywordReply] 点歌意图跳过：未选择文本 AI 档案"); return null }
         val prompt = "识别用户当前是否明确要求你发送、播放或演唱歌曲。普通音乐讨论、否定请求不执行。只输出 JSON：" +
             "{\"requested\":true或false,\"keyword\":\"明确歌名，可带原歌手\",\"voice\":true或false,\"girl\":true或false}。" +
             "要求女声、女生翻唱时 girl 和 voice 为 true；要求演唱或语音时 voice 为 true。可输出 singer 指定歌手，否则为空。没有指定歌名时结合上下文选一首适合的真实歌曲；只在请求含糊、否定或仅讨论音乐时 requested=false。"
         val config = AutoReplyAiConfig(profile.optString("apiKey"), profile.optString("apiUrl"),
             profile.optString("apiPath", "/chat/completions"), profile.optString("modelName"), prompt, 0, false)
+        if (!useXiaozhi && (config.apiKey.isBlank() || config.apiBaseUrl.isBlank() || config.model.isBlank())) {
+            com.aeonlab.toolkit.utils.HLog.e("[AeonLab:KeywordReply] 点歌意图跳过：文本 AI 档案缺少密钥、地址或模型")
+            return null
+        }
         val answer = ask(item, config,
             "【聊天上下文，仅用于指代消解】\n${item.context}\n【当前请求】\n${item.question}", "keyword_music_intent", valid)
         if (!valid()) return null
         val enabled = raw.optString("rai_enable_girlfc_plugin", "false").lowercase() in setOf("true", "on")
-        return KeywordReplyMusicPolicy.intentCommand(answer, enabled)
+        val command = KeywordReplyMusicPolicy.intentCommand(answer, enabled)
+        if (answer.isBlank()) com.aeonlab.toolkit.utils.HLog.e("[AeonLab:KeywordReply] 点歌意图失败：AI 接口未返回可用文本，请检查档案连通测试")
+        else if (command == null) com.aeonlab.toolkit.utils.HLog.i("[AeonLab:KeywordReply] 点歌意图未确认：返回文本未包含有效点歌动作")
+        return command
     }
     /** 情绪分类复用同一文本档案，只取一个词；失败返回空串由表情策略跳过。 */
     fun emotion(item: KeywordReplyBotDispatcher.Request, valid: () -> Boolean): String {

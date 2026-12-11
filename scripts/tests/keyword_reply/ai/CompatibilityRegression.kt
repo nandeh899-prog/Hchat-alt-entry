@@ -1,0 +1,80 @@
+package com.aeonlab.toolkit.hooks.items.autoreply
+
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
+import java.util.Collections
+import java.util.concurrent.Executors
+import org.json.JSONArray
+import org.json.JSONObject
+
+fun runCompatibilityRegression(): Int {
+    var checks = 0
+    fun verify(ok: Boolean, name: String) { check(ok) { name }; checks++ }
+    val paths = Collections.synchronizedList(mutableListOf<String>())
+    val bodies = Collections.synchronizedList(mutableListOf<JSONObject>())
+    val auth = Collections.synchronizedList(mutableListOf<String>())
+    val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+    val workers = Executors.newCachedThreadPool()
+    server.executor = workers
+    server.createContext("/") { ex ->
+        paths.add(ex.requestURI.path)
+        auth.add(ex.requestHeaders.getFirst("Authorization").orEmpty())
+        var status = 200
+        val text = if (ex.requestMethod == "GET") {
+            if (ex.requestURI.path == "/denied/models") { status = 401; "{}" }
+            else if (ex.requestURI.path == "/broken/models") "broken json"
+            else """{"data":[{"id":"model-b"},{"id":" model-a "},{"id":"model-b"},{"id":""}]}"""
+        } else {
+            val body = JSONObject(ex.requestBody.bufferedReader().use { it.readText() })
+            bodies.add(body)
+            val model = body.getString("model")
+            if (model == "reject-temperature" && body.has("temperature")) {
+                status = 400; """{"error":{"message":"Unsupported parameter: temperature"}}"""
+            } else if (model == "reject-other") { status = 400; "unsupported model" }
+            else {
+                val content: Any = if (model == "array") JSONArray().put(JSONObject().put("type", "text").put("text", "hello"))
+                    .put(JSONObject().put("type", "output_text").put("text", " world"))
+                    .put(JSONObject().put("type", "image_url").put("text", "ignored")) else "OK"
+                val stream = body.optBoolean("stream")
+                val field = if (stream && model != "stream-message") "delta" else "message"
+                val response = JSONObject().put("choices", JSONArray().put(JSONObject().put(field, JSONObject().put("content", content)))).toString()
+                if (stream) "data: $response\n\ndata: [DONE]\n\n" else response
+            }
+        }
+        val data = text.toByteArray()
+        ex.sendResponseHeaders(status, data.size.toLong())
+        ex.responseBody.use { it.write(data) }; ex.close()
+    }
+    server.start()
+    try {
+        val base = "http://127.0.0.1:${server.address.port}"
+        val cfg = AutoReplyAiConfig("compat-key", base, "/chat/completions", "model", "prompt", 0, false)
+        fun ask(c: AutoReplyAiConfig = cfg) = AiReplyService.request("self", "compat", "room", c, "question")
+        verify(ask() == "OK" && paths.last() == "/v1/chat/completions", "root URL resolves v1")
+        verify(ask(cfg.copy(apiBaseUrl = "$base/v1")) == "OK" && paths.last() == "/v1/chat/completions", "v1 base preserved")
+        verify(ask(cfg.copy(apiBaseUrl = "$base/v1", apiPath = "/v1/chat/completions")) == "OK" && paths.last() == "/v1/chat/completions", "duplicate v1 removed")
+        verify(ask(cfg.copy(apiBaseUrl = "$base/v1/chat/completions")) == "OK" && paths.last() == "/v1/chat/completions", "full endpoint preserved")
+        verify(ask(cfg.copy(apiBaseUrl = "$base/gateway")) == "OK" && paths.last() == "/gateway/chat/completions", "custom gateway prefix preserved")
+        verify(ask(cfg.copy(model = "array")) == "hello world", "nonstream text parts parsed")
+        verify(ask(cfg.copy(model = "array", stream = true)) == "hello world", "stream text parts parsed")
+        verify(ask(cfg.copy(model = "stream-message", stream = true)) == "OK", "stream message content parsed")
+        for (stream in listOf(false, true)) {
+            val before = bodies.size
+            verify(ask(cfg.copy(model = "reject-temperature", stream = stream)) == "OK", "temperature recovery stream=$stream")
+            verify(bodies.size == before + 2 && bodies[before].has("temperature") && !bodies[before+1].has("temperature"), "one targeted retry stream=$stream")
+            verify(bodies[before].getJSONArray("messages").toString() == bodies[before+1].getJSONArray("messages").toString(), "retry preserves message prefix")
+        }
+        val before = bodies.size
+        verify(ask(cfg.copy(model = "reject-other")).isEmpty() && bodies.size == before + 2, "other 400 only uses existing stream fallback")
+        for (suffix in listOf("", "/v1", "/v1/chat/completions")) {
+            verify(AiReplyService.listModels(cfg.copy(apiBaseUrl = base + suffix)) == listOf("model-b", "model-a"), "model IDs trimmed and deduplicated")
+            verify(paths.last() == "/v1/models" && auth.last() == "Bearer compat-key", "models endpoint and authorization")
+        }
+        verify(AiReplyService.listModels(cfg.copy(apiBaseUrl = "$base/gateway")).isNotEmpty() && paths.last() == "/gateway/models", "model prefix preserved")
+        verify(AiReplyService.listModels(cfg.copy(apiBaseUrl = "$base/denied")).isEmpty(), "models HTTP failure handled")
+        verify(AiReplyService.listModels(cfg.copy(apiBaseUrl = "$base/broken")).isEmpty(), "malformed model list handled")
+        val seen = paths.size
+        verify(AiReplyService.listModels(cfg.copy(apiKey = "")).isEmpty() && paths.size == seen, "missing key sends no model request")
+        return checks
+    } finally { server.stop(0); workers.shutdownNow() }
+}

@@ -65,7 +65,9 @@ internal class MusicService(context: Context, private val providers: NativeMusic
                 HLog.i("[AeonLab:Music] 微信卡片接口返回 sent=$result")
                 result
             } else false
+            HLog.i("[AeonLab:Music] 卡片阶段结束 card=$card sent=$sentCard voice=$voice")
             val sentVoice = voice && valid() && sendTrackAsVoice(talker, track, valid)
+            HLog.i("[AeonLab:Music] 歌曲语音阶段结束 requested=$voice sent=$sentVoice")
             val error = when {
                 card && !sentCard && voice && !sentVoice -> "音乐卡片和歌曲语音发送失败"
                 card && !sentCard -> "音乐卡片发送失败"

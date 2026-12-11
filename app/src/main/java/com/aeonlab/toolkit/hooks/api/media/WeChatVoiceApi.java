@@ -750,6 +750,7 @@ public final class WeChatVoiceApi {
         try {
             SilkCodec codec = new SilkCodec();
             int fileType = codec.getFileType(source.getAbsolutePath());
+            HLog.i("[AeonLab:Voice] 开始转码 type=" + fileType + " bytes=" + source.length());
             switch (fileType) {
                 case FILE_TYPE_MP3:
                 case FILE_TYPE_WAV:

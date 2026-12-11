@@ -14,6 +14,8 @@ import java.util.concurrent.atomic.AtomicLong
 
 /** 共用智聊传输与上下文，服务本身不启用监听、不执行微信发送。 */
 internal object AiReplyService {
+    private const val MAX_API_RESPONSE_CHARS = 2 * 1024 * 1024
+    private const val MAX_MODELS = 500
     private val httpClient = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS).callTimeout(90, TimeUnit.SECONDS).build()
     private data class AiMessage(val role: String, val content: String, val images: List<String> = emptyList())
@@ -89,30 +91,40 @@ internal object AiReplyService {
             nonStreamOk && streamOk -> "流式、非流式都可用"
             nonStreamOk -> "非流式可用，流式不可用"
             streamOk -> "流式可用，非流式不可用"
-            else -> "流式、非流式都不可用"
+            else -> "接口请求失败，请检查档案配置"
         }
+    }
+
+    fun listModels(config: AutoReplyAiConfig): List<String> {
+        if (config.apiKey.isBlank() || config.apiBaseUrl.isBlank()) return emptyList()
+        return runCatching {
+            val response = httpClient.newCall(Request.Builder().url(modelsUrl(config.apiBaseUrl))
+                .header("Authorization", "Bearer ${config.apiKey}").get().build()).execute()
+            response.use {
+                if (!it.isSuccessful) {
+                    logHttpFailure(it.code, it.peekBody(4096).string(), config.apiKey)
+                    return emptyList()
+                }
+                val text = readResponseText(it)
+                if (text.length > MAX_API_RESPONSE_CHARS) return emptyList()
+                val data = JSONObject(text).optJSONArray("data") ?: return emptyList()
+                (0 until data.length()).mapNotNull { index -> data.optJSONObject(index)?.optString("id") }
+                    .map(String::trim).filter(String::isNotEmpty).distinct().take(MAX_MODELS)
+            }
+        }.onFailure { HLog.e("[AeonLab:AiReply] 模型列表请求失败", it) }.getOrDefault(emptyList())
     }
 
     private fun callAiOnce(config: AutoReplyAiConfig, history: List<AiMessage>, valid: () -> Boolean = { true }): String? {
         if (!valid()) return null
         return runCatching {
             val body = aiRequestBody(config, history, false)
-            val response = httpClient.newCall(
-                Request.Builder()
-                    .url(finalAiUrl(config))
-                    .addHeader("Content-Type", "application/json")
-                    .addHeader("Authorization", "Bearer ${config.apiKey}")
-                    .post(body.toString().toRequestBody("application/json".toMediaType()))
-                    .build()
-            ).execute()
+            val response = executeAiRequest(config, body, valid)
             response.use {
-                val text = it.body?.string().orEmpty()
-                if (!valid() || !it.isSuccessful || text.isBlank()) return@runCatching null
-                JSONObject(text).optJSONArray("choices")
-                    ?.optJSONObject(0)
-                    ?.optJSONObject("message")
-                    ?.optString("content")
-                    ?.takeIf { value -> value.isNotBlank() }
+                val text = readResponseText(it)
+                if (!it.isSuccessful) { logHttpFailure(it.code, text, config.apiKey); return@runCatching null }
+                if (!valid() || text.isBlank() || text.length > MAX_API_RESPONSE_CHARS) return@runCatching null
+                contentText(JSONObject(text).optJSONArray("choices")?.optJSONObject(0)
+                    ?.optJSONObject("message")?.opt("content")).takeIf(String::isNotBlank)
             }
         }.onFailure { HLog.e("[AeonLab:AiReply] 智聊传输失败", it) }.getOrNull()
     }
@@ -121,16 +133,10 @@ internal object AiReplyService {
         if (!valid()) return null
         return runCatching {
             val body = aiRequestBody(config, history, true)
-            val response = httpClient.newCall(
-                Request.Builder()
-                    .url(finalAiUrl(config))
-                    .addHeader("Content-Type", "application/json")
-                    .addHeader("Authorization", "Bearer ${config.apiKey}")
-                    .post(body.toString().toRequestBody("application/json".toMediaType()))
-                    .build()
-            ).execute()
+            val response = executeAiRequest(config, body, valid)
             response.use {
-                if (!valid() || !it.isSuccessful) return@runCatching null
+                if (!valid()) return@runCatching null
+                if (!it.isSuccessful) { logHttpFailure(it.code, it.peekBody(4096).string(), config.apiKey); return@runCatching null }
                 val reader = it.body?.byteStream()?.bufferedReader(Charsets.UTF_8) ?: return@runCatching null
                 val out = StringBuilder()
                 reader.use {
@@ -142,8 +148,9 @@ internal object AiReplyService {
                         val obj = runCatching { JSONObject(data) }.getOrNull() ?: continue
                         val choice = obj.optJSONArray("choices")?.optJSONObject(0) ?: continue
                         val delta = choice.optJSONObject("delta")
-                        val piece = delta?.optString("content").orEmpty()
-                        if (piece.isNotEmpty() && !piece.equals("null", ignoreCase = true)) out.append(piece)
+                        val piece = contentText(delta?.opt("content") ?: choice.optJSONObject("message")?.opt("content"))
+                        if (piece.isNotEmpty()) out.append(piece)
+                        if (out.length > MAX_API_RESPONSE_CHARS) return@runCatching null
                     }
                 }
                 out.toString().takeIf { value -> value.isNotBlank() }
@@ -151,6 +158,49 @@ internal object AiReplyService {
         }.onFailure { HLog.e("[AeonLab:AiReply] 智聊传输失败", it) }.getOrNull()
     }
 
+    private fun executeAiRequest(config: AutoReplyAiConfig, body: JSONObject, valid: () -> Boolean): okhttp3.Response {
+        fun execute() = httpClient.newCall(Request.Builder().url(finalAiUrl(config))
+            .header("Content-Type", "application/json").header("Authorization", "Bearer ${config.apiKey}")
+            .post(body.toString().toRequestBody("application/json".toMediaType())).build()).execute()
+        val response = execute()
+        if (response.code == 400 && valid()) {
+            val error = response.peekBody(4096).string()
+            if (error.contains("temperature", true) &&
+                listOf("unsupported", "not support", "not allowed", "unknown parameter", "invalid parameter", "only the default").any { error.contains(it, true) }) {
+                response.close()
+                body.remove("temperature")
+                if (!valid()) throw java.io.IOException("请求已取消")
+                return execute()
+            }
+        }
+        return response
+    }
+    private fun readResponseText(response: okhttp3.Response): String {
+        val reader = response.body?.charStream() ?: return ""
+        return reader.use {
+            val result = StringBuilder()
+            val chunk = CharArray(8192)
+            while (true) {
+                val n = it.read(chunk)
+                if (n < 0) break
+                if (result.length + n > MAX_API_RESPONSE_CHARS) throw java.io.IOException("AI 响应超过大小限制")
+                result.append(chunk, 0, n)
+            }
+            result.toString()
+        }
+    }
+    private fun contentText(value: Any?): String = when (value) {
+        is String -> value
+        is JSONArray -> (0 until value.length()).mapNotNull { i ->
+            val part = value.optJSONObject(i) ?: return@mapNotNull null
+            if (part.optString("type") in setOf("text", "output_text")) part.optString("text") else null
+        }.joinToString("")
+        else -> ""
+    }
+    private fun logHttpFailure(code: Int, body: String, key: String) {
+        val safe = if (key.isNotBlank()) body.replace(key, "[密钥已隐藏]") else body
+        HLog.e("[AeonLab:AiReply] HTTP $code: ${safe.take(800)}")
+    }
     private fun aiRequestBody(config: AutoReplyAiConfig, history: List<AiMessage>, stream: Boolean): JSONObject {
         return JSONObject().apply {
             put("model", config.model)
@@ -188,10 +238,20 @@ internal object AiReplyService {
 
     private fun finalAiUrl(config: AutoReplyAiConfig): String {
         val base = config.apiBaseUrl.trim().trimEnd('/')
-        val path = config.apiPath.trim().ifBlank { AutoReplySettings.DEFAULT_AI_API_PATH }
-        return base + if (path.startsWith("/")) path else "/$path"
+        val endpoint = config.apiPath.trim().trim('/').ifBlank { AutoReplySettings.DEFAULT_AI_API_PATH.trim('/') }
+        // 完整接口地址直接使用；自定义网关前缀保留，不擅自补版本。
+        if (base.endsWith("/chat/completions", true) || base.endsWith("/$endpoint", true)) return base
+        val basePath = java.net.URI(base).path.orEmpty().trim('/')
+        if (basePath.isEmpty() && endpoint == "chat/completions") return "$base/v1/$endpoint"
+        val segments = endpoint.split('/')
+        val overlap = (segments.size downTo 1).firstOrNull { basePath.endsWith(segments.take(it).joinToString("/")) } ?: 0
+        return base + "/" + segments.drop(overlap).joinToString("/")
     }
-
+    private fun modelsUrl(rawBase: String): String {
+        val base = rawBase.trim().trimEnd('/').replace(
+            Regex("/(chat/completions|completions|responses)$", RegexOption.IGNORE_CASE), "")
+        return if (java.net.URI(base).path.isNullOrBlank() || java.net.URI(base).path == "/") "$base/v1/models" else "$base/models"
+    }
     private fun String.cleanAiText(): String = replace("\u0000", "")
         .replace(Regex("(?i)^null"), "")
         .replace(Regex("(?i)null$"), "")

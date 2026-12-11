@@ -133,6 +133,7 @@ const stubs = {
         }`,
     'com/aeonlab/toolkit/utils/HLog.java': `package com.aeonlab.toolkit.utils; public class HLog {
         public static String message; public static Throwable error;
+        public static void i(String value) { message = value; }
         public static void e(String value, Throwable cause) { message = value; error = cause; }
     }`,
     'com/aeonlab/toolkit/utils/KavaReflector.java': `package com.aeonlab.toolkit.utils; import java.lang.reflect.*;

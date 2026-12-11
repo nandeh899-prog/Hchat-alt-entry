@@ -93,6 +93,7 @@ fun main() {
         verify(done.await(10, TimeUnit.SECONDS), "inflight completed")
         verify(late.isEmpty(), "clear discards late result")
         verify(request("after clear") == "OK" && lastCount() == 2, "clear removes history")
+        checks += runCompatibilityRegression()
         checks += com.aeonlab.toolkit.hooks.items.keywordreply.runBotAiRegression()
         println("AiReplyService local HTTP: $checks assertions passed")
     } finally {

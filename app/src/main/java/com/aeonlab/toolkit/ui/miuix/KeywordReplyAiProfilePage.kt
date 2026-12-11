@@ -30,6 +30,10 @@ internal fun KeywordReplyAiProfilePage(
     val scroll = MiuixScrollBehavior()
     val profile = model.aiProfile(name)
     val scope = rememberCoroutineScope()
+    var loadingModels by remember(name) { mutableStateOf(false) }
+    var availableModels by remember(name) { mutableStateOf(emptyList<String>()) }
+    var modelFilter by remember(name) { mutableStateOf("") }
+    var modelsResult by remember(name) { mutableStateOf("填写地址与密钥后可拉取，仍支持手动填写") }
     var testing by remember(name) { mutableStateOf(false) }
     var testResult by remember(name) { mutableStateOf("测试当前草稿模型的流式和非流式请求") }
     PageScaffold(title = name, largeTitle = name, scrollBehavior = scroll, onBack = onBack,
@@ -43,11 +47,11 @@ internal fun KeywordReplyAiProfilePage(
                     model.setAiField(name, "botName", it); onChanged()
                 }
                 InsetDivider()
-                InputRow("接口地址", "保留自定义地址，不自动添加 /v1", profile.optString("apiUrl")) {
+                InputRow("接口地址", "支持服务根地址、/v1 地址或完整 chat/completions 地址", profile.optString("apiUrl")) {
                     model.setAiField(name, "apiUrl", it); onChanged()
                 }
                 InsetDivider()
-                InputRow("请求路径", "独立填写路径；完整旧接口路径保持原值", profile.optString("apiPath")) {
+                InputRow("请求路径", "默认 /chat/completions；自定义网关路径保持原值", profile.optString("apiPath")) {
                     model.setAiField(name, "apiPath", it); onChanged()
                 }
                 InsetDivider()
@@ -63,6 +67,36 @@ internal fun KeywordReplyAiProfilePage(
                         .clip(RoundedCornerShape(10.dp)).background(MiuixTheme.colorScheme.secondaryVariant)
                         .padding(horizontal = 12.dp, vertical = 12.dp),
                     onValueChange = { model.setAiField(name, "apiKey", it); onChanged() })
+                InsetDivider()
+                ActionRow(if (loadingModels) "正在拉取模型" else "拉取模型列表", modelsResult) {
+                    if (!loadingModels) {
+                        val cfg = com.aeonlab.toolkit.hooks.items.autoreply.AutoReplyAiConfig(
+                            profile.optString("apiKey"), profile.optString("apiUrl"),
+                            profile.optString("apiPath", "/chat/completions"), profile.optString("modelName"),
+                            profile.optString("systemPrompt"), 0, false)
+                        loadingModels = true
+                        scope.launch {
+                            try {
+                                availableModels = withContext(Dispatchers.IO) {
+                                    com.aeonlab.toolkit.hooks.items.autoreply.AiReplyService.listModels(cfg)
+                                }
+                                modelsResult = if (availableModels.isEmpty()) "未取得模型，请检查地址、密钥或手动填写"
+                                    else "已拉取 ${availableModels.size} 个模型，筛选后点按选择"
+                            } finally { loadingModels = false }
+                        }
+                    }
+                }
+                if (availableModels.isNotEmpty()) {
+                    InputRow("筛选模型", "按名称搜索", modelFilter) { modelFilter = it }
+                    availableModels.filter { it.contains(modelFilter, true) }.take(30).forEach { candidate ->
+                        ActionRow(candidate, if (candidate == profile.optString("modelName")) "当前模型" else "点按选择") {
+                            model.setAiField(name, "modelName", candidate); onChanged()
+                        }
+                    }
+                    if (availableModels.count { it.contains(modelFilter, true) } > 30) {
+                        SmallTitle(text = "仅显示前 30 项，请输入名称缩小范围")
+                    }
+                }
                 InsetDivider()
                 InputRow("模型", "填写服务提供的完整模型名称", profile.optString("modelName")) {
                     model.setAiField(name, "modelName", it); onChanged()

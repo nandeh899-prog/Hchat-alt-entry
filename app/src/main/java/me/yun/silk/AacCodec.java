@@ -151,9 +151,9 @@ public class AacCodec {
         SilkCodec codec,
         int hz
     ) {
-        if (!isOggOpusFile(oggPath)) {
-            return codec.oggToSilk(oggPath, silkPath, hz);
-        }
+        // 1123: bundled Vorbis oggToSilk writes decoded blocks into an undersized
+        // PCM queue. Use Android's decoder for both Vorbis and Opus; never retry
+        // the unsafe native decoder after a platform decode failure.
         new File(silkPath).delete();
         int result = mp4ToSilk(oggPath, silkPath, codec, hz);
         if (result == 0) return 0;
