@@ -136,7 +136,22 @@ fun main() {
   verify(liveMusic.send(input, "语音点歌测试") { true })
   verify(Api.voices == customVoices + 1 && Api.cards == customCards)
   QQMusicOrderSettings.sharedConfig.clear(); QQMusicOrderSettings.sharedConfig.putAll(savedShared)
-  assertions += runMusicSourceRegression(Context(cache))
+  val largeImage = java.awt.image.BufferedImage(700, 700, java.awt.image.BufferedImage.TYPE_INT_RGB)
+   val random = java.util.Random(7)
+   for (x in 0 until 700) for (y in 0 until 700) largeImage.setRGB(x, y, random.nextInt())
+   val imageBytes = java.io.ByteArrayOutputStream().also { javax.imageio.ImageIO.write(largeImage, "png", it) }.toByteArray()
+   verify(imageBytes.size > 128 * 1024)
+   server.createContext("/cover") { e -> e.sendResponseHeaders(200, imageBytes.size.toLong()); e.responseBody.use { it.write(imageBytes) } }
+   server.createContext("/bad-cover") { e -> e.sendResponseHeaders(403, -1); e.close() }
+   QQMusicClient.handler = { QQMusicSearchResult.Success(track.copy(coverUrl = "$base/cover")) }
+   verify(service.send("talker", "sender", "歌").cardSent)
+   check(Api.thumb != null && Api.thumb!!.size in 1..32768 && Api.appId == "app") { "thumb=${Api.thumb?.size} app=${Api.appId} logs=${com.aeonlab.toolkit.utils.HLog.messages.takeLast(10)}" }; assertions++
+   val thumbImage = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(Api.thumb!!))
+   verify(thumbImage.width <= 256 && thumbImage.height <= 256)
+   QQMusicClient.handler = { QQMusicSearchResult.Success(track.copy(coverUrl = "$base/bad-cover")) }
+   verify(service.send("talker", "sender", "歌").cardSent && Api.thumb == null)
+   verify(com.aeonlab.toolkit.utils.HLog.messages.any { it.contains("status=403") })
+   assertions += runMusicSourceRegression(Context(cache))
   assertions += runProviderRegression()
    assertions += runMusicRuntimeRegression(Context(cache), track)
   assertions += runMusicToolRegression(Context(cache))

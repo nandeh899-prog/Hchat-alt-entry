@@ -222,6 +222,7 @@ public final class WeChatFileApi {
                         "thumbData", thumbData
                 )
         );
+        log("音乐对象已构造 ready=" + (mediaMessage != null) + " appId=" + appId + " thumbBytes=" + (thumbData == null ? 0 : thumbData.length));
         return mediaMessage != null && sendMediaMessage(talker, mediaMessage, appId);
     }
 

@@ -55,7 +55,7 @@ internal object MusicKeyword {
         value = value.replace(Regex("(?:这首歌曲|这首歌|这首音乐|的音乐卡片|音乐卡片)(?:给我)?(?:听听|听一下|吧|好吗|可以吗)?$"), "")
         return value.trim().trim('《', '》', '「', '」', '“', '”', '"').take(160)
     }
-    fun isPlaceholder(text: String): Boolean = text.trim().replace(Regex("[\\s_`*:.。！!]+"), "")
+    fun isPlaceholder(text: String): Boolean = Regex("(?i)search[\\s_]+music").containsMatchIn(text) || text.trim().replace(Regex("[\\s_`*:.。！!]+"), "")
         .lowercase() in setOf("searchmusic", "语音searchmusic", "点歌searchmusic", "语音点歌searchmusic", "搜索音乐", "搜索歌曲")
     fun wantsVoice(text: String): Boolean = Regex("(?:语音|唱一首|唱首|唱出来)").containsMatchIn(text)
     fun toolQuery(text: String): String {
@@ -65,13 +65,14 @@ internal object MusicKeyword {
     /** 仅处理完整、明确的当前请求；推荐、指代和开放式选歌仍交给模型。 */
     fun explicit(text: String): String {
         val normalized = text.trim().replace(Regex("^(?:给我|帮我)?发(?:个|首)?语音版\\s*"), "语音点歌 ")
-        val raw = normalized.replace(Regex("^(?:用语音|语音)"), "")
+        val raw = normalized.replace(Regex("^(?:用语音|语音)"), "").replace(Regex("(?<=听)(?:语音版的?|语音的|语音版)\\s*"), "")
         if (raw.contains('|') || Regex("(?:不要|别|不想|不需要|推荐|随便|适合|好听|上一首|刚才|那首|这首$|什么|怎么|能否)").containsMatchIn(raw)) return ""
         val quoted = Regex("《([^》]{1,160})》").find(raw)
         if (quoted != null) return extract(raw).takeUnless(::isPlaceholder).orEmpty()
         val strict = Regex("^(?:(?:请|麻烦|能不能|可以|帮我|给我|我|你|用语音|语音|一下)\\s*)*(?:想要听|想听|播放一下|播放|点歌|听一下|听一首|听首|听听|听歌|放一首|放首|来一首|来首|发一首|发首|唱一首|唱首)\\s*(.{1,100})$")
         if (!strict.matches(raw)) return ""
         val value = extract(raw.replace(Regex("^(?:用语音|语音)"), ""))
+            .replace(Regex("(?:听听|听一下|好吗|可以吗|谢谢)$"), "").trim()
         if (value.isBlank() || isPlaceholder(value) || value in setOf("歌", "歌曲", "音乐", "一首歌", "一首", "首歌")) return ""
         if (Regex("(?:给我|听听|听一下|可以吗|好吗|好不好|谢谢|唱出来)").containsMatchIn(value)) return ""
         return value

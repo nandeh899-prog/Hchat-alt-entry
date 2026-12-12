@@ -1,6 +1,8 @@
 package com.aeonlab.toolkit.hooks.items.musicorder
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import com.aeonlab.toolkit.hooks.api.core.WeChatApis
 import com.aeonlab.toolkit.utils.HLog
@@ -82,10 +84,12 @@ internal class MusicService(context: Context, private val providers: NativeMusic
                     WeChatApis.contact().contacts()?.getAvatarUrl(sender, true).orEmpty().ifBlank { track.coverUrl }
                 } else track.coverUrl
                 val thumbData = downloadThumb(albumUrl.replace("R500x500", "R300x300"), valid)
+                val appId = settings.appId()
+                HLog.i("[AeonLab:Music] 卡片出站 appId=$appId coverHost=${runCatching { URL(albumUrl).host }.getOrDefault("")} thumbBytes=${thumbData?.size ?: 0}")
                 HLog.i("[AeonLab:Music] 封面处理完成 bytes=${thumbData?.size ?: 0}")
                 val result = valid() && WeChatApis.interaction().media()?.shareMusicWithMetadata(
                     talker, track.title, singer, track.landingUrl, track.playUrl,
-                    track.lyric.ifBlank { "[99:99.99]暂无歌词" }, albumUrl, thumbData, settings.appId()) == true
+                    track.lyric.ifBlank { "[99:99.99]暂无歌词" }, albumUrl, thumbData, appId) == true
                 HLog.i("[AeonLab:Music] 微信卡片提交 accepted=$result（不代表远端已收取） landingHost=${runCatching { URL(track.landingUrl).host }.getOrDefault("")} audioHost=${runCatching { URL(track.playUrl).host }.getOrDefault("")}")
                 result
             } else false
@@ -186,31 +190,69 @@ internal class MusicService(context: Context, private val providers: NativeMusic
     private fun downloadThumb(url: String, valid: () -> Boolean): ByteArray? {
         if (url.isBlank() || !valid()) return null
         var connection: HttpURLConnection? = null
-        return runCatching {
+        return try {
             connection = URL(url).openConnection() as HttpURLConnection
-            connection?.connectTimeout = 10_000
-            connection?.readTimeout = 10_000
-            connection?.instanceFollowRedirects = true
-            connection?.setRequestProperty("User-Agent", "MicroMessenger Client")
-            val responseCode = connection?.responseCode ?: return@runCatching null
-            if (responseCode !in 200..299) return@runCatching null
-            connection?.inputStream?.use { input ->
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 10_000
+            connection.instanceFollowRedirects = true
+            connection.setRequestProperty("User-Agent", "MicroMessenger Client")
+            val status = connection.responseCode
+            if (status !in 200..299) {
+                logError("封面下载失败 status=$status host=${URL(url).host}", null)
+                return null
+            }
+            val bytes = connection.inputStream.use { input ->
                 val output = ByteArrayOutputStream()
                 val buffer = ByteArray(8192)
-                var total = 0
                 while (true) {
-                    if (!valid()) return@use null
+                    if (!valid() || Thread.currentThread().isInterrupted) return null
                     val read = input.read(buffer)
                     if (read < 0) break
-                    total += read
-                    if (total > MAX_THUMB_BYTES) return@use null
+                    if (output.size() + read > MAX_COVER_DOWNLOAD_BYTES) {
+                        logError("封面原图超过下载上限", null)
+                        return null
+                    }
                     output.write(buffer, 0, read)
                 }
                 output.toByteArray()
             }
-        }.onFailure { logError("QQ点歌封面下载失败", it) }
-            .getOrNull()
-            .also { connection?.disconnect() }
+            if (!valid()) return null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                logError("封面内容不是有效图片 bytes=${bytes.size} type=${connection.contentType}", null)
+                return null
+            }
+            val options = BitmapFactory.Options()
+            while (maxOf(bounds.outWidth, bounds.outHeight) / options.inSampleSize > 512)
+                options.inSampleSize *= 2
+            val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
+            var bitmap = decoded
+            try {
+                val scale = minOf(1.0, 256.0 / maxOf(decoded.width, decoded.height))
+                if (scale < 1.0) bitmap = Bitmap.createScaledBitmap(decoded,
+                    maxOf(1, (decoded.width * scale).toInt()), maxOf(1, (decoded.height * scale).toInt()), true)
+                for (quality in listOf(85, 65, 45, 25)) {
+                    if (!valid()) return null
+                    val output = ByteArrayOutputStream()
+                    if (bitmap.compress(Bitmap.CompressFormat.JPEG, quality, output)) {
+                        val thumb = output.toByteArray()
+                        if (thumb.isNotEmpty() && thumb.size <= MAX_THUMB_BYTES) {
+                            HLog.i("[AeonLab:Music] 封面缩略图 original=${bytes.size} thumb=${thumb.size} width=${bitmap.width} height=${bitmap.height}")
+                            return thumb
+                        }
+                    }
+                }
+                logError("封面压缩后仍超过缩略图上限", null)
+                null
+            } finally {
+                if (bitmap !== decoded) bitmap.recycle()
+                decoded.recycle()
+            }
+        } catch (error: Exception) {
+            logError("封面处理失败", error)
+            null
+        } finally { connection?.disconnect() }
     }
 
     private fun downloadAudio(url: String, part: File, target: File, valid: () -> Boolean): Boolean {
@@ -284,7 +326,8 @@ internal class MusicService(context: Context, private val providers: NativeMusic
     private fun isGroup(talker: String): Boolean = talker.endsWith("@chatroom") || talker.endsWith("@im.chatroom")
 
     companion object {
-        private const val MAX_THUMB_BYTES = 128 * 1024
+        private const val MAX_THUMB_BYTES = 32 * 1024
+        private const val MAX_COVER_DOWNLOAD_BYTES = 8 * 1024 * 1024
         private const val VOICE_CACHE_DIR = "AeonLab_qq_music_order_voice"
         private const val AUDIO_CONNECT_TIMEOUT_MS = 15_000
         private const val AUDIO_READ_TIMEOUT_MS = 30_000

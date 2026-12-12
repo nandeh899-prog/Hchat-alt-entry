@@ -3,7 +3,7 @@ import java.io.File
 object WeChatApis {
  var nickname = ""; var roomNickname = ""
  var cards = 0; var voices = 0; var cardResult = true; var voiceResult = true
- var voicePath = ""; var singer = ""; var duringCard: () -> Unit = {}
+ var thumb: ByteArray? = null; var appId = ""; var voicePath = ""; var singer = ""; var duringCard: () -> Unit = {}
  @Volatile var account = "self"
  fun message() = MessageApi()
  class MessageApi {
@@ -30,7 +30,7 @@ object WeChatApis {
  class Sharing {
   fun shareMusicWithMetadata(t: String, title: String, artist: String, land: String, play: String,
    lyric: String, cover: String, thumb: ByteArray?, app: String): Boolean {
-    cards++; singer = artist; duringCard(); return cardResult
+    cards++; singer = artist; WeChatApis.thumb = thumb; appId = app; duringCard(); return cardResult
    }
  }
  class Media { fun voices(): Voices? = Voices() }

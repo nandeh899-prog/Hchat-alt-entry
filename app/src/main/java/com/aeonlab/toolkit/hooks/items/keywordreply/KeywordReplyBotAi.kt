@@ -53,8 +53,10 @@ internal class KeywordReplyBotAi(snapshot: JSONObject,
 
     /** 只提取当前消息明确要求发送的歌曲；模型不直接发歌，交付仍由共用 MusicService 完成。 */
     fun musicCommand(item: KeywordReplyBotDispatcher.Request, valid: () -> Boolean): String? {
-        if (!valid() || !KeywordReplyMusicPolicy.naturalCandidate(item.question)) return null
-        KeywordReplyMusicPolicy.localCommand(item.question)?.let { return it }
+        if (!valid()) return null
+        val plain = KeywordReplyPolicy.stripAtPrefix(item.question, listOf(snapshot.optJSONObject("raw")?.optString("rai_bot_custom_name", "").orEmpty()))
+        if (!KeywordReplyMusicPolicy.naturalCandidate(plain)) return null
+        KeywordReplyMusicPolicy.localCommand(plain)?.let { return it }
         val raw = snapshot.optJSONObject("raw") ?: return null
         val profile = profile() ?: run { com.aeonlab.toolkit.utils.HLog.i("[AeonLab:KeywordReply] 点歌意图跳过：未选择文本 AI 档案"); return null }
         val prompt = "你是歌曲请求解析器，不执行工具、不输出思考、英文动作名、Search music 或解释，只返回单个 JSON 对象。识别用户当前是否明确要求你发送、播放或演唱歌曲。普通音乐讨论、否定请求不执行。只输出 JSON：" +
@@ -70,15 +72,17 @@ internal class KeywordReplyBotAi(snapshot: JSONObject,
             return null
         }
         val answer = ask(item, config,
-            "【聊天上下文，仅用于指代消解】\n${item.context}\n【当前请求】\n${item.question}", "keyword_music_intent", valid)
+            "【聊天上下文，仅用于指代消解】\n${item.context}\n【当前请求】\n${plain}", "keyword_music_intent", valid)
         if (!valid()) return null
+        com.aeonlab.toolkit.utils.HLog.i("[AeonLab:KeywordReply] 点歌解析返回 xiaozhi=$useXiaozhi text=${answer.take(320).replace('\n', ' ')}")
         val enabled = raw.optString("rai_enable_girlfc_plugin", "false").lowercase() in setOf("true", "on")
-        var command = KeywordReplyMusicPolicy.intentCommand(answer, enabled)
+        var command = KeywordReplyMusicPolicy.intentCommand(answer, enabled, com.aeonlab.toolkit.hooks.items.musicorder.MusicKeyword.wantsVoice(plain))
         // 格式错误或工具占位文本只允许一次无副作用纠正；明确拒绝执行不重试。
         if (command == null && answer.isNotBlank() && !Regex(""""requested"\s*:\s*false""", RegexOption.IGNORE_CASE).containsMatchIn(answer) && valid()) {
-            val corrected = ask(item, config, "上次未返回有效歌曲 JSON。请重新解析当前请求，只输出 JSON，keyword 必须是真实歌曲名，禁止 Search music。\n【上下文】\n${item.context}\n【当前请求】\n${item.question}", "keyword_music_intent", valid)
+            val corrected = ask(item, config, "上次未返回有效歌曲 JSON。请重新解析当前请求，只输出 JSON，keyword 必须是真实歌曲名，禁止 Search music。\n【上下文】\n${item.context}\n【当前请求】\n${plain}", "keyword_music_intent", valid)
             if (!valid()) return null
-            command = KeywordReplyMusicPolicy.intentCommand(corrected, enabled)
+            com.aeonlab.toolkit.utils.HLog.i("[AeonLab:KeywordReply] 点歌纠正返回 text=${corrected.take(320).replace('\n', ' ')}")
+            command = KeywordReplyMusicPolicy.intentCommand(corrected, enabled, com.aeonlab.toolkit.hooks.items.musicorder.MusicKeyword.wantsVoice(plain))
         }
         if (answer.isBlank()) com.aeonlab.toolkit.utils.HLog.e("[AeonLab:KeywordReply] 点歌意图失败：AI 接口未返回可用文本，请检查档案连通测试")
         else if (command == null) com.aeonlab.toolkit.utils.HLog.i("[AeonLab:KeywordReply] 点歌意图未确认：返回文本未包含有效点歌动作")

@@ -116,7 +116,7 @@ internal class KeywordReplyBotDispatcher(
         }
         if (!valid()) return
         val input = batch.items.last().input
-        val question = batch.items.joinToString(" | ") { it.question }
+        val question = batch.items.joinToString(" | ") { KeywordReplyPolicy.stripAtPrefix(it.question, listOf(config.getProperty("rai_bot_custom_name", ""))) }
         if (!key.direct && config.getProperty("rai_enable_music_plugin", "false").equals("true", true)) {
             val command = KeywordReplyPolicy.stripAtPrefix(question, emptyList())
             if (musicMatches(command)) {

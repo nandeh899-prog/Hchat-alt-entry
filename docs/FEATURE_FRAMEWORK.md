@@ -2747,3 +2747,11 @@ LayoutListenerView   1240..2480,0-2772   (第 2 页)
 - 产物 `1130 / 5.5.103.1130-theme`，包名 `com.aeonlab.toolkit.coexist`，仅 arm64-v8a；APK 6,537,067 字节，SHA256 `cd5e5e8bfdd5ca8df1f8c3ae22b4ba591bc163625b009ffc2883dc962326d1bc`。artifact digest、ZIP 完整性、版本、包名、V2 证书及 ABI 校验通过。
 - 经 /data/local/tmp 中转，仅 user 999 覆盖安装，回读 versionCode=1130；CE/DE 数据 inode=6307658/6308747 保留，User 0/10/11/12 installed=false。仅重启 user 999 微信，新主进程 PID=24552，运行日志确认模块版本 5.5.103.1130-theme/1130。
 - 离线回归共 734 项断言通过（music 170、QQMusicClient UIN 4、native 451、ai 109）。未主动向聊天发送测试消息；自定义卡片接收方可见性、自定义源语音、小智自然语言语音点歌仍需用户真机复验，不以 API accepted 或构建成功替代收发验收。
+
+### 第五轮点歌：1125 基线对照后的真实入口修复（待真机验收）
+- 调度器逐条剥离真实 @ 前缀后合并，关键词 AI 适配器独立调用时同样归一化；明确的自然请求直接交付共享音乐服务，覆盖“我想听语音的心太软”“给我发个语音版心太软”“发首月亮之上听听”。
+- 请求明确要求语音时保留该意图，模型返回 voice=false 不会改发卡片；Search music 动作名夹在长句中也不进入普通回复。
+- 小智歌曲 JSON 解析等待 tts stop，避免只拿第一句；增加有限长度的解析结果和小智 TTS 文本诊断。
+- 封面原图有界下载（8 MiB）、采样解码并缩为不超过 256 像素/32 KiB 的 JPEG；HTTP 状态、无效图片、压缩失败分别记录。原图大于旧 128 KiB 阈值不再直接丢弃。AppID 值不变，记录服务和微信媒体对象出站参数；接收端应用标识缺失原因仍待真机取证。
+- 不修改主题 1088、免打扰稳定逻辑、自定义源设置与语音发送实现。
+- 离线验证：753 项通过（music 176、QQMusicClient UIN 4、native 451、ai 122），包括真实 @ → Dispatcher → KeywordReplyBotAi → 音乐交付回调、超旧阈值图片缩略与 HTTP 403 诊断；Android Bitmap 与远端收取仍需真机验证。

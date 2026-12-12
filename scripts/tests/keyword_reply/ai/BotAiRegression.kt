@@ -94,6 +94,28 @@ fun runBotAiRegression(): Int {
         verify(xAi.musicCommand(musicItem){true}=="点歌 晴天" && calls.last().second.contains("只输出 JSON"), "Xiaozhi music intent routes through adapter")
         verify(xAi.emotion(item){true}=="happy", "Xiaozhi emotion routes through adapter")
         verify(bodies.size==httpBefore, "Xiaozhi never requests OpenAI endpoint")
+        val realRequests = mapOf("@小助理\u2005我想听语音的心太软" to "语音点歌 心太软",
+            "@小助理\u2005我想听心太软" to "点歌 心太软",
+            "@ 我想听语音的心太软" to "语音点歌 心太软",
+            "给我发个语音版心太软" to "语音点歌 心太软",
+            "@小助理\u2005发首月亮之上听听" to "点歌 月亮之上")
+        realRequests.forEach { (question, expected) ->
+            val before = calls.size
+            verify(xAi.musicCommand(item.copy(question=question)){true} == expected && calls.size == before, "real mention local music: $question")
+        }
+        val integrated = Properties().apply { setProperty("kr_bot_enable", "true"); setProperty("rai_enable_music_plugin", "true"); setProperty("rai_bot_custom_name", "小助理") }
+        val musicSent = mutableListOf<String>()
+        var chatRequests = 0
+        KeywordReplyBotDispatcher(integrated, {"self"}, {_,_-> chatRequests++; "wrong"}, {_,_,_->true},
+            {_,command,_->musicSent.add(command);true}, {throw it}, musicMatches={it.startsWith("点歌") || it.startsWith("语音点歌")}, resolveMusic=xAi::musicCommand).use { dispatcher ->
+            realRequests.forEach { (question, expected) ->
+                dispatcher.receive(input.copy(content=question, atMe=true)){true}
+                verify(dispatcher.awaitIdle() && musicSent.lastOrNull()==expected, "real dispatcher mention delivery: $question")
+            }
+            verify(chatRequests==0, "real music requests never enter chat or TTS")
+        }
+        verify(KeywordReplyMusicPolicy.intentCommand("""{"requested":true,"keyword":"晴天","voice":false}""", false, true)=="语音点歌 晴天", "explicit voice wins over model card")
+        verify(com.aeonlab.toolkit.hooks.items.musicorder.MusicKeyword.isPlaceholder("正在执行 Search music，请稍候"), "embedded tool action is not spoken")
         val localBefore=calls.size
         verify(xAi.musicCommand(musicItem.copy(question="我想听晴天")){true}=="点歌 晴天" && calls.size==localBefore, "explicit title skips Xiaozhi network")
         verify(musicAi.musicCommand(musicItem.copy(question="语音唱首月亮之上")){true}=="语音点歌 月亮之上", "explicit voice title skips self-hosted model")
