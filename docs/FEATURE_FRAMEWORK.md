@@ -2725,3 +2725,10 @@ LayoutListenerView   1240..2480,0-2772   (第 2 页)
 - music_custom_sources 保存自定义 ID 列表；music_source_priority 成为首选来源；music_source_api_default_<source> 明确覆盖历史接口。接口草稿按平台隔离，替换接口保存需通过真实接口识别测试；恢复默认保留开关和排序。
 - 明确歌名请求先本地解析；推荐、指代、女声等继续交给文本 AI。意图提示禁止 Search music 等动作名，JSON 支持包裹文本，对格式错误最多纠正一次，明确 requested=false 不重试。工具层拒绝占位歌名，避免把动作名提交到搜索；占位回答转为可读失败提示。
 - 三套离线回归通过：音乐服务/runtime 165、真实 QQMusicClient UIN 4、原生关键词迁移/策略/引擎 451、AI 本地 HTTP 109，共 729 项断言。包含自定义源、删除清理、首选排序、占位歌名零网络、明确请求跳过 AI、纠正重试有界等场景。完整 Compose 编译与真机发歌尚待构建和设备验证；1125 稳定基线不变。
+
+### 三轮统一 1129 构建与交付记录（真实发送待验收）
+- 功能提交 `1128677`，仅推送 `fix/theme-710`。R8 + 资源收缩 Actions run `48950015633`（#129）构建成功，完整 Kotlin/Compose 编译通过；未合入 `alt-entry`，未创建 tag/Release，1125 稳定基线不变。
+- 产物版本 `1129 / 5.5.103.1129-theme`，包名 `com.aeonlab.toolkit.coexist`，仅 `arm64-v8a`。APK 6,535,431 字节，SHA256 `89ff35d6bea556fe508b0a8eb780f1726898becfb27589a1e7da3ab58f7716c8`；artifact digest、ZIP 完整性、包名、版本与 V2 签名均验证通过，证书沿用 `87edd766f0bdc28f0aa6ee5bfbeaef9d0598d54ce103a9c346592d395460e0a8`。
+- 经 `/data/local/tmp/` 中转，仅 `pm install -r --user 999` 覆盖安装成功；回读 versionCode=1129。User 999 installed=true，CE/DE 数据 inode=6307658/6308747 保留；User 0/10/11/12 installed=false。
+- 仅重启 user 999 微信，新主进程 PID=24219；前台回读 `u999 com.tencent.mm/.ui.LauncherUI`。点歌设置页正常显示“启用聊天点歌”、首选音源、自动切源、六平台排序；平台展开后显示单一启停、自定义名、替换接口和恢复默认；“新建音乐源”及名称输入可见。
+- 当前只确认设置界面可达及上述控件显示，未完成真机自定义源创建/删除、替换接口保存/恢复默认、自然语言请求和实际卡片/语音发送验收。729 项离线断言通过不等于外部服务和微信实际交付验证通过。
