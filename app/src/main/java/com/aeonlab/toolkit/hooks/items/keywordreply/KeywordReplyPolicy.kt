@@ -49,10 +49,11 @@ internal object KeywordReplyPolicy {
     }
 
     fun stripAtPrefix(content: String, selfNames: List<String>): String {
-        var text = content.trim().replaceFirst(Regex("^@[\\s\\u00A0\\u2005]+"), "")
+        var text = content.trim()
         selfNames.filter(String::isNotBlank).forEach { name ->
             text = text.replaceFirst(Regex("^\\s*@\\s*" + Pattern.quote(name.trim()) + "[\\s\\u00A0\\u2005]*"), "").trim()
         }
+        if (!text.contains('\u2005')) text = text.replaceFirst(Regex("^@[\\s\\u00A0]+"), "")
         repeat(3) {
             if (text.startsWith("@")) {
                 val delimiter = text.indexOf('\u2005')

@@ -94,7 +94,7 @@ fun runBotAiRegression(): Int {
         verify(xAi.musicCommand(musicItem){true}=="点歌 晴天" && calls.last().second.contains("只输出 JSON"), "Xiaozhi music intent routes through adapter")
         verify(xAi.emotion(item){true}=="happy", "Xiaozhi emotion routes through adapter")
         verify(bodies.size==httpBefore, "Xiaozhi never requests OpenAI endpoint")
-        val realRequests = mapOf("@小助理\u2005我想听语音的心太软" to "语音点歌 心太软",
+        val realRequests = mapOf("@ 其他昵称\u2005我想听语音的心太软" to "语音点歌 心太软","@ 小助理\u2005我想听语音的心太软" to "语音点歌 心太软","@小助理\u2005我想听语音的心太软" to "语音点歌 心太软",
             "@小助理\u2005我想听心太软" to "点歌 心太软",
             "@ 我想听语音的心太软" to "语音点歌 心太软",
             "给我发个语音版心太软" to "语音点歌 心太软",
