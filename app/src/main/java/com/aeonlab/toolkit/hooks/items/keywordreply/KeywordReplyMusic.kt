@@ -9,7 +9,8 @@ import com.aeonlab.toolkit.hooks.items.musicorder.QQMusicOrderCommand
 /** 只适配既有点歌服务。关键词回复的权限及开关由唯一入站端校验。 */
 internal class KeywordReplyMusic(context: Context, private val service: MusicService, config: Properties = Properties()) {
     private val settings = QQMusicOrderSettings(context)
-    private val config = settings.musicConfig(config)
+    private val legacyConfig = config
+    private val config: Properties get() = settings.musicConfig(legacyConfig)
     private fun parse(text: String) = QQMusicOrderCommand.parse(text, settings.cardTriggers(), settings.voiceTriggers(), settings.customSingerEnabled())
     fun matches(text: String): Boolean = parse(text) != null || KeywordReplyMusicPolicy.parse(text, config) != null
     fun send(input: KeywordReplyPolicy.Input, text: String, valid: () -> Boolean): Boolean {
@@ -47,6 +48,7 @@ internal class KeywordReplyMusic(context: Context, private val service: MusicSer
     }
     // 保留既有语音、女声及显式平台配置；普通点歌优先走模块共用设置。
     fun send(input: KeywordReplyPolicy.Input, request: KeywordReplyMusicPolicy.Request, valid: () -> Boolean): Boolean {
+        val config = this.config
         if (request.voice) {
             val plan = KeywordReplyMusicPolicy.voicePlan(request.keyword, config)
             if (plan.keyword.isBlank()) return false
@@ -62,9 +64,7 @@ internal class KeywordReplyMusic(context: Context, private val service: MusicSer
                 if (result.sent) return true
             }
             if (!valid() || Thread.currentThread().isInterrupted) return false
-            return service.send(input.talker, input.sender, plan.keyword,
-                card = true, voice = false, customSinger = request.singer.takeIf(String::isNotBlank),
-                config = config, valid = valid).sent
+            return false
         }
         return KeywordReplyMusicPolicy.execute(request, valid) { source, command, current ->
             service.send(input.talker, input.sender, command.keyword,

@@ -72,6 +72,7 @@ object AutoReplyRuntime {
     private val xiaozhiSockets = ConcurrentHashMap<String, XiaozhiSocketSession>()
     private val xiaozhiMcpBridgeRef = AtomicReference<XiaozhiMcpBridge?>()
     private val musicGeneration = AtomicLong()
+    private val xiaozhiMcpMusicSuccessTimes = ConcurrentHashMap<String, Long>()
     private val xiaozhiMcpToolCallTimes = ConcurrentHashMap<String, Long>()
     private const val XIAOZHI_MCP_SESSION_TTL_MS = 10 * 60 * 1000L
     private const val XIAOZHI_MCP_RECONNECT_MS = 30_000L
@@ -403,6 +404,7 @@ object AutoReplyRuntime {
         val question = aiQuestion(message)
         if (question.isBlank()) return false
         val reply = requestXiaozhiReply(context, target, question)
+        if (reply.musicHandled) return true
         val answer = reply.text
         if (!reply.mergeVoiceSegments && reply.voiceSegments.isNotEmpty()) {
             val media = WeChatApis.media()
@@ -447,6 +449,7 @@ object AutoReplyRuntime {
         val question = aiQuestion(message)
         if (question.isBlank()) return false
         val reply = requestXiaozhiReply(context, target, question, forceVoice = true)
+        if (reply.musicHandled) return true
         val voiceSegments = reply.voiceSegments.ifEmpty {
             if (reply.voicePath.isNotBlank()) {
                 listOf(XiaozhiVoiceSegment(File(reply.voicePath), reply.durationMs.coerceAtLeast(1000)))
@@ -525,6 +528,14 @@ object AutoReplyRuntime {
         val musicTool = NativeMusicTool(MusicService(context), musicAccount,
             currentAccount = { WeChatApis.contact().account()?.selfWxId().orEmpty() },
             active = { valid() && keywordScope.isBlank() && musicGeneration.get() == musicEntered && AutoReplySettings(context).xiaozhiConfig().mcpKugouEnabled })
+        if (keywordScope.isBlank() && config.mcpKugouEnabled) {
+            val directKeyword = com.aeonlab.toolkit.hooks.items.musicorder.MusicKeyword.explicit(question)
+            if (directKeyword.isNotBlank()) {
+                val sent = musicTool.send(talker, directKeyword, valid = valid,
+                    voice = com.aeonlab.toolkit.hooks.items.musicorder.MusicKeyword.wantsVoice(question))
+                return XiaozhiReply(text = if (sent.sent) "" else sent.error, musicHandled = sent.sent)
+            }
+        }
         val requestStartAt = System.currentTimeMillis()
         val sessionKey = xiaozhiSessionKey(config, if (keywordScope.isBlank()) talker else "$keywordScope:$talker")
         val sessionId = xiaozhiSessionId(sessionKey, talker)
@@ -532,7 +543,7 @@ object AutoReplyRuntime {
         val mergeVoiceSegments = shouldMergeXiaozhiVoiceSegments(question, config)
         val mcpEnabledForRequest = config.mcpBridgeEnabled
         val mcpBridgeForRequest = if (mcpEnabledForRequest) {
-            ensureXiaozhiMcpBridge(config, sessionId, talker, musicTool, musicAccount, musicEntered)?.also {
+            ensureXiaozhiMcpBridge(config, sessionId, talker, musicTool, musicAccount, musicEntered, com.aeonlab.toolkit.hooks.items.musicorder.MusicKeyword.wantsVoice(question))?.also {
                 it.waitReady(config.mcpReadySeconds.coerceIn(1, 30) * 1000L)
             }
         } else {
@@ -750,7 +761,14 @@ object AutoReplyRuntime {
                 voiceSegments.forEach { segment -> runCatching { segment.file.delete() } }
             }
             val durationMs = fallbackFrames.size * frameDurationMs
-            maybeFallbackKugouTool(config, talker, question, requestStartAt, musicTool)
+            val musicHandled = maybeFallbackKugouTool(config, talker, question, requestStartAt, musicTool)
+            val placeholder = com.aeonlab.toolkit.hooks.items.musicorder.MusicKeyword.isPlaceholder(answerRef.get())
+            if (musicHandled || placeholder) {
+                voiceSegments.forEach { runCatching { it.file.delete() } }
+                file?.let { runCatching { it.delete() } }
+                return@runCatching XiaozhiReply(musicHandled = musicHandled,
+                    text = if (musicHandled) "" else "这次未获得有效的歌曲结果，请告诉我具体歌名。")
+            }
             XiaozhiReply(
                 text = answerRef.get(),
                 voicePath = file?.takeIf { it.isFile && it.length() > 0L }?.absolutePath.orEmpty(),
@@ -1341,13 +1359,15 @@ object AutoReplyRuntime {
     private fun maybeFallbackKugouTool(
         config: AutoReplyXiaozhiConfig, talker: String, question: String,
         requestStartAt: Long, musicTool: NativeMusicTool
-    ) {
-        if (!config.mcpKugouEnabled) return
+    ): Boolean {
+        if (!config.mcpKugouEnabled) return false
         val keyword = extractMusicKeyword(question)
-        if (keyword.isBlank()) return
-        if ((xiaozhiMcpToolCallTimes[talker] ?: 0L) >= requestStartAt) return
-        val result = musicTool.send(talker, keyword)
+        if (keyword.isBlank()) return false
+        if ((xiaozhiMcpMusicSuccessTimes[talker] ?: 0L) >= requestStartAt) return true
+        val result = musicTool.send(talker, keyword,
+            voice = com.aeonlab.toolkit.hooks.items.musicorder.MusicKeyword.wantsVoice(question))
         if (!result.sent && result.error.isNotBlank()) HLog.e("$TAG 小智共享点歌失败: ${result.error}")
+        return result.sent
     }
 
     private fun xiaozhiToolAwareQuestion(question: String, config: AutoReplyXiaozhiConfig): String {
@@ -1358,7 +1378,7 @@ object AutoReplyRuntime {
             if (config.mcpKugouEnabled) add("AeonLab 点歌工具")
         }.joinToString(" 或 ")
         if (tools.isBlank()) return question
-        return "用户想听歌，关键词是「$keyword」。请优先调用${tools}播放或发送音乐卡片；不要先说你不能播放、没有找到或需要用户自己打开播放器。原始请求：$question"
+        return "用户想听歌，关键词是「$keyword」。请优先调用${tools}发送歌曲，用户要求语音时调用 AeonLab 点歌工具且设置 voice=true。禁止把 Search music 等动作名作为回复；不要先说你不能播放、没有找到或需要用户自己打开播放器。原始请求：$question"
     }
 
     private fun shouldMergeXiaozhiVoiceSegments(question: String, config: AutoReplyXiaozhiConfig): Boolean {
@@ -1553,7 +1573,7 @@ object AutoReplyRuntime {
         }
     }
 
-    private fun ensureXiaozhiMcpBridge(config: AutoReplyXiaozhiConfig, sessionId: String, target: String, musicTool: NativeMusicTool, musicAccount: String, musicEntered: Long): XiaozhiMcpBridge? {
+    private fun ensureXiaozhiMcpBridge(config: AutoReplyXiaozhiConfig, sessionId: String, target: String, musicTool: NativeMusicTool, musicAccount: String, musicEntered: Long, voice: Boolean): XiaozhiMcpBridge? {
         val endpoint = config.mcpEndpointUrl.trim()
         if (!config.mcpBridgeEnabled) {
             xiaozhiMcpBridgeRef.getAndSet(null)?.close("disabled")
@@ -1571,12 +1591,12 @@ object AutoReplyRuntime {
             current.idleCloseMs == idleCloseMs
         ) {
             current.target.set(target)
-            current.registerSession(sessionId, target)
+            current.registerSession(sessionId, target, voice)
             return current
         }
         current?.close("endpoint changed")
         val bridge = XiaozhiMcpBridge(endpoint, target, kugouEnabled, musicTool, musicAccount, musicEntered, idleCloseMs)
-        bridge.registerSession(sessionId, target)
+        bridge.registerSession(sessionId, target, voice)
         if (xiaozhiMcpBridgeRef.compareAndSet(current, bridge)) {
             bridge.connect()
             return bridge
@@ -1597,7 +1617,8 @@ object AutoReplyRuntime {
     ) {
         private data class SessionTarget(
             val target: String,
-            val timestamp: Long
+            val timestamp: Long,
+            val voice: Boolean
         )
 
         val target = AtomicReference(initialTarget)
@@ -1609,10 +1630,10 @@ object AutoReplyRuntime {
         private val lastActiveAt = AtomicLong(System.currentTimeMillis())
         private val readyLatch = CountDownLatch(if (endpoint.isBlank()) 0 else 1)
 
-        fun registerSession(sessionId: String, target: String) {
+        fun registerSession(sessionId: String, target: String, voice: Boolean) {
             val now = System.currentTimeMillis()
             lastActiveAt.set(now)
-            sessionTargets[sessionId] = SessionTarget(target, now)
+            sessionTargets[sessionId] = SessionTarget(target, now, voice)
             sessionTargets.entries.removeIf { now - it.value.timestamp > XIAOZHI_MCP_SESSION_TTL_MS }
             scheduleIdleClose()
         }
@@ -1821,11 +1842,15 @@ object AutoReplyRuntime {
                     if (kugouEnabled) {
                         put(mcpTool(
                             "aeonlab_kugou_order_music",
-                            "当用户表达想听歌、放一首歌、播放音乐、来一首某歌手或某歌曲时，先从用户话里提取歌曲名、歌手名或组合关键词，然后使用此工具调用 AeonLab 配置的点歌工具，在当前微信会话搜索并发送音乐卡片。",
+                            "当用户表达想听歌、放一首歌、播放音乐、来一首某歌手或某歌曲时，先从用户话里提取歌曲名、歌手名或组合关键词，然后使用此工具调用 AeonLab 配置的点歌工具，在当前微信会话搜索并发送歌曲。用户要求语音歌曲、唱歌时必须设置 voice=true；音乐卡片设置 voice=false。禁止朗读 Search music 等工具动作名。",
                             JSONObject().apply {
                                 put("keyword", JSONObject().apply {
                                     put("type", "string")
                                     put("description", "真实歌曲名或歌手与歌名，例如 晴天、周杰伦 晴天。禁止填写 Search music、搜索音乐等动作名")
+                                })
+                                put("voice", JSONObject().apply {
+                                    put("type", "boolean")
+                                    put("description", "true 发送真实歌曲语音，false 发送音乐卡片；按用户要求选择")
                                 })
                                 put("session_id", JSONObject().apply {
                                     put("type", "string")
@@ -1914,8 +1939,12 @@ object AutoReplyRuntime {
                 if (System.currentTimeMillis() - session.timestamp > XIAOZHI_MCP_SESSION_TTL_MS) return false
                 session.target
             } else target.get()
-            xiaozhiMcpToolCallTimes[destination] = System.currentTimeMillis()
-            return musicTool.send(destination, keyword, valid = { !closed.get() }).sent
+            val voice = if (args.has("voice")) args.optBoolean("voice", false)
+                else sessionTargets[sessionId]?.voice ?: sessionTargets.values.filter { it.target == destination }
+                    .maxByOrNull { it.timestamp }?.voice ?: false
+            val sent = musicTool.send(destination, keyword, valid = { !closed.get() }, voice = voice).sent
+            if (sent) xiaozhiMcpMusicSuccessTimes[destination] = System.currentTimeMillis()
+            return sent
         }
 
         private fun mcpClientNotification(method: String): JSONObject {
@@ -2335,7 +2364,8 @@ object AutoReplyRuntime {
         val durationMs: Int = 0,
         val voiceSegments: List<XiaozhiVoiceSegment> = emptyList(),
         val mergeVoiceSegments: Boolean = false,
-        val mergedSegmentCount: Int = 0
+        val mergedSegmentCount: Int = 0,
+        val musicHandled: Boolean = false
     )
 
     private data class XiaozhiVoiceSegment(

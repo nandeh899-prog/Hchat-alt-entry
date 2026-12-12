@@ -57,13 +57,15 @@ internal object MusicKeyword {
     }
     fun isPlaceholder(text: String): Boolean = text.trim().replace(Regex("[\\s_`*:.。！!]+"), "")
         .lowercase() in setOf("searchmusic", "语音searchmusic", "点歌searchmusic", "语音点歌searchmusic", "搜索音乐", "搜索歌曲")
+    fun wantsVoice(text: String): Boolean = Regex("(?:语音|唱一首|唱首|唱出来)").containsMatchIn(text)
     fun toolQuery(text: String): String {
         if (isPlaceholder(text)) return ""
         return extract(text).ifBlank { text.trim().trim('《', '》', '「', '」', '“', '”', '"').take(160) }
     }
     /** 仅处理完整、明确的当前请求；推荐、指代和开放式选歌仍交给模型。 */
     fun explicit(text: String): String {
-        val raw = text.trim().replace(Regex("^(?:用语音|语音)"), "")
+        val normalized = text.trim().replace(Regex("^(?:给我|帮我)?发(?:个|首)?语音版\\s*"), "语音点歌 ")
+        val raw = normalized.replace(Regex("^(?:用语音|语音)"), "")
         if (raw.contains('|') || Regex("(?:不要|别|不想|不需要|推荐|随便|适合|好听|上一首|刚才|那首|这首$|什么|怎么|能否)").containsMatchIn(raw)) return ""
         val quoted = Regex("《([^》]{1,160})》").find(raw)
         if (quoted != null) return extract(raw).takeUnless(::isPlaceholder).orEmpty()

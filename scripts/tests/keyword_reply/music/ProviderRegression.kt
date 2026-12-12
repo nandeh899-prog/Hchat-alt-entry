@@ -82,6 +82,17 @@ fun runProviderRegression(): Int {
     verify(calls.last().contains("ID+7"), "detail id URL encoded")
     verify(NativeMusicProvider.path(JSONObject("""{"a":[{"x":null}]}"""), "a[0].x").isEmpty(), "JSON null not literal string")
     verify(NativeMusicProvider.path(JSONObject("""{"a":[{"x":1}]}"""), "a[99].x").isEmpty(), "invalid path no fallback field")
+    val oiConfig = Properties().apply {
+        setProperty("api_url_qq", "https://oi.test/?name={keyword}")
+        setProperty("api_name_path_qq", "data.name")
+        setProperty("api_url_path_qq", "data.url")
+    }
+    val oiProvider = NativeMusicProvider { _, _, _ ->
+        """{"data":{"name":"可能","url":"https://audio.test/track.mp3","jumpurl":"https://music.163.com/#/song?id=7","picurl":"https://img.test/7.jpg","singers":[{"name":"队长"}]}}"""
+    }
+    val oi = oiProvider.search("qq", "可能", oiConfig)!!
+    verify(oi.landingUrl == "https://music.163.com/#/song?id=7" && oi.playUrl == "https://audio.test/track.mp3", "custom detail URL distinct from audio")
+    verify(oi.coverUrl == "https://img.test/7.jpg" && oi.singer == "队长", "custom sibling cover and singer metadata")
     val before = calls.size
     verify(provider.search("kugou", "歌", valid = { false }) == null && calls.size == before, "canceled before search no HTTP")
     var active = true

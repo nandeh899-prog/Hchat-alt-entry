@@ -53,7 +53,15 @@ internal class NativeMusicProvider(
                     if (lyric.isBlank()) lyric = resolved?.second.orEmpty()
                 }
                 // 配置替换失败交回调用方决定回退，不伪装为其它平台的成功。
-                return track("custom:$source", title, field("singer"), url, lyric, field("pic"))
+                val base = config.getProperty("api_name_path_$source", "").substringBeforeLast('.', "")
+                fun sibling(vararg keys: String): String = keys.firstNotNullOfOrNull { key ->
+                    path(root, if (base.isBlank()) key else "$base.$key").takeIf { it.isNotBlank() }
+                }.orEmpty()
+                val landing = field("landing").ifBlank { sibling("jumpurl", "jumpUrl", "songUrl", "webUrl", "link") }
+                    .takeIf(::httpUrl).orEmpty().ifBlank { url }
+                val pic = field("pic").ifBlank { sibling("picurl", "picUrl", "cover", "coverUrl") }
+                val singer = field("singer").ifBlank { sibling("singers.0.name", "artists.0.name", "artist") }
+                return track("custom:$source", title, singer, url, lyric, pic, landing)
             }
             val query = encode(keyword)
             when (source) {

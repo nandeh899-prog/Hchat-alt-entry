@@ -126,6 +126,17 @@ fun runMusicSourceRegression(context: Context): Int {
         val input = com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyPolicy.Input(account = "self", talker = "chat", sender = "sender", content = "点歌 晴天", group = false, atMe = false, atAll = false, foreground = false, friend = true, source = "", minuteOfDay = 0, dailyCount = 0, messageId = 1L)
         verify(keywordMusic.send(input, customRequest) { true } && hits == listOf("kuwo"), "keyword card custom platform delivered")
         verify(kp.voicePlan("晴天", shared).sources.first() == custom, "voice queue accepts custom platform")
+        // Adapter constructed before a platform edit must see the new source on the next send.
+        shared.setProperty("music_source_enabled_qq", "false")
+        shared.setProperty("music_auto_fallback_enabled", "false")
+        shared.setProperty("api_voice_state_$custom", "fail")
+        Api.voiceResult = false
+        hits.clear(); cards = Api.cards
+        val voiceRequest = kp.parse("语音点歌 晴天", shared)!!
+        verify(!keywordMusic.send(input, voiceRequest) { true } && hits == listOf("kuwo") && Api.cards == cards,
+            "custom voice attempts current source and never degrades into card")
+        shared.setProperty("music_auto_fallback_enabled", "true")
+        shared.setProperty("music_source_enabled_qq", "true")
         val nativeTool = NativeMusicTool(service, "self", { "self" }, { true })
         hits.clear(); verify(!nativeTool.send("chat", "Search music").sent && hits.isEmpty(), "native tool placeholder never queries network")
         shared.remove("music_custom_sources")

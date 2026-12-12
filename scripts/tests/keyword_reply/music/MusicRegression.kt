@@ -71,7 +71,7 @@ fun main() {
   }
   val policy = com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyMusicPolicy
   verify(policy.voicePlan("女声测试", girlConfig).keyword == "测试")
-  // 明确要求翻唱时先走 girlfc，失败后仍保留其它语音源与卡片回退。
+  // 明确要求翻唱时先走 girlfc，失败后仍保留其它语音源。
   verify(policy.voicePlan("女声测试", girlConfig).sources.first() == "girlfc")
   verify(policy.voicePlan("女声测试", girlConfig).sources.size > 1)
   girlConfig.setProperty("rai_voice_priority", "2")
@@ -110,9 +110,32 @@ fun main() {
   val input = com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyPolicy.Input("self", "chat", "sender", "", false, false, false, false, true, "", 0, 0)
   val request = com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyMusicPolicy.Request("测试", "", true, listOf("qq"))
   val cardsBefore = Api.cards
-  verify(com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyMusic(Context(cache), girlService).send(input, request) {true})
-  verify(Api.cards == cardsBefore + 1)
+  verify(!com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyMusic(Context(cache), girlService).send(input, request) {true})
+  verify(Api.cards == cardsBefore)
   verify(cache.walkTopDown().none {it.isFile})
+  val savedShared = java.util.Properties().apply { putAll(QQMusicOrderSettings.sharedConfig) }
+  val liveMusic = com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyMusic(Context(cache),
+      MusicService(Context(cache), NativeMusicProvider { _, _, _ ->
+          """{"data":{"title":"测试","url":"$base/song.mp3"}}"""
+      }))
+  val customSource = "custom_0123456789abcdef0123456789abcdef"
+  QQMusicOrderSettings.sharedConfig.apply {
+      clear()
+      setProperty("music_custom_sources", customSource)
+      setProperty("music_source_priority", customSource)
+      setProperty("music_auto_fallback_enabled", "false")
+      setProperty("music_source_enabled_qq", "false")
+      setProperty("api_url_$customSource", "https://custom.test/?q={keyword}")
+      setProperty("api_name_path_$customSource", "data.title")
+      setProperty("api_url_path_$customSource", "data.url")
+      setProperty("api_voice_state_$customSource", "fail")
+  }
+  Api.voiceResult = true
+  val customCards = Api.cards
+  val customVoices = Api.voices
+  verify(liveMusic.send(input, "语音点歌测试") { true })
+  verify(Api.voices == customVoices + 1 && Api.cards == customCards)
+  QQMusicOrderSettings.sharedConfig.clear(); QQMusicOrderSettings.sharedConfig.putAll(savedShared)
   assertions += runMusicSourceRegression(Context(cache))
   assertions += runProviderRegression()
    assertions += runMusicRuntimeRegression(Context(cache), track)

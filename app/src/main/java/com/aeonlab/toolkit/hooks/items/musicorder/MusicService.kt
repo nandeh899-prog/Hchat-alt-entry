@@ -62,9 +62,6 @@ internal class MusicService(context: Context, private val providers: NativeMusic
         return runCatching {
             val snapshot = config
             val custom = snapshot.getProperty("api_url_$source", "").isNotBlank()
-            val voiceOnlyUnsupported = voice && !card && custom && snapshot.getProperty("api_voice_state_$source") == "fail" &&
-                !(snapshot.getProperty("api_type_$source") == "二段式聚合详情型" && snapshot.getProperty("api_resolver_source_$source", source) == "kugou")
-            if (voiceOnlyUnsupported) return Result(error = "该接口仅支持音乐卡片")
             val configuredTrack = if (custom) providers.search(source, keyword, snapshot, valid) else null
             if (!valid()) return Result(error = "请求已取消")
             // 旧配置的自定义接口不可用时，仍尝试本平台内置源；不能跳过当前平台或伪装成功。
@@ -89,7 +86,7 @@ internal class MusicService(context: Context, private val providers: NativeMusic
                 val result = valid() && WeChatApis.interaction().media()?.shareMusicWithMetadata(
                     talker, track.title, singer, track.landingUrl, track.playUrl,
                     track.lyric.ifBlank { "[99:99.99]暂无歌词" }, albumUrl, thumbData, settings.appId()) == true
-                HLog.i("[AeonLab:Music] 微信卡片接口返回 sent=$result")
+                HLog.i("[AeonLab:Music] 微信卡片提交 accepted=$result（不代表远端已收取） landingHost=${runCatching { URL(track.landingUrl).host }.getOrDefault("")} audioHost=${runCatching { URL(track.playUrl).host }.getOrDefault("")}")
                 result
             } else false
             HLog.i("[AeonLab:Music] 卡片阶段结束 card=$card sent=$sentCard voice=$voice")
