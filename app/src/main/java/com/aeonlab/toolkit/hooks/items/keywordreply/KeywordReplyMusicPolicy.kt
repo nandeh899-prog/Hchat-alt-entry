@@ -76,10 +76,14 @@ internal object KeywordReplyMusicPolicy {
             else -> listOf("qq", "kuwo", "girlfc")
         }
         val shared = com.aeonlab.toolkit.hooks.items.musicorder.MusicSourcePolicy
-        val order = (if (config.containsKey("music_source_priority")) shared.order(config) + "girlfc" else legacyOrder)
+        val sharedConfigured = config.containsKey("music_source_priority") || config.containsKey("music_default_source")
+        val order = (if (sharedConfigured) shared.candidates(config,
+            config.getProperty("music_default_source", shared.order(config).first())) + "girlfc" else legacyOrder)
             .filter { it == "girlfc" || shared.enabled(config, it) }
-        return VoicePlan(song, if (explicitGirl || girl && enabled("rai_girlfc_default"))
-            listOf("girlfc") + order.filter { it != "girlfc" } else order.filter { it != "girlfc" || girl })
+        val selected = if (explicitGirl || girl && enabled("rai_girlfc_default"))
+            listOf("girlfc") + order.filter { it != "girlfc" } else order.filter { it != "girlfc" || girl }
+        val fallback = config.getProperty("music_auto_fallback_enabled", "true").lowercase() !in setOf("false", "off", "0")
+        return VoicePlan(song, if (fallback) selected else selected.take(1))
     }
 
     /** 已成功发送就立即结束；失败或取消不会重复已成功的副作用。 */

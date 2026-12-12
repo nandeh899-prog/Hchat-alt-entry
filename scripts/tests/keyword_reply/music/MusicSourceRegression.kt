@@ -28,6 +28,18 @@ fun runMusicSourceRegression(context: Context): Int {
     verify(MusicKeyword.extract("明天天气怎么样").isEmpty(), "nonmusic stays empty")
     verify(MusicKeyword.extract("不要播放晴天").isEmpty(), "negative request")
     verify(MusicKeyword.toolQuery("《晴天》") == "晴天", "tool bare title")
+    val voiceConfig = Properties().apply { setProperty("music_default_source", "migu") }
+    fun voiceSources() = com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyMusicPolicy.voicePlan("晴天", voiceConfig).sources
+    verify(voiceSources().first() == "migu" && voiceSources().size == 6, "voice default alone enables all shared sources")
+    voiceConfig.setProperty("music_source_enabled_qq", "false")
+    verify("qq" !in voiceSources(), "voice disabled source skipped")
+    voiceConfig.setProperty("music_auto_fallback_enabled", "false")
+    verify(voiceSources() == listOf("migu"), "voice fallback switch applies")
+    voiceConfig.setProperty("music_source_priority", "kuwo,migu")
+    voiceConfig.setProperty("music_auto_fallback_enabled", "true")
+    verify(voiceSources().take(2) == listOf("migu", "kuwo"), "voice preferred before fallback priority")
+    voiceConfig.setProperty("music_source_enabled_migu", "false")
+    verify(voiceSources().first() == "kuwo", "voice disabled default skipped")
     val saved = Properties().apply { putAll(QQMusicOrderSettings.sharedConfig) }
     val qqHandler = QQMusicClient.handler
     try {
