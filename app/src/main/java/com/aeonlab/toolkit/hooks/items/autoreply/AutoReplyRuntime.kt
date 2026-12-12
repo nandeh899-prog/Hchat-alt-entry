@@ -528,7 +528,7 @@ object AutoReplyRuntime {
         val requestStartAt = System.currentTimeMillis()
         val sessionKey = xiaozhiSessionKey(config, if (keywordScope.isBlank()) talker else "$keywordScope:$talker")
         val sessionId = xiaozhiSessionId(sessionKey, talker)
-        val actualQuestion = xiaozhiToolAwareQuestion(question, config)
+        val actualQuestion = if (keywordScope.isBlank()) xiaozhiToolAwareQuestion(question, config) else question
         val mergeVoiceSegments = shouldMergeXiaozhiVoiceSegments(question, config)
         val mcpEnabledForRequest = config.mcpBridgeEnabled
         val mcpBridgeForRequest = if (mcpEnabledForRequest) {
@@ -1825,7 +1825,7 @@ object AutoReplyRuntime {
                             JSONObject().apply {
                                 put("keyword", JSONObject().apply {
                                     put("type", "string")
-                                    put("description", "从用户请求中提取出的歌曲名、歌手名或组合关键词，例如 晴天、周杰伦 晴天、林俊杰 黑夜问白天")
+                                    put("description", "真实歌曲名或歌手与歌名，例如 晴天、周杰伦 晴天。禁止填写 Search music、搜索音乐等动作名")
                                 })
                                 put("session_id", JSONObject().apply {
                                     put("type", "string")

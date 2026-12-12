@@ -37,9 +37,38 @@ fun runMusicSourceRegression(context: Context): Int {
     verify(voiceSources() == listOf("migu"), "voice fallback switch applies")
     voiceConfig.setProperty("music_source_priority", "kuwo,migu")
     voiceConfig.setProperty("music_auto_fallback_enabled", "true")
-    verify(voiceSources().take(2) == listOf("migu", "kuwo"), "voice preferred before fallback priority")
+    verify(voiceSources().take(2) == listOf("kuwo", "migu"), "voice priority replaces obsolete default")
     voiceConfig.setProperty("music_source_enabled_migu", "false")
     verify(voiceSources().first() == "kuwo", "voice disabled default skipped")
+    val custom = "custom_0123456789abcdef0123456789abcdef"
+    val dynamic = Properties().apply {
+        setProperty("music_custom_sources", "$custom,$custom,qq,../../bad")
+        setProperty("music_source_priority", "$custom,qq")
+        setProperty("music_source_name_$custom", "我的平台")
+        setProperty("api_url_$custom", "https://source.test?q={keyword}")
+        setProperty("music_api_draft_link_$custom", "draft")
+    }
+    verify(policy.customSources(dynamic) == listOf(custom), "custom source IDs validated and deduplicated")
+    verify(policy.preferred(dynamic) == custom, "custom priority first")
+    verify(policy.label(dynamic, custom) == "我的平台", "custom platform name")
+    verify(policy.candidates(dynamic).first() == custom, "custom source in shared candidates")
+    dynamic.setProperty("music_auto_fallback_enabled", "false")
+    verify(policy.candidates(dynamic) == listOf(custom), "custom source with fallback disabled")
+    dynamic.setProperty("music_source_enabled_$custom", "false")
+    verify(policy.candidates(dynamic) == listOf("qq"), "disabled first source skipped even when fallback off")
+    val removed = policy.removeCustom(dynamic, custom)
+    verify(custom !in policy.all(removed) && custom !in policy.order(removed), "deleted custom removed from priority")
+    verify(!removed.containsKey("api_url_$custom") && !removed.containsKey("music_api_draft_link_$custom") && !removed.containsKey("music_source_name_$custom"), "deleted custom clears names and API drafts")
+    verify(policy.removeCustom(dynamic, "qq") == dynamic, "builtins cannot be deleted")
+    val kp = com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyMusicPolicy
+    verify(kp.localCommand("我想听晴天") == "点歌 晴天", "explicit natural request skips model")
+    verify(kp.localCommand("语音唱首月亮之上") == "语音点歌 月亮之上", "voice command keeps actual title")
+    verify(kp.localCommand("不要播放晴天") == null, "negative local request rejected")
+    verify(kp.localCommand("来一首适合下雨天的歌曲") == null, "open recommendation stays with AI")
+    verify(kp.intentCommand("语音 Search music", false) == null, "tool placeholder not an action")
+    verify(kp.intentCommand("""{"requested":true,"keyword":"Search music","voice":true}""", false) == null, "JSON placeholder rejected")
+    verify(kp.intentCommand("说明：```json\n{\"requested\":true,\"keyword\":\"晴天\"}\n```", false) == "点歌 晴天", "JSON action tolerates explanatory wrapper")
+    verify(MusicKeyword.toolQuery("语音 Search music").isEmpty(), "tool argument placeholder rejected")
     val saved = Properties().apply { putAll(QQMusicOrderSettings.sharedConfig) }
     val qqHandler = QQMusicClient.handler
     try {
@@ -82,6 +111,25 @@ fun runMusicSourceRegression(context: Context): Int {
         service.send("friend", "sender", "晴天", MusicService.Platform.KUWO, customSinger = "指定歌手")
         verify(Api.singer == "指定歌手", "custom singer takes precedence over nickname suffix")
         shared.remove("nickname_test"); Api.nickname = ""; Api.roomNickname = ""
+        shared.setProperty("music_custom_sources", custom)
+        shared.setProperty("music_source_enabled_$custom", "true")
+        shared.setProperty("music_source_priority", "$custom,kuwo,qq")
+        shared.setProperty("api_url_$custom", "https://test.invalid/kuwo?q={keyword}")
+        shared.setProperty("api_name_path_$custom", "data.0.title")
+        shared.setProperty("api_url_path_$custom", "data.0.url")
+        hits.clear(); cards = Api.cards
+        verify(service.send("chat", "self", "晴天", allowFallback = false).sent && hits == listOf("kuwo") && Api.cards == cards + 1, "custom source delivers music card without enum mapping")
+        hits.clear(); cards = Api.cards
+        val keywordMusic = com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyMusic(context, service, shared)
+        val customRequest = kp.parse("点歌 晴天", shared)!!
+        verify(customRequest.platforms.first() == custom, "keyword parser keeps custom first")
+        val input = com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyPolicy.Input(account = "self", talker = "chat", sender = "sender", content = "点歌 晴天", group = false, atMe = false, atAll = false, foreground = false, friend = true, source = "", minuteOfDay = 0, dailyCount = 0, messageId = 1L)
+        verify(keywordMusic.send(input, customRequest) { true } && hits == listOf("kuwo"), "keyword card custom platform delivered")
+        verify(kp.voicePlan("晴天", shared).sources.first() == custom, "voice queue accepts custom platform")
+        val nativeTool = NativeMusicTool(service, "self", { "self" }, { true })
+        hits.clear(); verify(!nativeTool.send("chat", "Search music").sent && hits.isEmpty(), "native tool placeholder never queries network")
+        shared.remove("music_custom_sources")
+        shared.setProperty("music_source_priority", "migu,kuwo,qq,netease,kugou,soda")
         hits.clear(); mode = "broken"; cards = Api.cards
         verify(service.send("chat", "self", "晴天", MusicService.Platform.MIGU).sent, "broken API falls back")
         verify(hits == listOf("migu", "kuwo") && Api.cards == cards + 1, "failed source no duplicate send")

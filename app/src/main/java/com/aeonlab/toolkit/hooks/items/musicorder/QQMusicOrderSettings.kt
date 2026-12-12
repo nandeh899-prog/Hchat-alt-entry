@@ -30,12 +30,26 @@ class QQMusicOrderSettings(context: Context?) {
     /** Shared settings override legacy per-bot API settings only after explicit saving. */
     fun musicConfig(legacy: java.util.Properties = java.util.Properties()): java.util.Properties = java.util.Properties().apply {
         putAll(legacy)
+        // 共享配置成为唯一音源入口；历史配置仅在尚无共享优先级时迁移。
+        val savedPriority = runCatching { prefs?.getString("music_source_priority", null) }.getOrNull()
+        if (savedPriority == null && !containsKey("music_source_priority")) {
+            val preferred = runCatching { prefs?.getString("music_default_source", null) }.getOrNull()
+            setProperty("music_source_priority", (listOfNotNull(preferred) + MusicSourcePolicy.sources).distinct().joinToString(","))
+        }
         prefs?.all?.forEach { (key, value) ->
             if (key.startsWith("api_") || key.startsWith("music_")) {
                 when (value) {
                     is String -> setProperty(key, value)
                     is Boolean -> setProperty(key, value.toString())
                 }
+            }
+        }
+        if (runCatching { prefs?.getString("api_url_qq", "") }.getOrNull().isNullOrBlank()) {
+            stringPropertyNames().filter { it.startsWith("api_") && it.endsWith("_qq") }.forEach { remove(it) }
+        }
+        MusicSourcePolicy.all(this).forEach { source ->
+            if (getProperty("music_source_api_default_$source") == "true") {
+                stringPropertyNames().filter { it.startsWith("api_") && it.endsWith("_$source") }.forEach { remove(it) }
             }
         }
     }

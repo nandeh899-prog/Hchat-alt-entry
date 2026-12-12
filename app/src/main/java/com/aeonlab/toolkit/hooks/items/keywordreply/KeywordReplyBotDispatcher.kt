@@ -137,8 +137,10 @@ internal class KeywordReplyBotDispatcher(
                 if (music(input, command, valid)) return
             } else diagnostic("点歌意图未确认")
         }
-        val answer = request(replyRequest, valid)
+        val rawAnswer = request(replyRequest, valid)
             .substringAfterLast("</think>").replace(Regex("\\[AtWx=[^]\\r\\n]*]"), "").trim()
+        val answer = if (com.aeonlab.toolkit.hooks.items.musicorder.MusicKeyword.isPlaceholder(rawAnswer))
+            "这次未获得有效的歌曲结果，请告诉我具体歌名，或使用“点歌 歌名”。" else rawAnswer
         if (answer.isBlank() || !valid()) return
         // 表情等附加交付在正文前尝试，失败不影响正文；其内部已复查取消状态。
         decorate(replyRequest, answer, valid)

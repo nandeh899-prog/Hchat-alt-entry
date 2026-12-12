@@ -15828,8 +15828,8 @@ private fun QQMusicOrderMainPage(
                     SwitchRow(
                         sp,
                         QQMusicOrderSettings.KEY_ENABLE,
-                        "启用 QQ 点歌",
-                        "在聊天中响应点歌指令",
+                        "启用聊天点歌",
+                        "监听聊天点歌指令，所有平台共用音源配置",
                         QQMusicOrderSettings.DEFAULT_ENABLE
                     )
                     InsetDivider()
@@ -15862,11 +15862,12 @@ private fun QQMusicOrderMainPage(
                     }
                 }
             }
-            item { SmallTitle(modifier = Modifier.padding(top = 10.dp), text = "音源与接口") }
             item { MusicSourceSettingsSection(sp) }
             item { SmallTitle(modifier = Modifier.padding(top = 10.dp), text = "音乐卡片") }
             item {
                 SettingsCard {
+                    MusicNicknameSettingsRows(sp)
+                    InsetDivider()
                     SwitchRow(
                         sp,
                         QQMusicOrderSettings.KEY_REPLACE_COVER_WITH_AVATAR,
@@ -44617,7 +44618,7 @@ private fun ThanksCard(context: Context) {
 }
 
 @Composable
-private fun InfoRow(label: String, value: String, onClick: (() -> Unit)? = null) {
+internal fun InfoRow(label: String, value: String, onClick: (() -> Unit)? = null) {
     val modifier = if (onClick != null) {
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 15.dp)
     } else {

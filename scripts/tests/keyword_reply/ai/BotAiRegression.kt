@@ -94,6 +94,21 @@ fun runBotAiRegression(): Int {
         verify(xAi.musicCommand(musicItem){true}=="点歌 晴天" && calls.last().second.contains("只输出 JSON"), "Xiaozhi music intent routes through adapter")
         verify(xAi.emotion(item){true}=="happy", "Xiaozhi emotion routes through adapter")
         verify(bodies.size==httpBefore, "Xiaozhi never requests OpenAI endpoint")
+        val localBefore=calls.size
+        verify(xAi.musicCommand(musicItem.copy(question="我想听晴天")){true}=="点歌 晴天" && calls.size==localBefore, "explicit title skips Xiaozhi network")
+        verify(musicAi.musicCommand(musicItem.copy(question="语音唱首月亮之上")){true}=="语音点歌 月亮之上", "explicit voice title skips self-hosted model")
+        var correctionCalls=0
+        val correctedAi=KeywordReplyBotAi(xSnapshot){ _,_,question,_ ->
+            correctionCalls++
+            if(correctionCalls==1) "语音 Search music" else """{"requested":true,"keyword":"晴天","voice":false}"""
+        }
+        verify(correctedAi.musicCommand(musicItem){true}=="点歌 晴天" && correctionCalls==2, "tool placeholder corrected once")
+        var rejectCalls=0
+        val rejectAi=KeywordReplyBotAi(xSnapshot){ _,_,_,_ -> rejectCalls++; """{"requested":false}""" }
+        verify(rejectAi.musicCommand(musicItem){true}==null && rejectCalls==1, "explicit refusal never retried")
+        var brokenCalls=0
+        val brokenAi=KeywordReplyBotAi(xSnapshot){ _,_,_,_ -> brokenCalls++; "Search music" }
+        verify(brokenAi.musicCommand(musicItem){true}==null && brokenCalls==2, "correction is bounded on broken models")
         val callsBefore=calls.size
         verify(xAi.request(item){false}.isEmpty() && calls.size==callsBefore, "Xiaozhi cancel before request")
         var stillValid=true

@@ -11,7 +11,7 @@ class QQMusicOrderFeature : BaseFeature() {
 
     override fun featureId(): String = ID
 
-    override fun name(): String = "QQ点歌"
+    override fun name(): String = "点歌"
 
     override fun onFeatureInit(context: FeatureContext) {
         registerSettingsProvider(QQMusicOrderSettingsProvider())

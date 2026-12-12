@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
+import androidx.compose.runtime.key
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,22 +35,112 @@ import java.net.URL
  */
 @Composable
 internal fun MusicSourceSettingsSection(sp: SharedPreferences) {
-    val scope = rememberCoroutineScope()
-    var musicSource by remember { mutableStateOf(sp.getString("music_default_source", "kugou") ?: "kugou") }
-    var sourceConfig by remember { mutableStateOf(java.util.Properties().apply {
-        sp.all.forEach { (key, value) -> if (key.startsWith("music_") && value != null) setProperty(key, value.toString()) }
-    }) }
-    fun saveSource(key: String, value: String) {
-        sp.edit().putString(key, value).apply()
-        sourceConfig = java.util.Properties().apply { putAll(sourceConfig); setProperty(key, value) }
+    fun snapshot() = java.util.Properties().apply {
+        sp.all.forEach { (k, v) -> if (v != null && (k.startsWith("music_") || k.startsWith("api_"))) setProperty(k, v.toString()) }
     }
-    var sourceOrder by remember { mutableStateOf(MusicSourcePolicy.order(sourceConfig)) }
-    var nicknameSuffix by remember { mutableStateOf(sp.getString("music_nickname_suffix", "").orEmpty()) }
-    var qqUin by remember { mutableStateOf(sp.getString("music_qq_uin", "").orEmpty()) }
-    var nicknameEnabled by remember { mutableStateOf(sp.getBoolean("qq_music_order_replace_singer_with_nickname", false)) }
-    var musicApiLink by remember { mutableStateOf(sp.getString("music_api_draft_link", "").orEmpty()) }
-    var musicTestKeyword by remember { mutableStateOf(sp.getString("music_api_test_keyword", "").orEmpty()) }
-    var musicDetailLink by remember { mutableStateOf(sp.getString("music_api_draft_detail", "").orEmpty()) }
+    var config by remember { mutableStateOf(snapshot()) }
+    var selected by remember { mutableStateOf<String?>(null) }
+    var newName by remember { mutableStateOf("") }
+    var creating by remember { mutableStateOf(false) }
+    fun refresh() { config = snapshot() }
+    fun save(k: String, v: String) {
+        val edit = sp.edit().putString(k, v)
+        if (!sp.contains("music_source_priority")) edit.putString("music_source_priority", MusicSourcePolicy.order(config).joinToString(",")).remove("music_default_source")
+        edit.apply(); refresh()
+    }
+    val order = MusicSourcePolicy.order(config)
+    SmallTitle(text = "音源优先级")
+    SettingsCard {
+        InfoRow("首选音源", MusicSourcePolicy.preferred(config).let { if (it.isBlank()) "无已启用平台" else MusicSourcePolicy.label(config, it) })
+        InsetDivider()
+        SwitchRow(checked = config.getProperty("music_auto_fallback_enabled", "true") !in listOf("false", "off", "0"),
+            title = "自动切换音源", summary = "从首个已启用平台开始；失败后按优先级继续，成功即停止",
+            onCheckedChange = { save("music_auto_fallback_enabled", it.toString()) })
+        order.forEachIndexed { index, source ->
+            InsetDivider()
+            PopupChoiceRow(title = "${index + 1}. ${MusicSourcePolicy.label(config, source)}",
+                summary = if (MusicSourcePolicy.enabled(config, source)) "已启用 · 调整优先级" else "已停用 · 搜索时跳过",
+                options = order.indices.map { PopupChoice("第 ${it + 1} 位", it.toString()) }, currentValue = index.toString(),
+                onValueChanged = { value ->
+                    val target = value.toIntOrNull()?.coerceIn(0, order.lastIndex) ?: index
+                    val next = order.toMutableList().apply { remove(source); add(target, source) }
+                    sp.edit().putString("music_source_priority", next.joinToString(",")).remove("music_default_source").apply()
+                    refresh()
+                })
+        }
+    }
+    SmallTitle(text = "音乐平台")
+    SettingsCard {
+        order.forEachIndexed { index, source ->
+            if (index > 0) InsetDivider()
+            ActionRow(MusicSourcePolicy.label(config, source),
+                if (selected == source) "收起平台设置" else "启停 · 替换接口 · 自定义名 · 恢复默认") {
+                selected = if (selected == source) null else source
+            }
+            if (selected == source) key(source) {
+                SwitchRow(checked = MusicSourcePolicy.enabled(config, source), title = "启用此平台",
+                    summary = "所有点歌入口共用此开关", onCheckedChange = { save("music_source_enabled_$source", it.toString()) })
+                InputRow("自定义名称", "留空显示内置名称", config.getProperty("music_source_name_$source", "")) {
+                    save("music_source_name_$source", it)
+                }
+                if (source == "qq") {
+                    InputRow("QQ 音乐 UIN", "用于 QQ 音乐取链的 QQ 号，留空使用默认值", config.getProperty("music_qq_uin", "")) {
+                        if (it.length <= 20 && it.all(Char::isDigit)) save("music_qq_uin", it)
+                    }
+                    InfoRow("默认接口", "统一 QQ 音乐源，与原 QQ 点歌共用")
+                }
+                var replacing by remember { mutableStateOf(false) }
+                var restoreConfirm by remember { mutableStateOf(false) }
+                var deleteConfirm by remember { mutableStateOf(false) }
+                ActionRow("替换接口", if (replacing) "收起接口编辑" else if (sp.getString("api_url_$source", "").isNullOrBlank())
+                    (if (source in MusicSourcePolicy.sources) "使用内置接口" else "尚未配置接口") else "已保存自定义接口") { replacing = !replacing }
+                if (replacing) MusicPlatformApiEditor(sp, source, onSaved = { refresh() })
+                ActionRow("恢复默认", if (restoreConfirm) "再次点击确认；清除自定义接口和名称" else
+                    if (source in MusicSourcePolicy.sources) "恢复内置接口与名称，保留启停和优先级" else "清空接口和名称，保留此平台") {
+                    if (!restoreConfirm) restoreConfirm = true else {
+                        val edit = sp.edit()
+                        snapshot().stringPropertyNames().filter { (it.startsWith("api_") || it.startsWith("music_api_")) && it.endsWith("_$source") || it == "music_source_name_$source" }.forEach(edit::remove)
+                        edit.putString("music_source_api_default_$source", "true").apply()
+                        replacing = false; restoreConfirm = false; refresh()
+                    }
+                }
+                if (source in MusicSourcePolicy.customSources(config)) {
+                    ActionRow("删除此音乐源", if (deleteConfirm) "再次点击确认删除此平台及其配置" else "仅自定义平台支持删除") {
+                        if (!deleteConfirm) deleteConfirm = true else {
+                            val next = MusicSourcePolicy.removeCustom(snapshot(), source)
+                            val edit = sp.edit()
+                            MusicSourcePolicy.sourceKeys(snapshot(), source).forEach(edit::remove)
+                            edit.remove("music_source_api_default_$source")
+                            edit.putString("music_custom_sources", next.getProperty("music_custom_sources", ""))
+                                .putString("music_source_priority", next.getProperty("music_source_priority", ""))
+                                .remove("music_default_source").apply()
+                            selected = null; refresh()
+                        }
+                    }
+                }
+            }
+        }
+        InsetDivider()
+        ActionRow("新建音乐源", "新增内置平台以外的音乐平台") { creating = !creating }
+        if (creating) {
+            InputRow("新平台名称", "填写便于识别的名称", newName) { newName = it.take(80) }
+            TextButton(text = "创建音乐平台", enabled = newName.isNotBlank(), onClick = {
+                val source = "custom_" + java.util.UUID.randomUUID().toString().replace("-", "")
+                sp.edit().putString("music_custom_sources", (MusicSourcePolicy.customSources(config) + source).joinToString(","))
+                    .putString("music_source_name_$source", newName.trim())
+                    .putString("music_source_enabled_$source", "false")
+                    .putString("music_source_priority", (order + source).joinToString(",")).remove("music_default_source").apply()
+                newName = ""; creating = false; selected = source; refresh()
+            })
+        }
+    }
+}
+@Composable
+private fun MusicPlatformApiEditor(sp: SharedPreferences, musicSource: String, onSaved: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var musicApiLink by remember { mutableStateOf(sp.getString("music_api_draft_link_$musicSource", "").orEmpty()) }
+    var musicTestKeyword by remember { mutableStateOf(sp.getString("music_api_test_keyword_$musicSource", "").orEmpty()) }
+    var musicDetailLink by remember { mutableStateOf(sp.getString("music_api_draft_detail_$musicSource", "").orEmpty()) }
     var musicApiBusy by remember { mutableStateOf(false) }
     var musicApiMessage by remember { mutableStateOf("") }
     var musicApiPreview by remember { mutableStateOf("") }
@@ -65,46 +157,23 @@ internal fun MusicSourceSettingsSection(sp: SharedPreferences) {
     }
 
     SettingsCard {
-        PopupChoiceRow(
-            title = "默认音源",
-            summary = MusicSourcePolicy.label(sourceConfig, musicSource),
-            options = sourceOrder.map { PopupChoice(MusicSourcePolicy.label(sourceConfig, it), it) },
-            currentValue = musicSource,
-            onValueChanged = {
-                musicSource = it
-                invalidate()
-                sp.edit().putString("music_default_source", it).apply()
-            }
-        )
-        InsetDivider()
-        SwitchRow(
-            checked = MusicSourcePolicy.enabled(sourceConfig, musicSource),
-            title = "启用 ${MusicSourcePolicy.label(sourceConfig, musicSource)}",
-            summary = "关闭后所有点歌入口与自动切源均跳过此平台",
-            onCheckedChange = { saveSource("music_source_enabled_$musicSource", it.toString()) }
-        )
-        InsetDivider()
-        InputRow("平台显示名称", "仅修改界面名称，平台标识与已保存接口保持关联", sourceConfig.getProperty("music_source_name_$musicSource", "")) {
-            saveSource("music_source_name_$musicSource", it)
-        }
-        InsetDivider()
         InputRow("接口链接", "粘贴带有测试歌名的完整搜索接口链接", musicApiLink, minLines = 2) {
             musicApiLink = it
             invalidate()
-            sp.edit().putString("music_api_draft_link", it).apply()
+            sp.edit().putString("music_api_draft_link_$musicSource", it).apply()
         }
         InsetDivider()
         InputRow("测试歌名", "填写链接里用于搜索的真实歌曲名", musicTestKeyword) {
             musicTestKeyword = it
             invalidate()
-            sp.edit().putString("music_api_test_keyword", it).apply()
+            sp.edit().putString("music_api_test_keyword_$musicSource", it).apply()
         }
         if (musicApiAdvanced) {
             InsetDivider()
             InputRow("详情接口（可选）", "仅当搜索结果只有歌曲 ID 时使用；链接中用 {id} 表示歌曲 ID", musicDetailLink, minLines = 2) {
                 musicDetailLink = it
                 invalidate()
-                sp.edit().putString("music_api_draft_detail", it).apply()
+                sp.edit().putString("music_api_draft_detail_$musicSource", it).apply()
             }
         }
         InsetDivider()
@@ -179,8 +248,8 @@ internal fun MusicSourceSettingsSection(sp: SharedPreferences) {
                             tested.fold(
                                 onSuccess = { (template, result, detail) ->
                                     val config = MusicApiDiscovery.configuration(testedSource, template, result)
-                                    sp.edit().putString("music_api_draft_link", testedLink)
-                                        .putString("music_api_test_keyword", testedKeyword).apply()
+                                    sp.edit().putString("music_api_draft_link_$musicSource", testedLink)
+                                        .putString("music_api_test_keyword_$musicSource", testedKeyword).apply()
                                     musicApiPreview = buildString {
                                         append("返回歌曲：${result.title}")
                                         if (result.singer.isNotBlank()) append(" · ${result.singer}")
@@ -215,13 +284,14 @@ internal fun MusicSourceSettingsSection(sp: SharedPreferences) {
                         .forEach(edit::remove)
                     candidate.stringPropertyNames().forEach { key -> edit.putString(key, candidate.getProperty(key)) }
                     if (pendingMusicDetail != null) edit.putString("api_type_$musicSource", "二段式聚合详情型")
-                    edit.putString("music_default_source", musicSource)
+                    edit.putString("music_source_api_default_$musicSource", "false")
                     pendingMusicDetail?.let { detail ->
                         edit.putString("api_detail_url_$musicSource", musicDetailLink.trim())
                         edit.putString("api_detail_url_path_$musicSource", detail.urlPath)
                         if (detail.lyricPath.isNotBlank()) edit.putString("api_detail_lyric_path_$musicSource", detail.lyricPath)
                     }
                     edit.apply()
+                    onSaved()
                     musicApiMessage = "已保存。小智、关键词 AI 与点歌服务会使用该音源配置。"
                     pendingMusicConfig = null
                 },
@@ -242,58 +312,20 @@ internal fun MusicSourceSettingsSection(sp: SharedPreferences) {
             )
         }
     }
-    SettingsCard {
-        SwitchRow(
-            checked = sourceConfig.getProperty("music_auto_fallback_enabled", "true") !in listOf("false", "off", "0"),
-            title = "自动切换音源",
-            summary = "当前平台失效或未搜到歌曲时，按下列顺序尝试已启用平台",
-            onCheckedChange = { saveSource("music_auto_fallback_enabled", it.toString()) }
-        )
-        sourceOrder.forEachIndexed { index, source ->
-            InsetDivider()
-            PopupChoiceRow(
-                title = "${index + 1}. ${MusicSourcePolicy.label(sourceConfig, source)}",
-                summary = if (MusicSourcePolicy.enabled(sourceConfig, source)) "已启用 · 点击调整优先级" else "已停用 · 自动切源会跳过",
-                options = sourceOrder.indices.map { PopupChoice("第 ${it + 1} 位", it.toString()) },
-                currentValue = index.toString(),
-                onValueChanged = { value ->
-                    val target = value.toIntOrNull()?.coerceIn(0, sourceOrder.lastIndex) ?: index
-                    sourceOrder = sourceOrder.toMutableList().apply { remove(source); add(target, source) }
-                    saveSource("music_source_priority", sourceOrder.joinToString(","))
-                    musicSource = sourceOrder.first()
-                    saveSource("music_default_source", musicSource)
-                    invalidate()
-                }
-            )
-            SwitchRow(
-                checked = MusicSourcePolicy.enabled(sourceConfig, source),
-                title = "启用 ${MusicSourcePolicy.label(sourceConfig, source)}",
-                summary = "参与点歌搜索和自动切源",
-                onCheckedChange = { saveSource("music_source_enabled_$source", it.toString()) }
-            )
-        }
-    }
-    SettingsCard {
-        SwitchRow(checked = nicknameEnabled, title = "歌手替换为点歌人昵称", summary = "优先使用群昵称，其次备注和昵称",
-            onCheckedChange = { nicknameEnabled = it; sp.edit().putBoolean("qq_music_order_replace_singer_with_nickname", it).apply() })
-        if (nicknameEnabled) {
-            InsetDivider()
-            InputRow("昵称歌手后缀", "直接追加在点歌人昵称后；需要间隔时请自行填写空格", nicknameSuffix) {
-                nicknameSuffix = it
-                saveSource("music_nickname_suffix", it)
-            }
-        }
-        InsetDivider()
-        InputRow("QQ 音乐 UIN", "填写用于 QQ 音乐取链的 QQ 号；留空使用原默认值，修改后下次点歌生效", qqUin) { value ->
-            if (value.length <= 20 && value.all(Char::isDigit)) {
-                qqUin = value
-                saveSource("music_qq_uin", value)
-            }
-        }
-    }
-
 }
-
+@Composable
+internal fun MusicNicknameSettingsRows(sp: SharedPreferences) {
+    var enabled by remember { mutableStateOf(sp.getBoolean("qq_music_order_replace_singer_with_nickname", false)) }
+    var suffix by remember { mutableStateOf(sp.getString("music_nickname_suffix", "").orEmpty()) }
+    SwitchRow(checked = enabled, title = "歌手替换为点歌人昵称", summary = "优先群昵称，其次备注和昵称",
+        onCheckedChange = { enabled = it; sp.edit().putBoolean("qq_music_order_replace_singer_with_nickname", it).apply() })
+    if (enabled) {
+        InsetDivider()
+        InputRow("昵称歌手后缀", "直接追加在昵称后；需要间隔时自行填写空格", suffix) {
+            suffix = it; sp.edit().putString("music_nickname_suffix", it).apply()
+        }
+    }
+}
 @Composable
 private fun MusicSourcePreview(value: String) {
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
