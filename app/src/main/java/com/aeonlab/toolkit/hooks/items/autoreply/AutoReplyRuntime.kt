@@ -1347,7 +1347,7 @@ object AutoReplyRuntime {
         if (keyword.isBlank()) return
         if ((xiaozhiMcpToolCallTimes[talker] ?: 0L) >= requestStartAt) return
         val result = musicTool.send(talker, keyword)
-        if (!result.sent && result.error.isNotBlank()) HLog.e("$TAG 小智原生酷狗点歌失败: ${result.error}")
+        if (!result.sent && result.error.isNotBlank()) HLog.e("$TAG 小智共享点歌失败: ${result.error}")
     }
 
     private fun xiaozhiToolAwareQuestion(question: String, config: AutoReplyXiaozhiConfig): String {
@@ -1378,30 +1378,8 @@ object AutoReplyRuntime {
         return skillKeywords.any { raw.contains(it) }
     }
 
-    private fun extractMusicKeyword(text: String): String {
-        val raw = text.trim()
-        if (raw.isBlank()) return ""
-        val musicIntent = listOf("点歌", "放首", "放一首", "播放", "听歌", "听首", "来首", "来一首", "音乐")
-            .any { raw.contains(it) }
-        if (!musicIntent) return ""
-        var value = raw
-            .replace("帮我", "")
-            .replace("给我", "")
-            .replace("一下", "")
-            .replace("吧", "")
-            .replace("可以", "")
-            .trim()
-        val prefixes = listOf("点歌", "放一首", "放首", "播放一下", "播放", "听一首", "听首", "听歌", "来一首", "来首")
-        prefixes.forEach { prefix ->
-            if (value.startsWith(prefix)) value = value.removePrefix(prefix).trim()
-        }
-        val suffixes = listOf("这首歌", "这首", "音乐", "歌曲", "歌")
-        suffixes.forEach { suffix ->
-            if (value.endsWith(suffix) && value.length > suffix.length) value = value.removeSuffix(suffix).trim()
-        }
-        return value.take(80)
-    }
-
+    private fun extractMusicKeyword(text: String): String =
+        com.aeonlab.toolkit.hooks.items.musicorder.MusicKeyword.extract(text)
     private fun writeXiaozhiVoiceFile(
         context: Context,
         frames: List<ByteArray>,

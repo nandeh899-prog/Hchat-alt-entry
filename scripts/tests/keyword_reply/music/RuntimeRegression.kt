@@ -5,6 +5,7 @@ import com.aeonlab.toolkit.hooks.items.script.ScriptSendButtonHook as Button
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 fun runMusicRuntimeRegression(context: Context, track: QQMusicTrack): Int {
+ QQMusicOrderSettings.sharedConfig.setProperty("music_default_source", "qq")
  var checks = 0
  fun verify(v: Boolean) { check(v); checks++ }
  val entered = CountDownLatch(1); val release = CountDownLatch(1); val barrier = CountDownLatch(1)

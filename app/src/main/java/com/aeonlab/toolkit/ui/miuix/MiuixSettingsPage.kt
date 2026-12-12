@@ -15876,14 +15876,6 @@ private fun QQMusicOrderMainPage(
                     )
                     InsetDivider()
                     SwitchRow(
-                        sp,
-                        QQMusicOrderSettings.KEY_REPLACE_SINGER_WITH_NICKNAME,
-                        "歌手使用点歌人昵称",
-                        "昵称不可用时保留原歌手",
-                        QQMusicOrderSettings.DEFAULT_REPLACE_SINGER_WITH_NICKNAME
-                    )
-                    InsetDivider()
-                    SwitchRow(
                         checked = customSingerEnabled,
                         title = "自定义 singer",
                         summary = "允许通过 & 指定歌手显示名称",

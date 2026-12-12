@@ -25,7 +25,7 @@ internal class KeywordReplyMusic(context: Context, private val service: MusicSer
         }
         val voiceCommand = command.delivery == QQMusicOrderCommand.Delivery.VOICE
         com.aeonlab.toolkit.utils.HLog.i("[AeonLab:KeywordReply] 点歌共享服务开始 voice=$voiceCommand")
-        val result = service.send(input.talker, input.sender, command.keyword,
+        val result = service.send(input.talker, input.sender, command.keyword, platform = service.configuredPlatform(), config = config,
             card = !voiceCommand,
             voice = voiceCommand,
             customSinger = command.customSinger, valid = valid)
@@ -51,19 +51,19 @@ internal class KeywordReplyMusic(context: Context, private val service: MusicSer
             val plan = KeywordReplyMusicPolicy.voicePlan(request.keyword, config)
             if (plan.keyword.isBlank()) return false
             com.aeonlab.toolkit.utils.HLog.i("[AeonLab:KeywordReply] 点歌语音开始 sources=${plan.sources.joinToString()}")
-            for (source in plan.sources) {
+            for (source in plan.sources.filter { it == "girlfc" || com.aeonlab.toolkit.hooks.items.musicorder.MusicSourcePolicy.enabled(config, it) }) {
                 if (!valid() || Thread.currentThread().isInterrupted) return false
                 val result = if (source == "girlfc") service.sendGirlVoice(input.talker, plan.keyword, valid)
                 else service.send(input.talker, input.sender, plan.keyword,
-                    if (source == "kuwo") MusicService.Platform.KUWO else MusicService.Platform.QQ,
+                    if (source == "soda") MusicService.Platform.QISHUI else MusicService.Platform.valueOf(source.uppercase(java.util.Locale.ROOT)),
                     card = false, voice = true, customSinger = request.singer.takeIf(String::isNotBlank),
-                    config = config, valid = valid)
+                    config = config, allowFallback = false, valid = valid)
                 com.aeonlab.toolkit.utils.HLog.i("[AeonLab:KeywordReply] 点歌语音源完成 source=$source sent=${result.sent}")
                 if (!result.sent && valid()) com.aeonlab.toolkit.utils.HLog.e("[AeonLab:KeywordReply] 点歌语音失败 source=$source reason=${result.error}")
                 if (result.sent) return true
             }
             if (!valid() || Thread.currentThread().isInterrupted) return false
-            return service.send(input.talker, input.sender, plan.keyword, MusicService.Platform.QQ,
+            return service.send(input.talker, input.sender, plan.keyword, service.configuredPlatform(),
                 card = true, voice = false, customSinger = request.singer.takeIf(String::isNotBlank),
                 config = config, valid = valid).sent
         }
@@ -79,7 +79,7 @@ internal class KeywordReplyMusic(context: Context, private val service: MusicSer
             }
             service.send(input.talker, input.sender, command.keyword, platform,
                 card = !command.voice, voice = command.voice, customSinger = command.singer.takeIf(String::isNotBlank),
-                config = config, valid = current).sent
+                config = config, allowFallback = false, valid = current).sent
         }
     }
 }

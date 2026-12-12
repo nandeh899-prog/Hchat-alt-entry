@@ -5,6 +5,7 @@ import com.aeonlab.toolkit.hooks.items.musicorder.*
 fun runKeywordMusicRegression(context: Context): Int {
     var checks = 0
     fun verify(ok: Boolean, name: String) { check(ok) { name }; checks++ }
+    QQMusicOrderSettings.sharedConfig.setProperty("music_default_source", "qq")
     val service = MusicService(context, NativeMusicProvider { _, _, _ -> error("QQ adapter must use QQ service") })
     QQMusicClient.handler = { QQMusicSearchResult.Success(QQMusicTrack("歌", "歌手", "mid", "https://example.com/song.mp3", "", "", "https://example.com/song")) }
     Api.cardResult = true; Api.duringCard = {}

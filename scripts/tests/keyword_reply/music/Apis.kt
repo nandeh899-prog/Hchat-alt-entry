@@ -1,6 +1,7 @@
 package com.aeonlab.toolkit.hooks.api.core
 import java.io.File
 object WeChatApis {
+ var nickname = ""; var roomNickname = ""
  var cards = 0; var voices = 0; var cardResult = true; var voiceResult = true
  var voicePath = ""; var singer = ""; var duringCard: () -> Unit = {}
  @Volatile var account = "self"
@@ -22,8 +23,8 @@ object WeChatApis {
   fun getContact(sender: String): Person? = Person()
   fun getGroupMemberDisplayName(talker: String, sender: String) = ""
  }
- class Person { val remarkName = ""; val nickname = "" }
- class Rooms { fun getRoomDisplayName(talker: String, sender: String) = "" }
+ class Person { val remarkName = ""; val nickname get() = WeChatApis.nickname }
+ class Rooms { fun getRoomDisplayName(talker: String, sender: String) = roomNickname }
  class ChatPage { fun currentTalker() = "friend" }
  class Interaction { fun chatPage(): ChatPage? = ChatPage(); fun media(): Sharing? = Sharing() }
  class Sharing {

@@ -10,7 +10,7 @@ internal class NativeMusicTool(
     fun send(talker: String, keyword: String, valid: () -> Boolean = { true }): MusicService.Result {
         val current = { account.isNotBlank() && currentAccount() == account && active() && valid() }
         if (!current()) return MusicService.Result(error = "请求已失效")
-        return service.send(talker, account, keyword, platform = service.configuredPlatform(),
+        return service.send(talker, account, MusicKeyword.toolQuery(keyword), platform = service.configuredPlatform(),
             card = true, voice = false, valid = current)
     }
 }

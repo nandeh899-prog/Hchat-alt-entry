@@ -13,12 +13,14 @@ class QQMusicOrderSettings(context: Context) {
  fun saveAllowedTalkers(values: Set<String>) {}
  companion object { val sharedConfig = java.util.Properties(); @Volatile var enabled = true; var allowed = emptySet<String>(); var customSinger = false }
  fun replaceCoverWithAvatar() = false
+ fun qqUin() = MusicSourcePolicy.uin(sharedConfig.getProperty("music_qq_uin", ""))
+ fun nicknameSuffix() = sharedConfig.getProperty("music_nickname_suffix", "")
  fun appId() = "app"
  fun customSingerEnabled() = customSinger
  fun defaultSinger() = ""
- fun replaceSingerWithNickname() = false
+ fun replaceSingerWithNickname() = sharedConfig.getProperty("nickname_test", "false") == "true"
 }
-class QQMusicClient {
+class QQMusicClient(private val uin: () -> String = { "3449496653" }) {
  fun search(keyword: String): QQMusicSearchResult { calls++; return handler(keyword) }
  companion object {
   var calls = 0

@@ -15,6 +15,8 @@ fun main() {
  }
  server.start()
  try {
+  QQMusicOrderSettings.sharedConfig.setProperty("music_auto_fallback_enabled", "false")
+  QQMusicOrderSettings.sharedConfig.setProperty("music_default_source", "qq")
   val service = MusicService(Context(cache), NativeMusicProvider { _, _, _ -> "{}" })
   val track = QQMusicTrack("歌", "歌手", "mid", "http://127.0.0.1:${server.address.port}/song.mp3", "", "", "https://y.qq.com/song")
   verify(!service.send("", "sender", "歌").sent)
@@ -111,6 +113,7 @@ fun main() {
   verify(com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyMusic(Context(cache), girlService).send(input, request) {true})
   verify(Api.cards == cardsBefore + 1)
   verify(cache.walkTopDown().none {it.isFile})
+  assertions += runMusicSourceRegression(Context(cache))
   assertions += runProviderRegression()
    assertions += runMusicRuntimeRegression(Context(cache), track)
   assertions += runMusicToolRegression(Context(cache))

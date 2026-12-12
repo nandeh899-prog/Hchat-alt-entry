@@ -21,7 +21,7 @@ internal class MusicService(context: Context, private val providers: NativeMusic
     }
     private val hostContext = context.applicationContext ?: context
     private val settings = QQMusicOrderSettings(context)
-    private val client = QQMusicClient()
+    private val client = QQMusicClient { settings.qqUin() }
     private fun logError(message: String, error: Throwable?) {
         if (error == null) HLog.e("[AeonLab:Music] $message") else HLog.e("[AeonLab:Music] $message", error)
     }
@@ -36,12 +36,33 @@ internal class MusicService(context: Context, private val providers: NativeMusic
     }
     fun send(talker: String, sender: String, keyword: String, platform: Platform = Platform.QQ,
              card: Boolean = true, voice: Boolean = false, customSinger: String? = null, config: Properties = Properties(),
-             valid: () -> Boolean = { true }): Result {
+             allowFallback: Boolean = true, valid: () -> Boolean = { true }): Result {
+        if (talker.isBlank() || keyword.isBlank() || !valid()) return Result(error = "目标或请求已失效")
+        if (!card && !voice) return Result(error = "请至少开启音乐卡片或歌曲语音发送")
+        val snapshot = settings.musicConfig(config)
+        val preferred = if (platform == Platform.QISHUI) "soda" else platform.name.lowercase(Locale.ROOT)
+        val candidates = MusicSourcePolicy.candidates(snapshot, preferred, allowFallback)
+        if (candidates.isEmpty()) return Result(error = "没有已启用的音源平台")
+        var result = Result(error = "未搜到可用歌曲")
+        for (source in candidates) {
+            if (!valid() || Thread.currentThread().isInterrupted) return Result(error = "请求已取消")
+            val target = if (source == "soda") Platform.QISHUI else Platform.valueOf(source.uppercase(Locale.ROOT))
+            HLog.i("[AeonLab:Music] 尝试音源 source=$source keyword=$keyword")
+            result = sendOne(talker, sender, keyword, target, card, voice, customSinger, snapshot, valid)
+            // 卡片调用失败不跨源重发，避免微信已接收但返回失败导致重复交付。
+            if (result.sent || result.error.contains("卡片发送失败")) return result
+            HLog.i("[AeonLab:Music] 音源未完成 source=$source reason=${result.error}")
+        }
+        return result
+    }
+    private fun sendOne(talker: String, sender: String, keyword: String, platform: Platform,
+             card: Boolean, voice: Boolean, customSinger: String?, config: Properties,
+             valid: () -> Boolean): Result {
         if (talker.isBlank() || keyword.isBlank() || !valid()) return Result(error = "目标或请求已失效")
         if (!card && !voice) return Result(error = "请至少开启音乐卡片或歌曲语音发送")
         return runCatching {
             val source = if (platform == Platform.QISHUI) "soda" else platform.name.lowercase(Locale.ROOT)
-            val snapshot = settings.musicConfig(config)
+            val snapshot = config
             val custom = snapshot.getProperty("api_url_$source", "").isNotBlank()
             val voiceOnlyUnsupported = voice && !card && custom && snapshot.getProperty("api_voice_state_$source") == "fail" &&
                 !(snapshot.getProperty("api_type_$source") == "二段式聚合详情型" && snapshot.getProperty("api_resolver_source_$source", source) == "kugou")
@@ -162,7 +183,7 @@ internal class MusicService(context: Context, private val providers: NativeMusic
                 ""
             }.ifBlank { contact?.remarkName.orEmpty() }
                 .ifBlank { contact?.nickname.orEmpty() }
-            if (nickname.isNotBlank() && nickname != sender) return nickname
+            if (nickname.isNotBlank() && nickname != sender) return nickname + settings.nicknameSuffix()
         }
         return sourceSinger
     }

@@ -12,7 +12,7 @@ internal object KeywordReplyMusicPolicy {
         val body = answer.substringAfterLast("</think>").trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
         val action = org.json.JSONObject(body)
         if (!action.optBoolean("requested", false)) return null
-        val keyword = action.optString("keyword").trim()
+        val keyword = action.optString("keyword").trim().trim('《', '》', '“', '”', '"')
         if (keyword.isBlank() || keyword.length > 160 || keyword.any { it == '\n' || it == '\r' || it == '|' || it == '&' }) return null
         val girl = action.optBoolean("girl", false) && girlEnabled
         val singer = action.optString("singer", "").trim()
@@ -43,12 +43,16 @@ internal object KeywordReplyMusicPolicy {
         if (keyword.isEmpty()) return null
         val singer = payload.substringAfter('&', "").trim()
         val fallback = bool("music_auto_fallback_enabled")
-        val candidates = if (explicit != null) {
+        val legacyCandidates = if (explicit != null) {
             listOf(explicit) + if (fallback) sources.filter { it != explicit } else emptyList()
         } else {
             val enabled = sources.filter { bool(it + "_switch") && bool("multi_${it}_enabled", it == "netease") }
             enabled + sources.filter { it !in enabled && (fallback || bool(it + "_switch")) }
         }
+        val shared = com.aeonlab.toolkit.hooks.items.musicorder.MusicSourcePolicy
+        val candidates = if (config.containsKey("music_source_priority") || config.containsKey("music_default_source")) {
+            shared.candidates(config, explicit ?: config.getProperty("music_default_source", shared.order(config).first()), fallback)
+        } else legacyCandidates.filter { shared.enabled(config, it) }
         val girlRequested = bool("rai_enable_girlfc_plugin", false) &&
             config.getProperty("rai_girlfc_trigger", "女声,女生,女版,翻唱").split(',', '，', '\n').any { it.isNotBlank() && keyword.contains(it.trim()) }
         return Request(keyword, singer, voicePayload != null || girlRequested, candidates.distinct())
@@ -66,11 +70,14 @@ internal object KeywordReplyMusicPolicy {
             if (trigger != null) { song = song.replace(trigger, "").replace("女生翻唱", "").replace("翻唱", "").trim(); girl = true; explicitGirl = true }
             else girl = enabled("rai_girlfc_default")
         }
-        val order = when (config.getProperty("rai_voice_priority", "1")) {
+        val legacyOrder = when (config.getProperty("rai_voice_priority", "1")) {
             "2" -> listOf("kuwo", "qq", "girlfc")
             "3" -> listOf("girlfc", "qq", "kuwo")
             else -> listOf("qq", "kuwo", "girlfc")
         }
+        val shared = com.aeonlab.toolkit.hooks.items.musicorder.MusicSourcePolicy
+        val order = (if (config.containsKey("music_source_priority")) shared.order(config) + "girlfc" else legacyOrder)
+            .filter { it == "girlfc" || shared.enabled(config, it) }
         return VoicePlan(song, if (explicitGirl || girl && enabled("rai_girlfc_default"))
             listOf("girlfc") + order.filter { it != "girlfc" } else order.filter { it != "girlfc" || girl })
     }

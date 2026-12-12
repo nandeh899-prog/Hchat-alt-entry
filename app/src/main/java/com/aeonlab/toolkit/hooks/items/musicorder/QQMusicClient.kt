@@ -9,7 +9,7 @@ import org.json.JSONObject
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
-internal class QQMusicClient {
+internal class QQMusicClient(private val uin: () -> String = { "3449496653" }) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .callTimeout(30, TimeUnit.SECONDS)
@@ -197,7 +197,7 @@ internal class QQMusicClient {
         put("cv", "22060004")
         put("tmeAppID", "ztelite")
         put("OpenUDID", "nouid")
-        put("uid", "3449496653")
+        put("uid", MusicSourcePolicy.uin(uin()))
     }
 
     private fun qqHeaders(): Map<String, String> = mapOf(

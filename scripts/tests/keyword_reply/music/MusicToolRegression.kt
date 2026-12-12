@@ -4,6 +4,7 @@ import android.content.Context
 import com.aeonlab.toolkit.hooks.api.core.WeChatApis as Api
 
 fun runMusicToolRegression(context: Context): Int {
+    QQMusicOrderSettings.sharedConfig.setProperty("music_default_source", "kugou")
     var checks = 0
     fun verify(ok: Boolean) { check(ok) { "music tool check ${checks + 1}" }; checks++ }
     var searches = 0

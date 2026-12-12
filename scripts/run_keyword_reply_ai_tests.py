@@ -28,6 +28,7 @@ sources = [ROOT/'scripts/tests/keyword_reply/native/runtime/Scheduled.kt', ROOT/
            ROOT/'app/src/main/java/com/aeonlab/toolkit/hooks/items/keywordreply/KeywordReplyEmoji.kt',
            ROOT/'app/src/main/java/com/aeonlab/toolkit/hooks/items/keywordreply/KeywordReplyMedia.kt',
            ROOT/'scripts/tests/keyword_reply/Log.kt', *list((ROOT/'scripts/tests/keyword_reply/ai').glob('*.kt'))]
+sources += [ROOT/'app/src/main/java/com/aeonlab/toolkit/hooks/items/musicorder/MusicSourcePolicy.kt']
 env = dict(os.environ, PATH='/usr/bin:/bin', HOME='/root', TMPDIR='/tmp')
 with tempfile.TemporaryDirectory(prefix='keyword-ai-') as output:
     artifact = str(Path(output)/'tests.jar')

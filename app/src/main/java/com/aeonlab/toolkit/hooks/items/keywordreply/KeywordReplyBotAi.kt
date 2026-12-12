@@ -57,8 +57,8 @@ internal class KeywordReplyBotAi(snapshot: JSONObject,
         val raw = snapshot.optJSONObject("raw") ?: return null
         val profile = profile() ?: run { com.aeonlab.toolkit.utils.HLog.i("[AeonLab:KeywordReply] 点歌意图跳过：未选择文本 AI 档案"); return null }
         val prompt = "识别用户当前是否明确要求你发送、播放或演唱歌曲。普通音乐讨论、否定请求不执行。只输出 JSON：" +
-            "{\"requested\":true或false,\"keyword\":\"明确歌名，可带原歌手\",\"voice\":true或false,\"girl\":true或false}。" +
-            "要求女声、女生翻唱时 girl 和 voice 为 true；要求演唱或语音时 voice 为 true。可输出 singer 指定歌手，否则为空。没有指定歌名时结合上下文选一首适合的真实歌曲；只在请求含糊、否定或仅讨论音乐时 requested=false。"
+            "{\"requested\":true或false,\"keyword\":\"只填准确歌曲标题，不含书名号、歌手名、请求语句或版本说明\",\"voice\":true或false,\"girl\":true或false}。" +
+            "要求女声、女生翻唱时 girl 和 voice 为 true；要求演唱或语音时 voice 为 true。仅当用户明确要求修改卡片展示歌手时输出 singer，否则为空；不要把原歌手用作 singer。没有指定歌名时结合上下文选一首适合的真实歌曲；只在请求含糊、否定或仅讨论音乐时 requested=false。"
         val config = AutoReplyAiConfig(profile.optString("apiKey"), profile.optString("apiUrl"),
             profile.optString("apiPath", "/chat/completions"), profile.optString("modelName"), prompt, 0, false)
         if (!useXiaozhi && (config.apiKey.isBlank() || config.apiBaseUrl.isBlank() || config.model.isBlank())) {

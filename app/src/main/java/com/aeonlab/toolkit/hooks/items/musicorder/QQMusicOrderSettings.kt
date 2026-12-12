@@ -23,13 +23,20 @@ class QQMusicOrderSettings(context: Context?) {
 
     fun defaultSinger(): String = string(KEY_DEFAULT_SINGER, DEFAULT_SINGER).trim()
 
+    fun nicknameSuffix(): String = string("music_nickname_suffix", "")
+    fun qqUin(): String = MusicSourcePolicy.uin(string("music_qq_uin", ""))
     fun appId(): String = string(KEY_APP_ID, DEFAULT_APP_ID).trim().ifBlank { DEFAULT_APP_ID }
 
     /** Shared settings override legacy per-bot API settings only after explicit saving. */
     fun musicConfig(legacy: java.util.Properties = java.util.Properties()): java.util.Properties = java.util.Properties().apply {
         putAll(legacy)
         prefs?.all?.forEach { (key, value) ->
-            if ((key.startsWith("api_") || key == "music_default_source") && value is String) setProperty(key, value)
+            if (key.startsWith("api_") || key.startsWith("music_")) {
+                when (value) {
+                    is String -> setProperty(key, value)
+                    is Boolean -> setProperty(key, value.toString())
+                }
+            }
         }
     }
     private fun splitTriggers(value: String): List<String> = value.split(',', '，', '\n').map(String::trim).filter(String::isNotEmpty).distinct()

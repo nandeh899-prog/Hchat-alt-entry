@@ -20,6 +20,7 @@ sources = [base/name for name in ['KeywordReplyLegacyConfig.kt', 'KeywordReplyCo
 sources += list((ROOT/'scripts/tests/keyword_reply/native').glob('*.kt'))
 sources += list((ROOT/'scripts/tests/keyword_reply/native/runtime').glob('*.kt'))
 sources += [ROOT/'scripts/tests/keyword_reply/Log.kt', ROOT/'app/src/main/java/com/aeonlab/toolkit/hooks/items/scheduledtask/ScheduledNetworkContent.kt', ROOT/'app/src/main/java/com/aeonlab/toolkit/hooks/items/scheduledtask/ScheduledEmojiSource.kt']
+sources += [ROOT/'app/src/main/java/com/aeonlab/toolkit/hooks/items/musicorder/MusicSourcePolicy.kt']
 env = dict(os.environ, PATH='/usr/bin:/bin', HOME='/root', TMPDIR='/tmp')
 with tempfile.TemporaryDirectory(prefix='keyword-native-') as output:
     artifact = str(Path(output)/'tests.jar')

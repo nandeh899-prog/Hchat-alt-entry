@@ -105,7 +105,7 @@ internal class QQMusicOrderRuntime(
 
     private fun process(talker: String, msgId: Long, sender: String, command: MusicCommand, valid: () -> Boolean) {
         if (!valid()) return
-        val result = musicService.send(talker, sender, command.keyword, platform = MusicService.Platform.QQ,
+        val result = musicService.send(talker, sender, command.keyword, platform = musicService.configuredPlatform(),
             card = command.delivery == QQMusicOrderCommand.Delivery.CARD,
             voice = command.delivery == QQMusicOrderCommand.Delivery.VOICE, customSinger = command.customSinger,
             valid = valid)

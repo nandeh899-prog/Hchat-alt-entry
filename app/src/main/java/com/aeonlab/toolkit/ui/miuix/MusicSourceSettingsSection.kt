@@ -18,6 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aeonlab.toolkit.hooks.items.musicorder.MusicApiDiscovery
+import com.aeonlab.toolkit.hooks.items.musicorder.MusicSourcePolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -34,6 +35,17 @@ import java.net.URL
 internal fun MusicSourceSettingsSection(sp: SharedPreferences) {
     val scope = rememberCoroutineScope()
     var musicSource by remember { mutableStateOf(sp.getString("music_default_source", "kugou") ?: "kugou") }
+    var sourceConfig by remember { mutableStateOf(java.util.Properties().apply {
+        sp.all.forEach { (key, value) -> if (key.startsWith("music_") && value != null) setProperty(key, value.toString()) }
+    }) }
+    fun saveSource(key: String, value: String) {
+        sp.edit().putString(key, value).apply()
+        sourceConfig = java.util.Properties().apply { putAll(sourceConfig); setProperty(key, value) }
+    }
+    var sourceOrder by remember { mutableStateOf(MusicSourcePolicy.order(sourceConfig)) }
+    var nicknameSuffix by remember { mutableStateOf(sp.getString("music_nickname_suffix", "").orEmpty()) }
+    var qqUin by remember { mutableStateOf(sp.getString("music_qq_uin", "").orEmpty()) }
+    var nicknameEnabled by remember { mutableStateOf(sp.getBoolean("qq_music_order_replace_singer_with_nickname", false)) }
     var musicApiLink by remember { mutableStateOf(sp.getString("music_api_draft_link", "").orEmpty()) }
     var musicTestKeyword by remember { mutableStateOf(sp.getString("music_api_test_keyword", "").orEmpty()) }
     var musicDetailLink by remember { mutableStateOf(sp.getString("music_api_draft_detail", "").orEmpty()) }
@@ -55,13 +67,8 @@ internal fun MusicSourceSettingsSection(sp: SharedPreferences) {
     SettingsCard {
         PopupChoiceRow(
             title = "默认音源",
-            summary = listOf("qq" to "QQ 音乐", "netease" to "网易云", "kugou" to "酷狗", "kuwo" to "酷我", "soda" to "汽水音乐", "migu" to "咪咕")
-                .firstOrNull { it.first == musicSource }?.second ?: "酷狗",
-            options = listOf(
-                PopupChoice("QQ 音乐", "qq"), PopupChoice("网易云", "netease"),
-                PopupChoice("酷狗", "kugou"), PopupChoice("酷我", "kuwo"),
-                PopupChoice("汽水音乐", "soda"), PopupChoice("咪咕", "migu")
-            ),
+            summary = MusicSourcePolicy.label(sourceConfig, musicSource),
+            options = sourceOrder.map { PopupChoice(MusicSourcePolicy.label(sourceConfig, it), it) },
             currentValue = musicSource,
             onValueChanged = {
                 musicSource = it
@@ -69,6 +76,17 @@ internal fun MusicSourceSettingsSection(sp: SharedPreferences) {
                 sp.edit().putString("music_default_source", it).apply()
             }
         )
+        InsetDivider()
+        SwitchRow(
+            checked = MusicSourcePolicy.enabled(sourceConfig, musicSource),
+            title = "启用 ${MusicSourcePolicy.label(sourceConfig, musicSource)}",
+            summary = "关闭后所有点歌入口与自动切源均跳过此平台",
+            onCheckedChange = { saveSource("music_source_enabled_$musicSource", it.toString()) }
+        )
+        InsetDivider()
+        InputRow("平台显示名称", "仅修改界面名称，平台标识与已保存接口保持关联", sourceConfig.getProperty("music_source_name_$musicSource", "")) {
+            saveSource("music_source_name_$musicSource", it)
+        }
         InsetDivider()
         InputRow("接口链接", "粘贴带有测试歌名的完整搜索接口链接", musicApiLink, minLines = 2) {
             musicApiLink = it
@@ -224,6 +242,56 @@ internal fun MusicSourceSettingsSection(sp: SharedPreferences) {
             )
         }
     }
+    SettingsCard {
+        SwitchRow(
+            checked = sourceConfig.getProperty("music_auto_fallback_enabled", "true") !in listOf("false", "off", "0"),
+            title = "自动切换音源",
+            summary = "当前平台失效或未搜到歌曲时，按下列顺序尝试已启用平台",
+            onCheckedChange = { saveSource("music_auto_fallback_enabled", it.toString()) }
+        )
+        sourceOrder.forEachIndexed { index, source ->
+            InsetDivider()
+            PopupChoiceRow(
+                title = "${index + 1}. ${MusicSourcePolicy.label(sourceConfig, source)}",
+                summary = if (MusicSourcePolicy.enabled(sourceConfig, source)) "已启用 · 点击调整优先级" else "已停用 · 自动切源会跳过",
+                options = sourceOrder.indices.map { PopupChoice("第 ${it + 1} 位", it.toString()) },
+                currentValue = index.toString(),
+                onValueChanged = { value ->
+                    val target = value.toIntOrNull()?.coerceIn(0, sourceOrder.lastIndex) ?: index
+                    sourceOrder = sourceOrder.toMutableList().apply { remove(source); add(target, source) }
+                    saveSource("music_source_priority", sourceOrder.joinToString(","))
+                    musicSource = sourceOrder.first()
+                    saveSource("music_default_source", musicSource)
+                    invalidate()
+                }
+            )
+            SwitchRow(
+                checked = MusicSourcePolicy.enabled(sourceConfig, source),
+                title = "启用 ${MusicSourcePolicy.label(sourceConfig, source)}",
+                summary = "参与点歌搜索和自动切源",
+                onCheckedChange = { saveSource("music_source_enabled_$source", it.toString()) }
+            )
+        }
+    }
+    SettingsCard {
+        SwitchRow(checked = nicknameEnabled, title = "歌手替换为点歌人昵称", summary = "优先使用群昵称，其次备注和昵称",
+            onCheckedChange = { nicknameEnabled = it; sp.edit().putBoolean("qq_music_order_replace_singer_with_nickname", it).apply() })
+        if (nicknameEnabled) {
+            InsetDivider()
+            InputRow("昵称歌手后缀", "直接追加在点歌人昵称后；需要间隔时请自行填写空格", nicknameSuffix) {
+                nicknameSuffix = it
+                saveSource("music_nickname_suffix", it)
+            }
+        }
+        InsetDivider()
+        InputRow("QQ 音乐 UIN", "填写用于 QQ 音乐取链的 QQ 号；留空使用原默认值，修改后下次点歌生效", qqUin) { value ->
+            if (value.length <= 20 && value.all(Char::isDigit)) {
+                qqUin = value
+                saveSource("music_qq_uin", value)
+            }
+        }
+    }
+
 }
 
 @Composable
