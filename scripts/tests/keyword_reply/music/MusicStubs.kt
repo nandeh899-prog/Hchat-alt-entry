@@ -1,6 +1,7 @@
 package com.aeonlab.toolkit.hooks.items.musicorder
 import android.content.Context
 class QQMusicOrderSettings(context: Context) {
+ fun musicConfig(legacy: java.util.Properties = java.util.Properties()) = java.util.Properties().apply { putAll(legacy); putAll(sharedConfig) }
  fun isEnabled() = enabled
  fun sendAsCard() = false
  fun sendAsVoice() = true
@@ -10,7 +11,7 @@ class QQMusicOrderSettings(context: Context) {
  fun voiceTriggers() = listOf("语音点歌")
  fun allowedTalkers() = allowed
  fun saveAllowedTalkers(values: Set<String>) {}
- companion object { @Volatile var enabled = true; var allowed = emptySet<String>(); var customSinger = false }
+ companion object { val sharedConfig = java.util.Properties(); @Volatile var enabled = true; var allowed = emptySet<String>(); var customSinger = false }
  fun replaceCoverWithAvatar() = false
  fun appId() = "app"
  fun customSingerEnabled() = customSinger

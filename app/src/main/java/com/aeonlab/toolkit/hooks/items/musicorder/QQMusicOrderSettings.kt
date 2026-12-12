@@ -25,6 +25,13 @@ class QQMusicOrderSettings(context: Context?) {
 
     fun appId(): String = string(KEY_APP_ID, DEFAULT_APP_ID).trim().ifBlank { DEFAULT_APP_ID }
 
+    /** Shared settings override legacy per-bot API settings only after explicit saving. */
+    fun musicConfig(legacy: java.util.Properties = java.util.Properties()): java.util.Properties = java.util.Properties().apply {
+        putAll(legacy)
+        prefs?.all?.forEach { (key, value) ->
+            if ((key.startsWith("api_") || key == "music_default_source") && value is String) setProperty(key, value)
+        }
+    }
     private fun splitTriggers(value: String): List<String> = value.split(',', '，', '\n').map(String::trim).filter(String::isNotEmpty).distinct()
     fun cardTriggers(): List<String> = splitTriggers(string(KEY_CARD_TRIGGERS, "")).ifEmpty { triggers() }
     /** 语音触发词独立配置；未配置时只认默认语音指令，不能回退成通用触发词，否则卡片指令会被判成语音。 */

@@ -43,7 +43,12 @@ internal class NativeMusicProvider(
                         "kuwo" -> field("rid").ifBlank { field("id") }.removePrefix("MUSIC_")
                         else -> field("id")
                     }
-                    val resolved = resolve(resolver, id, ::get)
+                    val detailTemplate = config.getProperty("api_detail_url_$source", "")
+                    val resolved = if (detailTemplate.isNotBlank() && id.isNotBlank()) {
+                        val detail = JSONTokener(get(detailTemplate.replace("{id}", encode(id)))).nextValue()
+                        path(detail, config.getProperty("api_detail_url_path_$source", "")) to
+                            path(detail, config.getProperty("api_detail_lyric_path_$source", ""))
+                    } else resolve(resolver, id, ::get)
                     url = resolved?.first.orEmpty()
                     if (lyric.isBlank()) lyric = resolved?.second.orEmpty()
                 }
@@ -174,7 +179,7 @@ internal class NativeMusicProvider(
             return if (value is JSONObject || value is JSONArray) "" else value.toString()
         }
 
-        private fun getBounded(url: String, headers: Map<String, String>, valid: () -> Boolean): String {
+        internal fun getBounded(url: String, headers: Map<String, String>, valid: () -> Boolean): String {
             if (!valid() || !httpUrl(url)) return ""
             val connection = URL(url).openConnection() as HttpURLConnection
             return try {

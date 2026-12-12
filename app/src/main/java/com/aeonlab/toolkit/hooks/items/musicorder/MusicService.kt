@@ -26,6 +26,14 @@ internal class MusicService(context: Context, private val providers: NativeMusic
         if (error == null) HLog.e("[AeonLab:Music] $message") else HLog.e("[AeonLab:Music] $message", error)
     }
 
+    internal fun configuredPlatform(): Platform = when (settings.musicConfig().getProperty("music_default_source", "kugou")) {
+        "qq" -> Platform.QQ
+        "netease" -> Platform.NETEASE
+        "kuwo" -> Platform.KUWO
+        "soda" -> Platform.QISHUI
+        "migu" -> Platform.MIGU
+        else -> Platform.KUGOU
+    }
     fun send(talker: String, sender: String, keyword: String, platform: Platform = Platform.QQ,
              card: Boolean = true, voice: Boolean = false, customSinger: String? = null, config: Properties = Properties(),
              valid: () -> Boolean = { true }): Result {
@@ -33,7 +41,7 @@ internal class MusicService(context: Context, private val providers: NativeMusic
         if (!card && !voice) return Result(error = "请至少开启音乐卡片或歌曲语音发送")
         return runCatching {
             val source = if (platform == Platform.QISHUI) "soda" else platform.name.lowercase(Locale.ROOT)
-            val snapshot = Properties().apply { putAll(config) }
+            val snapshot = settings.musicConfig(config)
             val custom = snapshot.getProperty("api_url_$source", "").isNotBlank()
             val voiceOnlyUnsupported = voice && !card && custom && snapshot.getProperty("api_voice_state_$source") == "fail" &&
                 !(snapshot.getProperty("api_type_$source") == "二段式聚合详情型" && snapshot.getProperty("api_resolver_source_$source", source) == "kugou")

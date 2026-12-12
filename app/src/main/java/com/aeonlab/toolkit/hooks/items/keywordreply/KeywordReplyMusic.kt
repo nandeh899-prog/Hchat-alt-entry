@@ -8,8 +8,8 @@ import com.aeonlab.toolkit.hooks.items.musicorder.QQMusicOrderCommand
 
 /** 只适配既有点歌服务。关键词回复的权限及开关由唯一入站端校验。 */
 internal class KeywordReplyMusic(context: Context, private val service: MusicService, config: Properties = Properties()) {
-    private val config = Properties().apply { putAll(config) }
     private val settings = QQMusicOrderSettings(context)
+    private val config = settings.musicConfig(config)
     private fun parse(text: String) = QQMusicOrderCommand.parse(text, settings.cardTriggers(), settings.voiceTriggers(), settings.customSingerEnabled())
     fun matches(text: String): Boolean = parse(text) != null || KeywordReplyMusicPolicy.parse(text, config) != null
     fun send(input: KeywordReplyPolicy.Input, text: String, valid: () -> Boolean): Boolean {

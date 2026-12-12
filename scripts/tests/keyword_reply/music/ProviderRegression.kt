@@ -51,6 +51,35 @@ fun runProviderRegression(): Int {
     config.setProperty("api_id_path_qq", "0.data.id")
     config.setProperty("api_resolver_source_qq", "netease")
     verify(provider.search("qq", "歌", config)!!.playUrl.endsWith("id=12"), "custom two step resolver")
+    val discoveredTemplate = MusicApiDiscovery.template("https://music.test/search?name=%E6%99%B4%E5%A4%A9&type=json", "晴天")
+    verify(discoveredTemplate == "https://music.test/search?name={keyword}&type=json", "discover single keyword parameter")
+    verify(runCatching { MusicApiDiscovery.template("https://music.test/?a=晴天&b=晴天", "晴天") }.isFailure, "reject ambiguous keyword parameters")
+    val discovered = MusicApiDiscovery.inspect("""{"data":{"list":[{"songname":"晴天","singer":"歌手甲","id":"D88","pic":"https://img.test/a.jpg"}]}}""", "晴天")
+    verify(discovered.usable && discovered.title == "晴天" && discovered.identifier == "D88" && discovered.audio.isBlank(), "discover same-record metadata and id")
+    val detail = MusicApiDiscovery.inspectDetail("""{"data":{"play":{"url":"https://audio.test/discovered.mp3"},"lyric":"LRC"}}""")
+    verify(detail.usable && detail.urlPath == "data.play.url" && detail.lyricPath == "data.lyric", "discover second-stage audio and lyric paths")
+    verify(!MusicApiDiscovery.inspectDetail("""{"homepage":"https://site.test/","cover":"https://img.test/a.jpg"}""").usable, "detail rejects unrelated website and image")
+    verify(!MusicApiDiscovery.inspect("""{"title":"另一首歌","url":"https://audio.test/a.mp3"}""", "晴天").usable, "discovery never substitutes requested title")
+    verify(!MusicApiDiscovery.inspect("""{"a":{"title":"晴天"},"b":{"url":"https://audio.test/a.mp3"}}""", "晴天").usable, "discovery does not combine unrelated records")
+    verify(!MusicApiDiscovery.inspect("<html>error</html>", "晴天").usable, "discovery rejects error page")
+    verify(!MusicApiDiscovery.inspectDetail("""{"data.play":{"url":"https://audio.test/a.mp3"}}""").usable, "detail rejects unrepresentable dotted key")
+    val detailConfig = Properties().apply {
+        setProperty("api_url_qq", "https://custom.test/search?q={keyword}")
+        setProperty("api_name_path_qq", "data.list[0].songname")
+        setProperty("api_id_path_qq", "data.list[0].id")
+        setProperty("api_type_qq", "二段式聚合详情型")
+        setProperty("api_detail_url_qq", "https://custom.test/detail?id={id}")
+        setProperty("api_detail_url_path_qq", "data.play.url")
+        setProperty("api_detail_lyric_path_qq", "data.lyric")
+    }
+    val stagedProvider = NativeMusicProvider { url, _, _ ->
+        calls += url
+        if ("/detail?" in url) """{"data":{"play":{"url":"https://audio.test/staged.mp3"},"lyric":"stage lyric"}}"""
+        else """{"data":{"list":[{"songname":"晴天","id":"ID 7"}]}}"""
+    }
+    val staged = stagedProvider.search("qq", "晴天", detailConfig)!!
+    verify(staged.playUrl == "https://audio.test/staged.mp3" && staged.lyric == "stage lyric", "configured second-stage resolver")
+    verify(calls.last().contains("ID+7"), "detail id URL encoded")
     verify(NativeMusicProvider.path(JSONObject("""{"a":[{"x":null}]}"""), "a[0].x").isEmpty(), "JSON null not literal string")
     verify(NativeMusicProvider.path(JSONObject("""{"a":[{"x":1}]}"""), "a[99].x").isEmpty(), "invalid path no fallback field")
     val before = calls.size
