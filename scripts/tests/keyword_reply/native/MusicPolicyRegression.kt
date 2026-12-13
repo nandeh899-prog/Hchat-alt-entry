@@ -22,16 +22,16 @@ fun runMusicPolicyRegression(): Int {
     verify(KeywordReplyMusicPolicy.parse("点歌 偏爱", p) != null)
     verify(KeywordReplyMusicPolicy.parse("点歌 &歌手", p) == null)
     verify(KeywordReplyMusicPolicy.parse("普通聊天", p) == null)
-    // 自然语言放宽：普通“发首歌”也要进入意图识别，否定与闲聊不触发。
-    verify(KeywordReplyMusicPolicy.naturalCandidate("给我发首歌"))
-    verify(KeywordReplyMusicPolicy.naturalCandidate("来首歌听听"))
-    verify(KeywordReplyMusicPolicy.naturalCandidate("放首歌"))
-    verify(KeywordReplyMusicPolicy.naturalCandidate("唱首歌"))
-    verify(KeywordReplyMusicPolicy.naturalCandidate("听首歌"))
-    verify(KeywordReplyMusicPolicy.naturalCandidate("给我点歌"))
-    verify(KeywordReplyMusicPolicy.naturalCandidate("来一首周杰伦的晴天"))
-    verify(!KeywordReplyMusicPolicy.naturalCandidate("今天天气不错"))
-    verify(!KeywordReplyMusicPolicy.naturalCandidate("这首歌真好听"))
+    verify(KeywordReplyMusicPolicy.actionCommand("推荐给你[MUSIC:晴天 周杰伦]", false) == "点歌 晴天 周杰伦")
+    verify(KeywordReplyMusicPolicy.actionCommand("[MUSIC_VOICE:心太软]", false) == "语音点歌 心太软")
+    verify(KeywordReplyMusicPolicy.actionCommand("[MUSIC_GIRL:晴天]", true) == "语音点歌 女生翻唱 晴天")
+    verify(KeywordReplyMusicPolicy.actionCommand("[MUSIC_GIRL:晴天]", false) == "语音点歌 晴天")
+    verify(KeywordReplyMusicPolicy.actionCommand("[MUSIC:晴天]", false, true) == "语音点歌 晴天")
+    verify(KeywordReplyMusicPolicy.actionCommand("[MUSIC:Search music]", false) == null)
+    verify(KeywordReplyMusicPolicy.actionCommand("[MUSIC:https://test/song]", false) == null)
+    verify(KeywordReplyMusicPolicy.actionCommand("普通聊天", false) == null)
+    verify(KeywordReplyMusicPolicy.withoutActions("好的[MUSIC:晴天]") == "好的")
+    verify(KeywordReplyMusicPolicy.actionPrompt.contains("上下文") && KeywordReplyMusicPolicy.actionPrompt.contains("推荐"))
     // 意图解析：翻唱开关决定 girl，语音失败由上层回退卡片。
     val intentConfig = Properties().apply { setProperty("rai_enable_girlfc_plugin", "true") }
     val girlAnswer = "{\"requested\":true,\"keyword\":\"晴天\",\"voice\":true,\"girl\":true}"

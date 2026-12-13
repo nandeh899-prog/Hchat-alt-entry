@@ -19,7 +19,6 @@ internal class KeywordReplyBotDispatcher(
     private val decorate: (Request, String, () -> Boolean) -> Boolean = { _, _, _ -> false },
     private val policy: KeywordReplyBotPolicy = KeywordReplyBotPolicy(),
     private val musicMatches: (String) -> Boolean = { false },
-    private val resolveMusic: (Request, () -> Boolean) -> String? = { _, _ -> null },
     private val diagnostic: (String) -> Unit = {}
 ) : AutoCloseable {
     data class Request(val input: KeywordReplyPolicy.Input, val direct: Boolean, val question: String, val context: String)
@@ -121,26 +120,36 @@ internal class KeywordReplyBotDispatcher(
             val command = KeywordReplyPolicy.stripAtPrefix(question, emptyList())
             if (musicMatches(command)) {
                 diagnostic("点歌固定指令已识别")
-                if (music(input, command, valid)) return
+                if (music(input, command, valid)) {
+                    synchronized(lock) { if (valid()) policy.remember(config, input.copy(sender = input.account), "[已发送歌曲] $command", "我") }
+                    return
+                }
             }
         }
         if (!valid()) return
         val memory = if (key.direct) directPolicy else policy
         val replyRequest = Request(input, key.direct, question, memory.context(config, input))
-        if (!key.direct && config.getProperty("rai_enable_music_plugin", "false").equals("true", true) &&
-            KeywordReplyMusicPolicy.naturalCandidate(question)) {
-            diagnostic("点歌意图开始识别")
-            val command = resolveMusic(replyRequest, valid)
-            if (!valid()) return
-            if (command != null && musicMatches(command)) {
-                diagnostic("点歌自然请求已识别")
-                if (music(input, command, valid)) return
-            } else diagnostic("点歌意图未确认")
-        }
         val rawAnswer = request(replyRequest, valid)
             .substringAfterLast("</think>").replace(Regex("\\[AtWx=[^]\\r\\n]*]"), "").trim()
-        val answer = if (com.aeonlab.toolkit.hooks.items.musicorder.MusicKeyword.isPlaceholder(rawAnswer))
-            "这次未获得有效的歌曲结果，请告诉我具体歌名，或使用“点歌 歌名”。" else rawAnswer
+        if (!valid()) return
+        val musicEnabled = !key.direct && config.getProperty("rai_enable_music_plugin", "false").equals("true", true)
+        val action = if (musicEnabled) KeywordReplyMusicPolicy.actionCommand(rawAnswer,
+            config.getProperty("rai_enable_girlfc_plugin", "false").lowercase() in setOf("true", "on"),
+            com.aeonlab.toolkit.hooks.items.musicorder.MusicKeyword.wantsVoice(question)) else null
+        if (action != null && musicMatches(action)) {
+            diagnostic("AI 对话返回点歌动作")
+            val sent = music(input, action, valid)
+            if (!valid()) return
+            if (sent) {
+                synchronized(lock) { if (valid()) memory.remember(config, input.copy(sender = input.account), "[已发送歌曲] $action", "我") }
+                return
+            }
+            send(replyRequest, "这首歌暂时未能发送成功，请检查已启用的音源后重试。", valid)
+            return
+        }
+        val cleanAnswer = KeywordReplyMusicPolicy.withoutActions(rawAnswer)
+        val answer = if (com.aeonlab.toolkit.hooks.items.musicorder.MusicKeyword.isPlaceholder(cleanAnswer))
+            "这次未获得有效的歌曲结果，请稍后重试。" else cleanAnswer
         if (answer.isBlank() || !valid()) return
         // 表情等附加交付在正文前尝试，失败不影响正文；其内部已复查取消状态。
         decorate(replyRequest, answer, valid)

@@ -69,6 +69,36 @@ fun runMusicSourceRegression(context: Context): Int {
     verify(kp.intentCommand("""{"requested":true,"keyword":"Search music","voice":true}""", false) == null, "JSON placeholder rejected")
     verify(kp.intentCommand("说明：```json\n{\"requested\":true,\"keyword\":\"晴天\"}\n```", false) == "点歌 晴天", "JSON action tolerates explanatory wrapper")
     verify(MusicKeyword.toolQuery("语音 Search music").isEmpty(), "tool argument placeholder rejected")
+    val discovery = MusicApiDiscovery
+    verify(discovery.testKeyword("https://api.test/music?msg=%E6%99%B4%E5%A4%A9&key=keep") == "晴天", "infer decoded keyword")
+    verify(discovery.testKeyword("https://api.test/music") == "偏爱", "default probe keyword")
+    verify(discovery.templates("https://api.test/music?msg=晴天&key=keep", "晴天").all { it.contains("key=keep") && it.contains("msg={keyword}") }, "preserve authentication and search field")
+    verify(discovery.templates("https://oiapi.net/?key=keep", "偏爱").any { it.contains("/api/Kuwo?") && it.contains("key=keep") }, "host presets preserve authentication")
+    verify(runCatching { discovery.templates("https://api.test/parse?url=https%3A%2F%2Faudio.test%2Fsong", "偏爱") }.isFailure, "fixed song parser cannot masquerade as search")
+    val directBody = """{"data":[{"name":"晴天","singer":"周杰伦","url":"https://audio.test/song.mp3","pic":"https://img.test/cover.png"}]}"""
+    var probes = 0
+    val detected = discovery.discover("https://api.test/music?msg=晴天&key=keep", "", custom,
+        request = { url -> probes++; if(url.contains("n=1")) directBody else "{}" })
+    verify(probes == 2 && detected.result.audio.endsWith("song.mp3") && detected.template.contains("n=1"), "auto complete selector after bare search response fails")
+    val kuwoBody = """{"abslist":[{"SONGNAME":"晴天","ARTIST":"周杰伦","MUSICRID":"MUSIC_123","hts_MVPIC":"https://img.test/cover.png"}]}"""
+    val kugouBody = """{"data":{"info":[{"songname":"晴天","singername":"周杰伦","hash":"abcdef"}]}}"""
+    for ((resolver, body, expectedId) in listOf(Triple("kuwo", kuwoBody, "123"), Triple("kugou", kugouBody, "abcdef"))) {
+        val hits = mutableListOf<String>()
+        fun transport(url: String): String { hits += url; return if(url.startsWith("https://search.test/")) body else """{"data":{"url":"https://audio.test/song.mp3"}}""" }
+        val found = discovery.discover("https://search.test/api?keyword=晴天", "", custom, request = ::transport)
+        val savedConfig = discovery.configuration(custom, found.template, found.result)
+        verify(found.result.resolver == resolver && found.result.identifier == expectedId, "infer $resolver ID and resolver")
+        verify(hits.size == 2 && hits.last().contains(expectedId), "$resolver discovery actually resolves ID")
+        verify(savedConfig.getProperty("api_type_$custom") == "二段式聚合详情型" && savedConfig.getProperty("api_resolver_source_$custom") == resolver, "$resolver resolver persisted")
+        verify(NativeMusicProvider { url, _, _ -> transport(url) }.search(custom, "晴天", savedConfig)?.playUrl == "https://audio.test/song.mp3", "$resolver saved config works in runtime")
+    }
+    val unknown = """{"data":[{"name":"晴天","id":"42"}]}"""
+    val manual = discovery.discover("https://search.test/api?q=晴天", "", custom, "https://detail.test/?id={id}",
+        request = { if(it.startsWith("https://search.test/")) unknown else """{"data":{"play_url":"https://audio.test/song.mp3"}}""" })
+    verify(manual.detail?.urlPath == "data.play_url", "optional explicit detail mapping")
+    verify(runCatching { discovery.discover("https://search.test/api?q=晴天", "", custom, request = {unknown}) }.isFailure, "unknown IDs never saved without detail resolver")
+    var canceledRequests = 0
+    verify(runCatching { discovery.discover("https://search.test/api", "", custom, request = {canceledRequests++; directBody}, valid = {false}) }.isFailure && canceledRequests == 0, "cancel before discovery has no network")
     val saved = Properties().apply { putAll(QQMusicOrderSettings.sharedConfig) }
     val qqHandler = QQMusicClient.handler
     try {

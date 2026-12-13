@@ -654,7 +654,6 @@ object AutoReplyRuntime {
                         }
                         "tts" -> {
                             val state = obj.optString("state")
-                            if (keywordScope == "keyword_music_intent") HLog.i("$TAG 小智点歌事件 state=$state text=${obj.optString("text").take(320).replace('\n', ' ')}")
                             when (state) {
                                 "start" -> {
                                     ttsStarted.set(true)
@@ -673,7 +672,7 @@ object AutoReplyRuntime {
                                             answerBuilder.append(it)
                                             answerRef.set(answerBuilder.toString())
                                         }
-                                        if (!collectVoice && keywordScope != "keyword_music_intent") {
+                                        if (!collectVoice && keywordScope.isBlank()) {
                                             textCompletedEarly.set(true)
                                             finish(completeSocket = false)
                                             scheduler.schedule({

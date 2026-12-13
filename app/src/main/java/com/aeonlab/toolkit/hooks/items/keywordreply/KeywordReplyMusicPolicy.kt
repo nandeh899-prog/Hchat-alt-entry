@@ -6,9 +6,23 @@ import java.util.Properties
 internal object KeywordReplyMusicPolicy {
     val sources = listOf("netease", "qq", "kugou", "kuwo", "soda", "migu")
     private val prefixes = listOf("网易点歌", "QQ点歌", "酷狗点歌", "酷我点歌", "汽水点歌", "咪咕点歌")
-    private val musicRequest = Regex("(?is)(?:发|来|放|唱|听|点|播放|想(?:听|要)|给.{0,12}放|给.{0,12}来).{0,80}(?:歌|音乐|单曲|曲子|翻唱|女声|女生|《)|(?:想听|唱一首|唱首|播放|听一下|听听|(?:来|放|唱|听)一首).{1,80}|(?:歌曲|音乐).{0,30}(?:卡片|语音|听|来一首)")
-    fun naturalCandidate(text: String): Boolean = text.length <= 16_384 && (localCommand(text) != null || musicRequest.containsMatchIn(text))
+    // 自然语言由正常对话模型判断；这里只解析模型给出的动作，不筛选用户用词。
+    val actionPrompt = "你可以调用本地点歌：结合当前消息和聊天上下文决定是否发歌。求歌、推荐、随便来一首或换一首时，选择具体真实歌名和原歌手，避免重复前面推荐；指代如‘语音版的’要沿用前文歌曲。普通聊天、陈述正在听歌、否定请求不发歌。需要发歌时在回复中加入 [MUSIC:歌名 歌手]；用户要求语音或演唱则用 [MUSIC_VOICE:歌名 歌手]；明确要求女生翻唱时用 [MUSIC_GIRL:歌名 歌手]。不要求用户带点歌指令。标签内只能放具体检索词，不能放推荐类别、Search music 或链接。不要声称已经发送，执行结果由本地确认。无需发歌就自然回复，不输出标签。"
+    private val actionTag = Regex("\\[(MUSIC|MUSIC_VOICE|MUSIC_GIRL):([^\\]\\r\\n]{1,260})]", RegexOption.IGNORE_CASE)
+    private val anyActionTag = Regex("\\[MUSIC(?:_VOICE|_GIRL)?:[^]\\r\\n]*]", RegexOption.IGNORE_CASE)
+    fun actionCommand(answer: String, girlEnabled: Boolean, requestedVoice: Boolean = false): String? {
+        val tag = actionTag.find(answer.substringAfterLast("</think>")) ?: return null
+        val keyword = tag.groupValues[2].trim().trim('《', '》', '“', '”', '"')
+        if (keyword.isBlank() || keyword.length > 160 || keyword.any { it in "|&[]" } ||
+            keyword.startsWith("http", true) || com.aeonlab.toolkit.hooks.items.musicorder.MusicKeyword.isPlaceholder(keyword)) return null
+        val girl = tag.groupValues[1].equals("MUSIC_GIRL", true) && girlEnabled
+        val voice = requestedVoice || girl || !tag.groupValues[1].equals("MUSIC", true)
+        return (if (voice) "语音点歌 " else "点歌 ") + (if (girl) "女生翻唱 " else "") + keyword
+    }
+    fun withoutActions(answer: String): String = anyActionTag.replace(answer, "").trim()
+    // 旧 JSON 动作只保留读取兼容；新请求不再依赖 requested=true 或专用分类调用。
     fun intentCommand(answer: String, girlEnabled: Boolean, requestedVoice: Boolean = false): String? = runCatching {
+        actionCommand(answer, girlEnabled, requestedVoice)?.let { return it }
         val clean = answer.substringAfterLast("</think>").trim()
         val body = clean.substringAfter('{', "").substringBeforeLast('}', "").let { "{$it}" }
         val action = org.json.JSONObject(body)

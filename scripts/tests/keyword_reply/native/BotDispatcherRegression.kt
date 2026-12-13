@@ -96,17 +96,27 @@ fun runBotDispatcherRegression(): Int {
     verify(errors.size == 1 && errors.single().message == "injected", "failure reaches error reporter")
     var naturalRequests = 0
     var naturalSongs = 0
-    var resolved = 0
-    KeywordReplyBotDispatcher(config, {"a"}, {_,_->naturalRequests++;"text"}, {_,_,_->true},
-        {_,command,valid->if(valid() && command=="语音点歌 女生翻唱 晴天"){naturalSongs++;true}else false},
-        {throw it}, musicMatches={it.startsWith("语音点歌")}, resolveMusic={_,valid->resolved++;if(valid()) "语音点歌 女生翻唱 晴天" else null}).use { bridge ->
-        bridge.receive(input("#请发一首女生翻唱的晴天")){true}
-        verify(bridge.awaitIdle() && resolved==1 && naturalSongs==1 && naturalRequests==0, "natural music dispatch calls service and skips text AI")
+    val naturalText = mutableListOf<String>()
+    val naturalContext = mutableListOf<String>()
+    config.setProperty("rai_enable_girlfc_plugin", "true")
+    KeywordReplyBotDispatcher(config, {"a"}, {req,_->naturalRequests++; naturalContext += req.context; if(req.question.contains("聊天")) "text" else "[MUSIC_GIRL:晴天]"},
+        {_, text, _ -> naturalText += text; true},
+        {_, command, valid -> if(valid() && command == "语音点歌 女生翻唱 晴天"){naturalSongs++;true}else false},
+        {throw it}, musicMatches={it.startsWith("语音点歌")}).use { bridge ->
+        bridge.receive(input("#你随便给我推荐一首歌")){true}
+        verify(bridge.awaitIdle() && naturalSongs == 1 && naturalRequests == 1, "normal AI action dispatched once")
         bridge.receive(input("#普通聊天")){true}
-        verify(bridge.awaitIdle() && resolved==1 && naturalRequests==1, "ordinary chat does not classify music")
-        val valid=AtomicBoolean(true)
-        bridge.receive(input("#发一首歌")){valid.get()};valid.set(false)
-        verify(bridge.awaitIdle() && resolved==1 && naturalSongs==1, "canceled natural music never resolves or sends")
+        verify(bridge.awaitIdle() && naturalRequests == 2 && naturalText == listOf("text"), "ordinary chat normal reply")
+        verify(naturalContext.last().contains("[已发送歌曲]"), "song success included in context")
+        val valid = AtomicBoolean(true)
+        bridge.receive(input("#发一首歌")){valid.get()}; valid.set(false)
+        verify(bridge.awaitIdle() && naturalRequests == 2 && naturalSongs == 1, "canceled natural music never requests or sends")
+    }
+    val failures = mutableListOf<String>()
+    KeywordReplyBotDispatcher(config, {"a"}, {_,_->"[MUSIC:晴天]"}, {_,text,_->failures += text;true},
+        {_,_,_->false}, {throw it}, musicMatches={it.startsWith("点歌")}).use { bridge ->
+        bridge.receive(input("#推荐一首")){true}
+        verify(bridge.awaitIdle() && failures.single().contains("未能发送成功"), "failed action has visible feedback")
     }
     verify(KeywordReplyMusicPolicy.intentCommand("{\"requested\":true,\"keyword\":\"晴天\",\"girl\":true}",true)=="语音点歌 女生翻唱 晴天", "music action preserves explicit girl voice")
     // 翻唱开关关闭时不再拒绝请求，而是降级为内置语音点歌（失败再回退卡片）。

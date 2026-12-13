@@ -30,7 +30,7 @@ class Bitmap(val image: BufferedImage) {
     }
 }
 object BitmapFactory {
-    class Options { var inJustDecodeBounds = false; var inSampleSize = 1; var outWidth = -1; var outHeight = -1 }
+    class Options { var inJustDecodeBounds = false; var inSampleSize = 0; var outWidth = -1; var outHeight = -1 }
     fun decodeByteArray(bytes: ByteArray, offset: Int, length: Int, options: Options): Bitmap? {
         val image = ImageIO.read(ByteArrayInputStream(bytes, offset, length)) ?: return null
         options.outWidth = image.width; options.outHeight = image.height

@@ -23,6 +23,7 @@ import com.aeonlab.toolkit.hooks.items.musicorder.MusicApiDiscovery
 import com.aeonlab.toolkit.hooks.items.musicorder.MusicSourcePolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -157,18 +158,18 @@ private fun MusicPlatformApiEditor(sp: SharedPreferences, musicSource: String, o
     }
 
     SettingsCard {
-        InputRow("接口链接", "粘贴带有测试歌名的完整搜索接口链接", musicApiLink, minLines = 2) {
+        InputRow("接口链接", "粘贴请求地址或含歌名的请求示例，自动补齐参数与二段式取链", musicApiLink, minLines = 2) {
             musicApiLink = it
             invalidate()
             sp.edit().putString("music_api_draft_link_$musicSource", it).apply()
         }
-        InsetDivider()
-        InputRow("测试歌名", "填写链接里用于搜索的真实歌曲名", musicTestKeyword) {
-            musicTestKeyword = it
-            invalidate()
-            sp.edit().putString("music_api_test_keyword_$musicSource", it).apply()
-        }
         if (musicApiAdvanced) {
+            InsetDivider()
+            InputRow("测试歌名（可选）", "留空从链接提取；没有示例歌名时自动使用偏爱", musicTestKeyword) {
+                musicTestKeyword = it
+                invalidate()
+                sp.edit().putString("music_api_test_keyword_$musicSource", it).apply()
+            }
             InsetDivider()
             InputRow("详情接口（可选）", "仅当搜索结果只有歌曲 ID 时使用；链接中用 {id} 表示歌曲 ID", musicDetailLink, minLines = 2) {
                 musicDetailLink = it
@@ -182,8 +183,8 @@ private fun MusicPlatformApiEditor(sp: SharedPreferences, musicSource: String, o
                 text = if (musicApiBusy) "测试中…" else "自动识别并测试",
                 enabled = !musicApiBusy,
                 onClick = {
-                    if (musicTestKeyword.isBlank() || musicApiLink.isBlank()) {
-                        musicApiMessage = "请先填写接口链接和测试歌名"
+                    if (musicApiLink.isBlank()) {
+                        musicApiMessage = "请先粘贴请求地址或请求示例"
                     } else {
                         val testedSource = musicSource
                         val testedLink = musicApiLink
@@ -191,11 +192,11 @@ private fun MusicPlatformApiEditor(sp: SharedPreferences, musicSource: String, o
                         val testedDetail = musicDetailLink
                         invalidate()
                         musicApiBusy = true
-                        musicApiMessage = "正在请求接口；此处只检查返回内容，不会发送歌曲"
+                        musicApiMessage = "正在嗅探参数、歌曲字段与二段式取链，请稍候…"
                         scope.launch {
                             val tested = withContext(Dispatchers.IO) {
                                 runCatching {
-                                    val template = MusicApiDiscovery.template(testedLink, testedKeyword)
+                                    val testJob = coroutineContext[kotlinx.coroutines.Job]
                                     fun request(url: String): String {
                                         val connection = URL(url).openConnection() as java.net.HttpURLConnection
                                         connection.connectTimeout = 8000
@@ -222,20 +223,8 @@ private fun MusicPlatformApiEditor(sp: SharedPreferences, musicSource: String, o
                                             connection.disconnect()
                                         }
                                     }
-                                    val body = request(template.replace("{keyword}", MusicApiDiscovery.encode(testedKeyword.trim())))
-                                    val result = MusicApiDiscovery.inspect(body, testedKeyword.trim())
-                                    var detailResult: MusicApiDiscovery.DetailResult? = null
-                                    if (result.usable && result.audio.isBlank()) {
-                                        require(result.identifier.isNotBlank()) { "搜索结果没有播放地址或歌曲 ID" }
-                                        require(testedDetail.isNotBlank()) { "搜索结果只有歌曲 ID；请展开高级选项填写详情接口" }
-                                        require(testedDetail.contains("{id}")) { "详情接口链接需要包含 {id} 占位符" }
-                                        detailResult = MusicApiDiscovery.inspectDetail(
-                                            request(testedDetail.replace("{id}", MusicApiDiscovery.encode(result.identifier)))
-                                        )
-                                        require(detailResult.usable) { detailResult.error }
-                                    }
-                                    require(result.usable) { result.error }
-                                    Triple(template, result, detailResult)
+                                    MusicApiDiscovery.discover(testedLink, testedKeyword, testedSource, testedDetail,
+                                        request = ::request, valid = { testJob?.isActive != false })
                                 }
                             }
                             if (musicSource != testedSource || musicApiLink != testedLink ||
@@ -254,6 +243,7 @@ private fun MusicPlatformApiEditor(sp: SharedPreferences, musicSource: String, o
                                         append("返回歌曲：${result.title}")
                                         if (result.singer.isNotBlank()) append(" · ${result.singer}")
                                         append("\n播放地址：已识别")
+                                        if (result.audio.isBlank() && detail == null) append("\n二段式取链：已自动识别并通过 ${result.resolver}")
                                         if (detail != null) {
                                             append("\n详情接口：已识别播放地址")
                                             if (detail.lyricPath.isNotBlank()) append("和歌词")

@@ -223,7 +223,7 @@ internal class MusicService(context: Context, private val providers: NativeMusic
                 logError("封面内容不是有效图片 bytes=${bytes.size} type=${connection.contentType}", null)
                 return null
             }
-            val options = BitmapFactory.Options()
+            val options = BitmapFactory.Options().apply { inSampleSize = 1 }
             while (maxOf(bounds.outWidth, bounds.outHeight) / options.inSampleSize > 512)
                 options.inSampleSize *= 2
             val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
