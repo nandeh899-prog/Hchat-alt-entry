@@ -2787,4 +2787,6 @@ LayoutListenerView   1240..2480,0-2772   (第 2 页)
 - 对照插件 diange_engine 移植展平、标题/歌手/播放地址评分、歌单噪声排除、常见参数/根域路径与偏爱/稻香换词重试。数组记录隔离，禁止借用另一首歌的播放地址；仍要求二段式实际取链成功才保存。旧“裸搜索后补选曲参数”回归由固定两次请求改为验证先完成三个测试词、再补 n=1 的实际顺序。
 - AppID 排查确认插件 sendMediaMsg 经 ScriptWaBridge 与模块共用 WeChatFileApi.sendMediaMessage，WXMusicObject 的 musicDataUrl/songLyric/songAlbumUrl 及出站 AppID 已有对照。尚无接收端消息结构证据证明标识丢失位置，本轮不猜测内部参数、不宣称已修复，需接收方结果进一步取证。
 - 三套离线回归退出码全 0，共 769 项（music 203、QQ UIN 4、native 454、AI 108）；覆盖流式解析与单次请求、参数补全、嵌套播放字段、跨歌曲隔离、换词和语音指代。AutoReplyRuntime 的 Android WebSocket 行为由 R8 编译与 user 999 真机继续验证。
-- 仅推送 fix/theme-710，1125 基线不变；R8 构建与 user 999 安装记录随后补充。真实接口嗅探后点歌、小智响应速度、语音指代及接收方标识均不能用离线测试替代验收。
+- 仅推送 fix/theme-710，1125 基线不变。提交 800c707（9 文件 +163/−67）；R8 构建 run 49107285630 #134 success，产物 6,538,283 字节，sha256 1b94f678…9a67cb，包名 com.aeonlab.toolkit.coexist，versionCode 1134 / versionName 5.5.103.1134-theme，V2 证书 87edd7…e0a8，ABI 仅 arm64-v8a，无 assets/keyword_reply/ 残留。
+- 仅对 user 999 覆盖安装：pm install -r --user 999 返回 Success，回读 versionCode=1134、ceDataInode=6307658 / deDataInode=6308747 保留，User 0/10/11/12 仍 installed=false。仅重启 user 999 微信（新 PID 27484/27503），u0/u10/u11 进程未触碰；LSPosed 日志确认 KeywordReply 原生链路 rules=4 bot=true、GroupAdmin 入口接入、Theme 挂载于 LauncherUI。
+- 真实接口嗅探后点歌、小智响应速度、语音指代及接收方标识均不能用离线测试替代验收；AppID 仍待接收端取证。
