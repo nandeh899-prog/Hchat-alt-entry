@@ -35,6 +35,12 @@ internal object KeywordReplyMusicPolicy {
         (if (girl || requestedVoice || action.optBoolean("voice", false)) "语音点歌 " else "点歌 ") +
             (if (girl) "女生翻唱 " else "") + keyword + if (singer.isBlank()) "" else "&" + singer
     }.getOrNull()
+    fun voiceReference(question: String, context: String): String? {
+        val plain = KeywordReplyPolicy.stripAtPrefix(question, emptyList()).trim().trim('。', '！', '!', '？', '?')
+        if (!Regex("^(?:我)?(?:想|要|想要)?(?:听|听听|来个|来一个|发个|发一个|发|用)?(?:刚才那首|那首|这首)?(?:的)?语音(?:版)?(?:的|吧|好吗|可以吗)?$").matches(plain)) return null
+        val command = Regex("\\[已发送歌曲] (?:语音点歌|点歌) ([^\\r\\n]{1,220})").findAll(context).lastOrNull()?.groupValues?.get(1) ?: return null
+        return actionCommand("[MUSIC_VOICE:$command]", false)
+    }
     fun localCommand(text: String): String? {
         val question = KeywordReplyPolicy.stripAtPrefix(text, emptyList())
         val keyword = com.aeonlab.toolkit.hooks.items.musicorder.MusicKeyword.explicit(question)

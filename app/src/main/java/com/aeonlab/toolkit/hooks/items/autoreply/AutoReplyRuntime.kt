@@ -628,6 +628,7 @@ object AutoReplyRuntime {
                     finished,
                     fallbackRef,
                     questionAudio = questionAudio,
+                    textInput = keywordScope.isNotBlank(),
                     valid = valid,
                     inputFailed = { finish(closeSocket = true) }
                 )
@@ -671,6 +672,11 @@ object AutoReplyRuntime {
                                             if (answerBuilder.isNotEmpty()) answerBuilder.append('\n')
                                             answerBuilder.append(it)
                                             answerRef.set(answerBuilder.toString())
+                                        }
+                                        if (!collectVoice && keywordScope.isNotBlank() &&
+                                            com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyMusicPolicy.actionCommand(answerRef.get(), true) != null) {
+                                            // 完整动作已到达才提前结束，普通首句不能截断后续歌曲标签。
+                                            finish(closeSocket = true)
                                         }
                                         if (!collectVoice && keywordScope.isBlank()) {
                                             textCompletedEarly.set(true)
@@ -730,8 +736,9 @@ object AutoReplyRuntime {
             val socketSession = xiaozhiSocketSession(context, sessionKey, serveUrl, config, mcpEnabledForRequest)
             socketSessionRef.set(socketSession)
             socketSession.submit(socketRequest)
-            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60)
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(if (keywordScope.isNotBlank()) 20 else 60)
             while (valid() && System.nanoTime() < deadline && !latch.await(200, TimeUnit.MILLISECONDS)) { /* bounded cancellation check */ }
+            if (keywordScope.isNotBlank()) HLog.i("$TAG 小智文本完成 elapsedMs=${System.currentTimeMillis() - requestStartAt} chars=${answerRef.get().length} timeout=${latch.count > 0}")
             if (!valid() || latch.count > 0) finish(closeSocket = true)
             if (!valid()) return@runCatching XiaozhiReply()
             if (!textCompletedEarly.get()) {
@@ -1045,12 +1052,13 @@ object AutoReplyRuntime {
         finished: AtomicBoolean,
         fallbackRef: AtomicReference<ScheduledFuture<*>?>,
         questionAudio: ((String, () -> Boolean) -> File?)? = null,
+        textInput: Boolean = false,
         valid: () -> Boolean = { true },
         inputFailed: () -> Unit = {}
     ) {
         fallbackRef.getAndSet(null)?.cancel(false)
         if (!valid() || finished.get() || ttsStarted.get()) return
-        if (question.length <= XIAOZHI_WAKE_TEXT_MAX_LENGTH) {
+        if (textInput || question.length <= XIAOZHI_WAKE_TEXT_MAX_LENGTH) {
             webSocket.send(xiaozhiDetectPayload(sessionId, question, config).toString())
             return
         }

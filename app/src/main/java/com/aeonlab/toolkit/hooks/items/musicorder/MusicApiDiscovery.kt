@@ -60,9 +60,12 @@ internal object MusicApiDiscovery {
             return origin + path.substringBefore('?') + "?" + (params + own.filter { add -> params.none { it.first == add.first } })
                 .joinToString("&") { (key, value) -> encode(key) + "=" + if (value == "{keyword}") value else encode(value) }
         }
-        if (host == "yx520.ltd" || host.endsWith(".yx520.ltd")) result += preset("/API/kwyy/api.php?msg={keyword}&a=10&n=1")
-        if (host == "oiapi.net" || host.endsWith(".oiapi.net")) result += preset("/api/Kuwo?msg={keyword}&n=1&br=1")
-        if (host == "52vmy.cn" || host.endsWith(".52vmy.cn")) result += preset("/api/music/qq?msg={keyword}&n=1")
+        if (host == "yx520.ltd" || host.endsWith(".yx520.ltd")) { result += preset("/API/kwyy/api.php?msg={keyword}&a=10&n=1"); result += preset("/API/kwyy/api.php?msg={keyword}&n=1") }
+        if (host == "oiapi.net" || host.endsWith(".oiapi.net")) { result += preset("/api/Kuwo?msg={keyword}&n=1&br=1"); result += preset("/api/Kuwo?msg={keyword}&n=1") }
+        if (host == "52vmy.cn" || host.endsWith(".52vmy.cn")) { result += preset("/api/music/qq?msg={keyword}&n=1"); result += preset("/api/music/qq?msg={keyword}&n=1&br=1") }
+        for (suffix in listOf("msg={keyword}&a=10&n=1&br=1", "msg={keyword}&a=10&n=1", "msg={keyword}&n=1&br=1", "msg={keyword}&n=1&br=1", "msg={keyword}&n=1", "msg={keyword}&limit=1", "msg={keyword}&num=1", "keyword={keyword}&n=1", "keyword={keyword}&limit=1", "query={keyword}&n=1", "query={keyword}&limit=1", "wd={keyword}&n=1", "wd={keyword}&limit=1", "name={keyword}&n=1", "name={keyword}&limit=1", "music={keyword}&n=1", "music={keyword}&limit=1", "q={keyword}&n=1", "q={keyword}&limit=1", "s={keyword}&n=1", "song={keyword}&n=1", "songname={keyword}&n=1", "input={keyword}&n=1", "text={keyword}&n=1", "msg={keyword}&type=json&n=1")) {
+            result += rebuild(appendMissing(params, parameters("?$suffix")))
+        }
         for (key in searchKeys) {
             result += rebuild(appendMissing(params, listOf(key to "{keyword}", "n" to "1")))
             if (key in listOf("msg", "keyword", "wd")) {
@@ -71,7 +74,7 @@ internal object MusicApiDiscovery {
             }
         }
         if (parsed.path.isNullOrBlank() || parsed.path == "/") {
-            for (path in listOf("/API/kwyy/api.php?msg={keyword}&a=10&n=1", "/api/Kuwo?msg={keyword}&n=1", "/api/music?msg={keyword}&n=1", "/api.php?msg={keyword}&n=1")) result += preset(path)
+            for (path in listOf("/API/kwyy/api.php?msg={keyword}&a=10&n=1", "/API/kwyy/api.php?msg={keyword}&n=1", "/API/kwyy/api.php?msg={keyword}&n=1&br=1", "/API/kwyy/api.php?msg={keyword}&limit=1", "/api/Kuwo?msg={keyword}&n=1&br=1", "/api/Kuwo?msg={keyword}&n=1", "/api/kuwo?msg={keyword}&n=1&br=1", "/api/kuwo?msg={keyword}&n=1", "/api/kuwo?wd={keyword}&n=1", "/api/Kuwo?wd={keyword}&n=1", "/api/music?msg={keyword}&n=1", "/api/music?keyword={keyword}&n=1", "/api/music?q={keyword}&n=1", "/music/kw.php?msg={keyword}&n=1", "/music/kw.php?msg={keyword}&a=10&n=1", "/kwyy/api.php?msg={keyword}&n=1", "/kwyy/api.php?msg={keyword}&a=10&n=1", "/api.php?msg={keyword}&n=1", "/api.php?wd={keyword}&n=1")) result += preset(path)
         }
         return result.toList()
     }
@@ -91,13 +94,14 @@ internal object MusicApiDiscovery {
         }
         var lastError = "接口未返回可识别的歌曲"
         var attempts = 0
-        for (candidate in candidates) {
+        val keywords = listOf(keyword, "偏爱", "稻香").distinct()
+        for (candidate in candidates) for (testWord in keywords) {
             if (!valid() || Thread.currentThread().isInterrupted) error("接口测试已取消")
             if (System.nanoTime() >= deadline) break
             attempts++
             try {
-                val body = get(candidate.replace("{keyword}", encode(keyword)))
-                val result = inspect(body, keyword)
+                val body = get(candidate.replace("{keyword}", encode(testWord)))
+                val result = inspect(body, testWord)
                 if (!result.usable) { lastError = result.error; continue }
                 var detail: DetailResult? = null
                 if (result.audio.isBlank()) {
@@ -109,9 +113,9 @@ internal object MusicApiDiscovery {
                     } else {
                         require(result.resolver.isNotBlank()) { "搜索结果只有歌曲 ID，无法确定二次取链平台；可在高级选项补充详情接口" }
                         // 复用刚收到的搜索结果，再走实际运行端的二次取链，避免嗅探成功却无法点歌。
-                        val searchUrl = candidate.replace("{keyword}", encode(keyword))
+                        val searchUrl = candidate.replace("{keyword}", encode(testWord))
                         val track = NativeMusicProvider { url, _, current -> if (!current()) "" else if (url == searchUrl) body else get(url) }
-                            .search(source, keyword, config, current)
+                            .search(source, testWord, config, current)
                         require(track != null && http(track.playUrl)) { "已识别${result.resolver}搜索结果，但二次取链失败，请检查音源或补充详情接口" }
                     }
                 }
@@ -138,52 +142,83 @@ internal object MusicApiDiscovery {
         require(found == 1) { "未能唯一识别歌名参数，请使用包含测试歌名的完整链接，或将参数值改为 {$placeholder}" }
         return "$base?$replaced"
     }
+    /** 插件同款展平/评分；数组索引必须相同，禁止把两首歌的字段拼在一起。 */
     fun inspect(body: String, keyword: String): Result {
         fun failure(message: String) = Result(emptyMap(), "", "", "", "", message)
         val root = runCatching { JSONTokener(body).nextValue() }.getOrNull()
             ?: return failure("返回内容不是有效 JSON")
-        val candidates = mutableListOf<Result>()
+        data class Leaf(val path: String, val text: String) {
+            val lower get() = path.lowercase()
+            val key get() = path.substringAfterLast('.').lowercase()
+            val parent get() = path.substringBeforeLast('.', "")
+            val record get() = Regex(".*\\[\\d+]").find(path)?.value.orEmpty()
+        }
+        val leaves = mutableListOf<Leaf>()
         var nodes = 0
         fun visit(value: Any?, prefix: String, depth: Int) {
             if (depth > 16 || ++nodes > 4000) return
             when (value) {
-                is JSONObject -> {
-                    val leaves = value.keys().asSequence().toList().mapNotNull { key ->
-                        val v = value.opt(key)
-                        if (v == null || v === JSONObject.NULL || v is JSONObject || v is JSONArray || key.contains('.') || key.contains('[')) null
-                        else Triple(key, if (prefix.isBlank()) key else "$prefix.$key", v.toString().trim())
-                    }
-                    fun pick(names: List<String>) = names.firstNotNullOfOrNull { name -> leaves.firstOrNull { it.first.equals(name, true) && it.third.isNotBlank() } }
-                    val title = pick(listOf("songname", "song_name", "songName", "SONGNAME", "title", "name", "music_name"))
-                    if (title != null && title.third.length <= 120 && !title.third.contains("歌单")) {
-                        val singer = pick(listOf("singername", "singer", "artist", "author", "ARTIST"))
-                        val audio = leaves.filter { http(it.third) && !Regex("(?i)(pic|cover|image|avatar|lyric|lrc|page)").containsMatchIn(it.first) && !Regex("(?i)\\.(jpg|jpeg|png|webp|gif)(\\?|$)").containsMatchIn(it.third) }
-                            .sortedByDescending { if (Regex("(?i)\\.(mp3|flac|m4a|aac|ogg|wav)(\\?|$)").containsMatchIn(it.third)) 2 else if (it.first.lowercase() in listOf("url", "playurl", "play_url", "audio", "music", "music_url", "src")) 1 else 0 }
-                            .firstOrNull { Regex("(?i)\\.(mp3|flac|m4a|aac|ogg|wav)(\\?|$)").containsMatchIn(it.third) || it.first.lowercase() in listOf("url", "playurl", "play_url", "audio", "music", "music_url", "src") }
-                        val id = pick(listOf("hash", "rid", "MUSICRID", "id", "songid", "mid"))
-                        val fields = linkedMapOf("name" to title.second)
-                        singer?.let { fields["singer"] = it.second }
-                        audio?.let { fields["url"] = it.second }
-                        id?.let { fields["id"] = it.second }
-                        pick(listOf("pic", "cover", "picurl", "picUrl", "cover_url", "hts_MVPIC", "albumpic"))?.let { fields["pic"] = it.second }
-                        pick(listOf("lyric", "lrc"))?.let { fields["lyric"] = it.second }
-                        val keys = leaves.map { it.first.lowercase() }.toSet()
-                        val resolver = when {
-                            "musicrid" in keys || "rid" in keys || prefix.contains("abslist", true) -> "kuwo"
-                            "hash" in keys || "sqhash" in keys || "album_audio_id" in keys || "audio_id" in keys || prefix.startsWith("data.info[") -> "kugou"
-                            else -> ""
-                        }
-                        val identifier = id?.third.orEmpty().let { if (resolver == "kuwo") it.removePrefix("MUSIC_") else it }
-                        candidates += Result(fields, title.third, singer?.third.orEmpty(), audio?.third.orEmpty(), identifier, resolver = resolver)
-                    }
-                    value.keys().forEach { key -> if (!key.contains('.') && !key.contains('[')) visit(value.opt(key), if (prefix.isBlank()) key else "$prefix.$key", depth + 1) }
+                is JSONObject -> value.keys().forEach { key ->
+                    if (!key.contains('.') && !key.contains('[')) visit(value.opt(key), if (prefix.isBlank()) key else "$prefix.$key", depth + 1)
                 }
                 is JSONArray -> for (i in 0 until minOf(value.length(), 20)) visit(value.opt(i), "$prefix[$i]", depth + 1)
+                null, JSONObject.NULL -> Unit
+                else -> if (prefix.isNotBlank()) leaves += Leaf(prefix, value.toString().trim())
             }
         }
         visit(root, "", 0)
-        val matching = candidates.filter { it.usable && (keyword.isBlank() || it.title.contains(keyword, true) || keyword.contains(it.title, true)) }
-        return matching.firstOrNull() ?: failure(if (candidates.isEmpty()) "未识别到同一首歌曲的歌名与播放地址；请展开高级选项检查字段" else "返回歌曲与测试歌名不匹配，或缺少播放地址/歌曲 ID")
+        fun normalized(text: String) = text.lowercase().replace(Regex("[\\s\\p{P}]+"), "")
+        val wanted = normalized(keyword)
+        fun songList(text: String) = text.length > 120 || text.contains("歌单") ||
+            Regex("(?:^|[\\r\\n])\\s*\\d+[.、]\\s*.+").containsMatchIn(text)
+        fun audio(leaf: Leaf): Boolean = http(leaf.text) &&
+            !Regex("pic|cover|image|avatar|lyric|lrc|page|albumurl|album_url").containsMatchIn(leaf.lower) &&
+            !Regex("(?i)\\.(jpg|jpeg|png|webp|gif)([?#]|$)").containsMatchIn(leaf.text) &&
+            (Regex("(?i)\\.(mp3|flac|m4a|aac|ogg|wav|m3u8)([?#]|$)").containsMatchIn(leaf.text) ||
+                Regex("url|play|audio|music|src").containsMatchIn(leaf.key))
+        val titles = leaves.mapNotNull { leaf ->
+            val text = leaf.text
+            if (text.isBlank() || http(text) || songList(text) || text.length > 120 ||
+                Regex("lyric|lrc|message|msg|code|status|singer|artist|author").containsMatchIn(leaf.key)) return@mapNotNull null
+            val match = wanted.isNotBlank() && normalized(text).let { it.contains(wanted) || wanted.contains(it) }
+            val named = Regex("name|title|song|music").containsMatchIn(leaf.key)
+            if (!named && !match) return@mapNotNull null
+            val score = (if (match) 120 else 0) + (if (named) 40 else 0) + (if (text.length <= 30) 20 else 0) -
+                (if (Regex("list|lyric|lrc").containsMatchIn(leaf.lower)) 60 else 0)
+            leaf to score
+        }.sortedByDescending { it.second }
+        for ((title, _) in titles) {
+            // Match the test song loosely like the plugin, accepting decorated titles and spaces.
+            if (wanted.isNotBlank() && !normalized(title.text).let { it.contains(wanted) || wanted.contains(it) }) continue
+            val related = leaves.filter { leaf ->
+                leaf.record == title.record && (title.parent.isBlank() || leaf.path.startsWith(title.parent + "."))
+            }
+            fun best(predicate: (Leaf) -> Boolean, score: (Leaf) -> Int): Leaf? = related.filter(predicate).maxByOrNull(score)
+            val url = best(::audio) { (if (it.parent == title.parent) 40 else 0) +
+                (if (Regex("play|audio|music").containsMatchIn(it.key)) 80 else 0) +
+                (if (Regex("(?i)\\.(mp3|flac|m4a|aac|ogg|wav|m3u8)([?#]|$)").containsMatchIn(it.text)) 120 else 0) }
+            val singer = best({ it != title && it.text.isNotBlank() && !http(it.text) && it.text.length <= 100 &&
+                Regex("singer|artist|author|nickname|creator").containsMatchIn(it.lower) }) {
+                (if (it.parent == title.parent) 40 else 0) + (if (it.key in listOf("singer", "artist", "singername", "author")) 80 else 0)
+            }
+            val id = best({ it.text.isNotBlank() && it.key in listOf("hash", "rid", "musicrid", "id", "songid", "mid") }) {
+                (if (it.parent == title.parent) 40 else 0) + (if (it.key in listOf("hash", "rid", "musicrid")) 80 else 0)
+            }
+            val keys = related.map { it.key }.toSet()
+            val resolver = when {
+                "musicrid" in keys || "rid" in keys || title.lower.contains("abslist") -> "kuwo"
+                "hash" in keys || "sqhash" in keys || "album_audio_id" in keys || "audio_id" in keys || title.lower.startsWith("data.info[") -> "kugou"
+                else -> ""
+            }
+            if (url == null && id == null) continue
+            val fields = linkedMapOf("name" to title.path)
+            singer?.let { fields["singer"] = it.path }; url?.let { fields["url"] = it.path }; id?.let { fields["id"] = it.path }
+            best({ http(it.text) && Regex("pic|cover|image|albumpic|hts_mvpic").containsMatchIn(it.lower) }) { if (it.parent == title.parent) 40 else 0 }?.let { fields["pic"] = it.path }
+            best({ it.text.isNotBlank() && Regex("lyric|lrc").containsMatchIn(it.lower) }) { if (it.parent == title.parent) 40 else 0 }?.let { fields["lyric"] = it.path }
+            return Result(fields, title.text, singer?.text.orEmpty(), url?.text.orEmpty(),
+                id?.text.orEmpty().let { if (resolver == "kuwo") it.removePrefix("MUSIC_") else it }, resolver = resolver)
+        }
+        return failure("未识别到测试歌曲的歌名与播放地址；请检查链接、测试歌名或高级字段")
     }
     data class DetailResult(val url: String, val lyric: String = "", val urlPath: String = "", val lyricPath: String = "", val error: String = "") {
         val usable get() = error.isBlank() && http(url)

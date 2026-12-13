@@ -18,8 +18,12 @@ fun runBotAiRegression(): Int {
     var answer = "回答"
     server.createContext("/") { exchange ->
         paths.add(exchange.requestURI.toString())
-        bodies.add(JSONObject(exchange.requestBody.bufferedReader().use {it.readText()}))
-        val response = JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("content",answer)))).toString().toByteArray()
+        val body = JSONObject(exchange.requestBody.bufferedReader().use {it.readText()})
+        bodies.add(body)
+        val response = if (body.optBoolean("stream")) {
+            exchange.responseHeaders.set("Content-Type", "text/event-stream")
+            ("data: " + JSONObject().put("choices", JSONArray().put(JSONObject().put("delta", JSONObject().put("content",answer)))) + "\n\ndata: [DONE]\n\n").toByteArray()
+        } else JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("content",answer)))).toString().toByteArray()
         exchange.sendResponseHeaders(200, response.size.toLong()); exchange.responseBody.use {it.write(response)}; exchange.close()
     }
     server.start()
@@ -37,6 +41,7 @@ fun runBotAiRegression(): Int {
         val input = KeywordReplyPolicy.Input("self", "room", "member", "#hello", true, false, false, false, true, "", 0, 0, "小明")
         val item = KeywordReplyBotDispatcher.Request(input, false, "hello", "成员甲: 你好")
         verify(ai.request(item) {true} == "回答", "real bot AI adapter response")
+        verify(bodies.size == 1 && bodies.last().optBoolean("stream"), "keyword uses one streaming request despite legacy nonstream profile")
         verify(paths.last() == "/custom/chat?test=1", "legacy exact URL path and query preserved")
         verify(bodies.last().getString("model") == "exact-model", "configured model preserved")
         var messages = bodies.last().getJSONArray("messages")
@@ -109,8 +114,8 @@ fun runBotAiRegression(): Int {
             verify(dispatcher.awaitIdle() && musicSent == listOf("点歌 心太软 任贤齐") && chatRequests == 1, "recommendation normal AI to local send")
             answer = "[MUSIC_VOICE:心太软 任贤齐]"
             dispatcher.receive(input.copy(content="@ 小助理 我想听语音版的", atMe=true)){true}
-            verify(dispatcher.awaitIdle() && musicSent.last() == "语音点歌 心太软 任贤齐" && chatRequests == 2, "context reference uses normal AI")
-            verify(bodies.last().getJSONArray("messages").getJSONObject(1).getString("content").contains("[已发送歌曲] 点歌 心太软"), "successful song retained for references")
+            verify(dispatcher.awaitIdle() && musicSent.last() == "语音点歌 心太软 任贤齐" && chatRequests == 1, "explicit voice reference reuses sent song without AI")
+            verify(musicSent.size == 2, "successful song retained for references")
             verify(deliveredText.isEmpty(), "internal actions never sent as text or TTS")
         }
         val callsBefore=calls.size

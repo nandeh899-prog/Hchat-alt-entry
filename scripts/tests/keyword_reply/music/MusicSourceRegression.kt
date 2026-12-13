@@ -76,10 +76,10 @@ fun runMusicSourceRegression(context: Context): Int {
     verify(discovery.templates("https://oiapi.net/?key=keep", "偏爱").any { it.contains("/api/Kuwo?") && it.contains("key=keep") }, "host presets preserve authentication")
     verify(runCatching { discovery.templates("https://api.test/parse?url=https%3A%2F%2Faudio.test%2Fsong", "偏爱") }.isFailure, "fixed song parser cannot masquerade as search")
     val directBody = """{"data":[{"name":"晴天","singer":"周杰伦","url":"https://audio.test/song.mp3","pic":"https://img.test/cover.png"}]}"""
-    var probes = 0
+    val probes = mutableListOf<String>()
     val detected = discovery.discover("https://api.test/music?msg=晴天&key=keep", "", custom,
-        request = { url -> probes++; if(url.contains("n=1")) directBody else "{}" })
-    verify(probes == 2 && detected.result.audio.endsWith("song.mp3") && detected.template.contains("n=1"), "auto complete selector after bare search response fails")
+        request = { url -> probes += url; if(url.contains("n=1")) directBody else "{}" })
+    verify(probes.size == 4 && probes.take(3).none { it.contains("n=1") } && probes.last().contains("n=1") && detected.result.audio.endsWith("song.mp3") && detected.template.contains("n=1"), "auto complete selector after bare search response fails")
     val kuwoBody = """{"abslist":[{"SONGNAME":"晴天","ARTIST":"周杰伦","MUSICRID":"MUSIC_123","hts_MVPIC":"https://img.test/cover.png"}]}"""
     val kugouBody = """{"data":{"info":[{"songname":"晴天","singername":"周杰伦","hash":"abcdef"}]}}"""
     for ((resolver, body, expectedId) in listOf(Triple("kuwo", kuwoBody, "123"), Triple("kugou", kugouBody, "abcdef"))) {
@@ -99,6 +99,25 @@ fun runMusicSourceRegression(context: Context): Int {
     verify(runCatching { discovery.discover("https://search.test/api?q=晴天", "", custom, request = {unknown}) }.isFailure, "unknown IDs never saved without detail resolver")
     var canceledRequests = 0
     verify(runCatching { discovery.discover("https://search.test/api", "", custom, request = {canceledRequests++; directBody}, valid = {false}) }.isFailure && canceledRequests == 0, "cancel before discovery has no network")
+    val nested = """{"data":{"song_name":"晴 天 (Live)","artists":[{"name":"周杰伦"}],"audio":{"download":"https://audio.test/a.mp3"},"art":{"cover":"https://img.test/a.jpg"}}}"""
+    val nestedResult = discovery.inspect(nested, "晴天")
+    verify(nestedResult.usable && nestedResult.fields["url"] == "data.audio.download", "flatten nested audio with normalized title")
+    verify(nestedResult.fields["pic"] == "data.art.cover", "flatten nested cover")
+    val splitSongs = """{"data":[{"name":"晴天"},{"name":"偏爱","url":"https://audio.test/other.mp3"}]}"""
+    verify(!discovery.inspect(splitSongs, "晴天").usable, "flatten never borrows another array record audio")
+    val listNoise = """{"title":"晴天歌单","url":"https://page.test/list","data":{"name":"晴天","downloadUrl":"https://audio.test/a.mp3"}}}"""
+    verify(discovery.inspect(listNoise,"晴天").fields["name"] == "data.name", "song list metadata excluded")
+    verify(discovery.templates("https://api.test/path?token=keep", "偏爱").any { it.contains("limit=1") }, "plugin limit templates ported")
+    verify(discovery.templates("https://api.test/", "偏爱").any { it.contains("/music/kw.php") }, "plugin root paths ported")
+    var words = mutableListOf<String>()
+    val retry = discovery.discover("https://api.test/music?msg={keyword}", "test", custom, request = { url ->
+        val word = java.net.URLDecoder.decode(url.substringAfter("msg=").substringBefore('&'), "UTF-8"); words.add(word)
+        if (word == "test") """{"name":"keyword","url":"https://a.test/x.mp3"}""" else """{"name":"偏爱","url":"https://a.test/x.mp3"}"""
+    })
+    verify(retry.result.title == "偏爱" && words.take(2) == listOf("test", "偏爱"), "placeholder keyword retries plugin test songs")
+    verify(kp.voiceReference("我想听语音版的", "我: [已发送歌曲] 点歌 晴天 周杰伦") == "语音点歌 晴天 周杰伦", "voice reference uses sent song")
+    verify(kp.voiceReference("不要语音", "我: [已发送歌曲] 点歌 晴天") == null, "negative reference not executed")
+    verify(kp.voiceReference("语音版的", "群友: 推荐晴天") == null, "unsent song never used for local reference")
     val saved = Properties().apply { putAll(QQMusicOrderSettings.sharedConfig) }
     val qqHandler = QQMusicClient.handler
     try {

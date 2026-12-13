@@ -128,7 +128,18 @@ internal class KeywordReplyBotDispatcher(
         }
         if (!valid()) return
         val memory = if (key.direct) directPolicy else policy
-        val replyRequest = Request(input, key.direct, question, memory.context(config, input))
+        val context = memory.context(config, input)
+        if (!key.direct && config.getProperty("rai_enable_music_plugin", "false").equals("true", true)) {
+            val reference = KeywordReplyMusicPolicy.voiceReference(question, context)
+            if (reference != null && musicMatches(reference)) {
+                diagnostic("语音指代命中已发送歌曲")
+                val sent = music(input, reference, valid)
+                if (sent && valid()) synchronized(lock) { if (valid()) memory.remember(config, input.copy(sender = input.account), "[已发送歌曲] $reference", "我") }
+                if (!sent && valid()) send(Request(input, false, question, context), "这首歌的语音暂时未能发送成功，请检查已启用的音源后重试。", valid)
+                return
+            }
+        }
+        val replyRequest = Request(input, key.direct, question, context)
         val rawAnswer = request(replyRequest, valid)
             .substringAfterLast("</think>").replace(Regex("\\[AtWx=[^]\\r\\n]*]"), "").trim()
         if (!valid()) return
@@ -137,7 +148,7 @@ internal class KeywordReplyBotDispatcher(
             config.getProperty("rai_enable_girlfc_plugin", "false").lowercase() in setOf("true", "on"),
             com.aeonlab.toolkit.hooks.items.musicorder.MusicKeyword.wantsVoice(question)) else null
         if (action != null && musicMatches(action)) {
-            diagnostic("AI 对话返回点歌动作")
+            diagnostic("AI 对话返回点歌动作 voice=${action.startsWith("语音点歌")}")
             val sent = music(input, action, valid)
             if (!valid()) return
             if (sent) {
