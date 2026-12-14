@@ -14,7 +14,8 @@ internal object MusicApiDiscovery {
         val audio: String, val identifier: String, val error: String = "", val resolver: String = "") {
         val usable get() = error.isBlank() && title.isNotBlank() && (audio.isNotBlank() || identifier.isNotBlank())
     }
-    data class Discovery(val template: String, val result: Result, val detail: DetailResult? = null, val verifiedTitle: String = "")
+    data class Discovery(val template: String, val result: Result, val detail: DetailResult? = null,
+        val verifiedTitle: String = "", val firstAudio: String = "")
     private val searchKeys = listOf("msg", "keyword", "query", "wd", "song", "songname", "music", "name", "text", "q", "all", "s", "input",
         "kw", "word", "keywords", "search", "searchterm", "search_text", "song_name", "music_name", "musicname", "songtitle")
     private fun parameters(raw: String): List<Pair<String, String>> = raw.substringBefore('#').substringAfter('?', "")
@@ -45,6 +46,8 @@ internal object MusicApiDiscovery {
             ?: params.singleOrNull { it.second == keyword }
         if (search != null) {
             val normalized = params.map { if (it.first == search.first) it.first to "{keyword}" else it }
+            // ksyy 的 names 是带序号的歌名数组，播放链接只对应 n 指定的那一条。
+            if (URL(input).path == "/API/ksyy/api.php" && normalized.none { it.first == "n" }) result += rebuild(normalized + ("n" to "1"))
             result += rebuild(normalized)
             for (extra in listOf(listOf("n" to "1"), listOf("n" to "1", "br" to "1"), listOf("a" to "10", "n" to "1"), listOf("type" to "json", "n" to "1"),
                 listOf("format" to "json", "n" to "1"), listOf("tpl" to "json", "n" to "1"))) {
@@ -62,9 +65,11 @@ internal object MusicApiDiscovery {
             return origin + path.substringBefore('?') + "?" + (params + own.filter { add -> params.none { it.first == add.first } })
                 .joinToString("&") { (key, value) -> encode(key) + "=" + if (value == "{keyword}") value else encode(value) }
         }
-        if (host == "yx520.ltd" || host.endsWith(".yx520.ltd")) { result += preset("/API/kwyy/api.php?msg={keyword}&a=10&n=1"); result += preset("/API/kwyy/api.php?msg={keyword}&n=1") }
-        if (host == "oiapi.net" || host.endsWith(".oiapi.net")) { result += preset("/api/Kuwo?msg={keyword}&n=1&br=1"); result += preset("/api/Kuwo?msg={keyword}&n=1") }
-        if (host == "52vmy.cn" || host.endsWith(".52vmy.cn")) { result += preset("/api/music/qq?msg={keyword}&n=1"); result += preset("/api/music/qq?msg={keyword}&n=1&br=1") }
+        if (parsed.path.isNullOrBlank() || parsed.path == "/") {
+            if (host == "yx520.ltd" || host.endsWith(".yx520.ltd")) { result += preset("/API/kwyy/api.php?msg={keyword}&a=10&n=1"); result += preset("/API/kwyy/api.php?msg={keyword}&n=1") }
+            if (host == "oiapi.net" || host.endsWith(".oiapi.net")) { result += preset("/api/Kuwo?msg={keyword}&n=1&br=1"); result += preset("/api/Kuwo?msg={keyword}&n=1") }
+            if (host == "52vmy.cn" || host.endsWith(".52vmy.cn")) { result += preset("/api/music/qq?msg={keyword}&n=1"); result += preset("/api/music/qq?msg={keyword}&n=1&br=1") }
+        }
         for (suffix in listOf("msg={keyword}&a=10&n=1&br=1", "msg={keyword}&a=10&n=1", "msg={keyword}&n=1&br=1", "msg={keyword}&n=1&br=1", "msg={keyword}&n=1", "msg={keyword}&limit=1", "msg={keyword}&num=1", "keyword={keyword}&n=1", "keyword={keyword}&limit=1", "query={keyword}&n=1", "query={keyword}&limit=1", "wd={keyword}&n=1", "wd={keyword}&limit=1", "name={keyword}&n=1", "name={keyword}&limit=1", "music={keyword}&n=1", "music={keyword}&limit=1", "q={keyword}&n=1", "q={keyword}&limit=1", "s={keyword}&n=1", "song={keyword}&n=1", "songname={keyword}&n=1", "input={keyword}&n=1", "text={keyword}&n=1", "msg={keyword}&type=json&n=1")) {
             result += rebuild(appendMissing(params, parameters("?$suffix")))
         }
@@ -144,7 +149,7 @@ internal object MusicApiDiscovery {
             rejected?.let { throw it }
             require(current()) { "接口测试已取消或超时" }
             if (track != null && track.title.replace(" ", "").contains(word) && track.title != found.result.title &&
-                track.playUrl != found.result.audio) return found.copy(verifiedTitle = track.title.take(120))
+                track.playUrl != found.firstAudio) return found.copy(verifiedTitle = track.title.take(120))
         }
         error("换歌复测未通过，请确认接口支持按歌名搜索，或换一个完整请求示例")
     }
@@ -195,6 +200,7 @@ internal object MusicApiDiscovery {
                         if (parameterError || "{keyword}" !in candidate) break
                         continue
                     }
+                    var firstAudio = result.audio
                     var detail: DetailResult? = null
                     if (result.audio.isBlank()) {
                         val config = configuration(source, candidate, result)
@@ -202,17 +208,24 @@ internal object MusicApiDiscovery {
                             require(detailTemplate.contains("{id}")) { "详情接口链接需要包含 {id}" }
                             detail = inspectDetail(get(detailTemplate.replace("{id}", encode(result.identifier))))
                             require(detail.usable) { detail.error }
+                            firstAudio = detail.url
                         } else {
                             require(result.resolver.isNotBlank()) { "搜索结果只有歌曲 ID，无法确定二次取链平台；可在高级选项补充详情接口" }
                             // 复用刚收到的搜索结果，再走实际运行端的二次取链，避免嗅探成功却无法点歌。
                             val searchUrl = candidate.replace("{keyword}", encode(testWord))
                             val track = NativeMusicProvider { url, _, current -> if (!current()) "" else if (url == searchUrl) body else get(url) }
                                 .search(source, testWord, config, current)
-                            require(track != null && http(track.playUrl)) { "已识别${result.resolver}搜索结果，但二次取链失败，请检查音源或补充详情接口" }
+                            if (track == null || !http(track.playUrl)) {
+                                // 搜索接口可用但取不到播放地址，属于版权/取链问题，换歌名也不会变好。
+                                lastError = "已识别${result.resolver}搜索结果，但二次取链失败，请检查音源或补充详情接口"
+                                if (result.resolver == "kugou" && URL(candidate).host == "mobilecdn.kugou.com") pending.clear()
+                                continue
+                            }
+                            firstAudio = track.playUrl
                         }
                     }
                     require(valid() && !Thread.currentThread().isInterrupted) { "接口测试已取消" }
-                    return Discovery(candidate, result, detail)
+                    return Discovery(candidate, result, detail, firstAudio = firstAudio)
                 } catch (error: Rejected) {
                     throw error
                 } catch (error: Exception) {
@@ -275,11 +288,28 @@ internal object MusicApiDiscovery {
         return title to artist
     }
 
+    // names 数组里的序号与请求的 n 一一对应，根级 url 只属于该序号那一条。
+    internal fun selectedName(root: JSONObject, template: String): String? {
+        val names = root.optJSONArray("names") ?: return null
+        val n = (parameters(template).firstOrNull { it.first == "n" }?.second ?: "1").toIntOrNull() ?: return null
+        if (n !in 1..999 || names.length() !in 1..1000) return null
+        val prefix = Regex("""^\s*$n[.、．]\s*(.+)$""")
+        return (0 until names.length()).mapNotNull { prefix.matchEntire(names.optString(it))?.groupValues?.get(1)?.trim() }
+            .singleOrNull()?.takeIf { it.length in 1..160 }
+    }
     /** 插件同款展平/评分；数组索引必须相同，禁止把两首歌的字段拼在一起。 */
     fun inspect(body: String, keyword: String, template: String = ""): Result {
         fun failure(message: String) = Result(emptyMap(), "", "", "", "", message)
         val root = runCatching { JSONTokener(body).nextValue() }.getOrNull()
             ?: return failure("返回内容不是有效 JSON")
+        if (root is JSONObject && root.optJSONArray("names") != null && http(root.optString("url"))) {
+            val name = selectedName(root, template) ?: return failure("未找到所选序号的歌曲，请检查 n 参数")
+            if (!name.replace(" ", "").contains(keyword.replace(" ", ""), ignoreCase = true)) return failure("选中歌曲与测试歌名不符")
+            return Result(mapOf("name" to "names", "url" to "url"), name, "", root.optString("url"), "")
+        }
+        if (root is JSONObject && root.optJSONArray("data")?.length() == 0 && root.optString("msg").equals("ok", true)) {
+            return failure("接口返回空歌曲列表，请换歌名或稍后重试")
+        }
         data class Leaf(val path: String, val text: String) {
             val lower get() = path.lowercase()
             val key get() = path.substringAfterLast('.').lowercase()

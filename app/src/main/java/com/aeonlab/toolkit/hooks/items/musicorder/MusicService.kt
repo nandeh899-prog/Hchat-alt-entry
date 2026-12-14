@@ -84,7 +84,8 @@ internal class MusicService(context: Context, private val providers: NativeMusic
                     WeChatApis.contact().contacts()?.getAvatarUrl(sender, true).orEmpty().ifBlank { track.coverUrl }
                 } else track.coverUrl
                 val appId = settings.appId()
-                val xmlCard = configuredTrack != null && source in MusicSourcePolicy.customSources(snapshot)
+                val xmlCard = configuredTrack != null && source in MusicSourcePolicy.customSources(snapshot) &&
+                    snapshot.getProperty("music_classic_card", "true") == "false"
                 val thumbData = downloadThumb(albumUrl.replace("R500x500", "R300x300"), valid)
                 val result = if (xmlCard) {
                     val xml = musicCardXml(track, singer, albumUrl, appId)

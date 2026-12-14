@@ -80,6 +80,20 @@ fun runMusicSourceRegression(context: Context): Int {
     verify(discovery.inspect(sample, "偏爱", yx.dropLast(1) + "3").singer == "半吨兄弟", "explicit n=3")
     verify(!discovery.inspect(sample, "偏爱", yx.dropLast(1) + "4").usable, "missing row rejected")
     verify(!discovery.inspect(sample, "偏爱", "https://other.test/?n=1").usable, "unrelated result cannot borrow query title")
+    val ksyyBody = """{"code":"200","names":["1.偏爱（温柔版）","2.偏爱（DJ版）","3.偏爱"],"url":"https://audio.test/ks.aac"}"""
+    val ksyy = "http://www.yx520.ltd/API/ksyy/api.php?msg=偏爱"
+    val ks = discovery.discover(ksyy, "", custom, request = { ksyyBody })
+    verify(ks.template.endsWith("n=1") && ks.result.title == "偏爱（温柔版）" && ks.result.audio.endsWith("ks.aac"), "ksyy numbered names pair with root url")
+    verify(discovery.inspect(ksyyBody, "偏爱", "$ksyy&n=3").title == "偏爱", "ksyy honours explicit n")
+    verify(!discovery.inspect(ksyyBody, "偏爱", "$ksyy&n=9").usable, "ksyy missing index rejected")
+    verify(!discovery.inspect(ksyyBody, "稻香", "$ksyy&n=1").usable, "ksyy mismatched keyword rejected")
+    val ksConfig = discovery.configuration(custom, ks.template, ks.result)
+    val ksTrack = NativeMusicProvider { _, _, _ -> ksyyBody }.search(custom, "偏爱", ksConfig)
+    verify(ksTrack?.title == "偏爱（温柔版）" && ksTrack.playUrl.endsWith("ks.aac"), "ksyy replay after save")
+    val emptyBody = """{"code":"0","msg":"ok","data":[]}"""
+    val empty = runCatching { discovery.discover("http://www.yx520.ltd/API/dyyy/api.php?msg=偏爱", "", custom, request = { emptyBody }) }
+    verify(empty.isFailure && empty.exceptionOrNull()?.message.orEmpty().contains("空歌曲列表"), "empty list reported as empty result")
+    verify(!discovery.inspect(emptyBody, "偏爱", "http://www.yx520.ltd/API/dyyy/api.php?msg=偏爱").usable, "empty list never usable")
     verify(discovery.templates("http://www.kuwo.cn/search/searchMusicBykeyWord?rn=1&all={keyword}", "偏爱").first().startsWith("https://"), "kuwo legacy example upgraded")
     val variants = discovery.templates("https://example.test/?msg=偏爱", "偏爱")
     verify(variants.any { "format=json" in it } && variants.any { "tpl=json" in it }, "JSON format probes")
@@ -194,6 +208,7 @@ fun runMusicSourceRegression(context: Context): Int {
         shared.setProperty("api_url_$custom", "https://test.invalid/kuwo?q={keyword}")
         shared.setProperty("api_name_path_$custom", "data.0.title")
         shared.setProperty("api_url_path_$custom", "data.0.url")
+        shared.setProperty("music_classic_card", "false")
         hits.clear(); cards = Api.cards
         verify(service.send("chat", "self", "晴天", allowFallback = false).sent && hits == listOf("kuwo") && Api.cards == cards + 1, "custom source delivers music card without enum mapping")
         hits.clear(); cards = Api.cards

@@ -33,7 +33,8 @@ internal class NativeMusicProvider(
             if (custom.isNotBlank()) {
                 val root = JSONTokener(get(custom.replace("{keyword}", encode(keyword)))).nextValue()
                 fun field(name: String) = path(root, config.getProperty("api_${name}_path_$source", ""))
-                val rawTitle = field("name")
+                val rawTitle = if (root is JSONObject && config.getProperty("api_name_path_$source") == "names" &&
+                    root.optJSONArray("names") != null) MusicApiDiscovery.selectedName(root, custom) ?: return null else field("name")
                 val numbered = MusicApiDiscovery.numberedTrack(rawTitle, keyword, custom)
                 if (numbered == null && "---" in rawTitle && '\n' in rawTitle) return null
                 val title = numbered?.first ?: rawTitle

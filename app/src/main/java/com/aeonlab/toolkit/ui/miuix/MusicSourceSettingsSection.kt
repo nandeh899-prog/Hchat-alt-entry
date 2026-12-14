@@ -57,6 +57,10 @@ internal fun MusicSourceSettingsSection(sp: SharedPreferences) {
         SwitchRow(checked = config.getProperty("music_auto_fallback_enabled", "true") !in listOf("false", "off", "0"),
             title = "自动切换音源", summary = "从首个已启用平台开始；失败后按优先级继续，成功即停止",
             onCheckedChange = { save("music_auto_fallback_enabled", it.toString()) })
+        InsetDivider()
+        SwitchRow(checked = config.getProperty("music_classic_card", "true") != "false",
+            title = "自定义音源使用经典卡片", summary = "开启后与内置音源同款卡片；关闭可恢复 1136 的封面样式",
+            onCheckedChange = { save("music_classic_card", it.toString()) })
         order.forEachIndexed { index, source ->
             InsetDivider()
             PopupChoiceRow(title = "${index + 1}. ${MusicSourcePolicy.label(config, source)}",

@@ -151,6 +151,7 @@ fun main() {
       setProperty("api_name_path_$customSource", "data.title")
       setProperty("api_url_path_$customSource", "data.url")
       setProperty("api_voice_state_$customSource", "fail")
+      setProperty("music_classic_card", "false")
   }
   Api.voiceResult = true
   val customCards = Api.cards
@@ -172,6 +173,10 @@ fun main() {
    verify(customService.send("talker", "sender", "测试", allowFallback = false).cardSent)
    verify(Api.lastXml.contains("$base/cover") && Api.thumb?.size in 1..32768)
    val xmlThumb = Api.thumb!!
+   QQMusicOrderSettings.sharedConfig.setProperty("music_classic_card", "true")
+   Api.lastXml = ""; Api.thumb = null
+   verify(customService.send("talker", "sender", "测试", allowFallback = false).cardSent && Api.lastXml.isEmpty() && Api.thumb != null)
+   QQMusicOrderSettings.sharedConfig.setProperty("music_classic_card", "false")
    coverPath = "bad-cover"
    verify(customService.send("talker", "sender", "测试", allowFallback = false).cardSent && Api.thumb == null)
   QQMusicOrderSettings.sharedConfig.clear(); QQMusicOrderSettings.sharedConfig.putAll(savedShared)
