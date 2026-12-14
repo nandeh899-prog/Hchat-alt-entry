@@ -186,7 +186,7 @@ fun main() {
    verify(Api.lastXml.contains("$base/cover") && Api.thumb?.size in 1..32768)
    QQMusicOrderSettings.sharedConfig.setProperty("music_classic_card", "true")
    Api.lastXml = ""; Api.thumb = null
-   verify(customService.send("talker", "sender", "测试", allowFallback = false).cardSent && Api.lastXml.isEmpty() && Api.thumb != null)
+   verify(customService.send("talker", "sender", "测试", allowFallback = false).cardSent && Api.lastXml.contains("$base/cover") && Api.thumb != null)
    QQMusicOrderSettings.sharedConfig.setProperty("music_classic_card", "false")
    Api.lastXml = ""; Api.thumb = null
    verify(customService.send("talker", "sender", "测试", allowFallback = false).cardSent && Api.lastXml.contains("$base/cover"))
@@ -199,6 +199,20 @@ fun main() {
    verify(alphaBytes.size > 32768 && Api.thumb!!.size in 1..32768)
    val alphaThumb = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(Api.thumb!!))
    verify(alphaThumb.colorModel.hasAlpha() && (alphaThumb.getRGB(10, 10) ushr 24) == 0)
+   QQMusicOrderSettings.sharedConfig.setProperty("avatar_test", "true")
+   QQMusicOrderSettings.sharedConfig.setProperty("music_classic_card", "true")
+   coverPath = "bad-cover"
+   Api.avatarUrl = "$base/alpha-cover"
+   Api.lastXml = ""; Api.thumb = null
+   verify(customService.send("talker", "sender", "测试", allowFallback = false).cardSent)
+   verify(Api.thumb?.contentEquals(alphaBytes) == true)
+   verify(Api.lastXml.contains("<mvCoverUrl>$base/alpha-cover</mvCoverUrl>") && Api.lastXml.contains("<type>76</type>"))
+   Api.avatarUrl = "$base/cover"
+   verify(imageBytes.size > 512 * 1024 && customService.send("talker", "sender", "测试", allowFallback = false).cardSent)
+   verify(Api.thumb?.size in 1..32768)
+   Api.avatarUrl = ""; coverPath = "alpha-cover"
+   verify(customService.send("talker", "sender", "测试", allowFallback = false).cardSent)
+   verify(Api.lastXml.contains("$base/alpha-cover") && Api.thumb?.size in 1..32768)
   QQMusicOrderSettings.sharedConfig.clear(); QQMusicOrderSettings.sharedConfig.putAll(savedShared)
    QQMusicClient.handler = { QQMusicSearchResult.Success(track.copy(coverUrl = "$base/cover")) }
    verify(service.send("talker", "sender", "歌").cardSent)

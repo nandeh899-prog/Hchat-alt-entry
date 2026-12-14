@@ -212,7 +212,6 @@ fun runMusicSourceRegression(context: Context): Int {
         shared.setProperty("api_url_$custom", "https://test.invalid/kuwo?q={keyword}")
         shared.setProperty("api_name_path_$custom", "data.0.title")
         shared.setProperty("api_url_path_$custom", "data.0.url")
-        shared.remove("music_classic_card")
         hits.clear(); cards = Api.cards
         verify(service.send("chat", "self", "晴天", allowFallback = false).sent && hits == listOf("kuwo") && Api.cards == cards + 1, "custom source delivers music card without enum mapping")
         hits.clear(); cards = Api.cards
@@ -226,7 +225,7 @@ fun runMusicSourceRegression(context: Context): Int {
         val escaped = parseXml(service.musicCardXml(special, "甲&乙", cover, "a\"b"))
         verify(escaped.getAttribute("appid") == "a\"b" && escaped.getElementsByTagName("title").item(0).textContent == special.title, "XML escaped")
         verify(listOf("thumburl", "songalbumurl").all { escaped.getElementsByTagName(it).item(0).textContent == cover }, "custom cover fields preserved")
-        verify(escaped.getElementsByTagName("mvCoverUrl").length == 0, "square cover field removed to avoid black bars")
+        verify(escaped.getElementsByTagName("mvCoverUrl").item(0).textContent == cover, "1136 MV cover preserved")
         verify(escaped.getElementsByTagName("mvSingerName").item(0).textContent == "甲&乙" && escaped.getElementsByTagName("songlyric").item(0).textContent == special.lyric, "artist and lyrics survive XML")
         val keywordMusic = com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyMusic(context, service, shared)
         val customRequest = kp.parse("点歌 晴天", shared)!!

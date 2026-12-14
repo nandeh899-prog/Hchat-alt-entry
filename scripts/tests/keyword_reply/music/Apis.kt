@@ -12,6 +12,7 @@ object WeChatApis {
   fun sender(): Sender? = Sender()
  }
  class Local { fun insertSystemMessage(talker: String, content: String, time: Long) {} }
+ var avatarUrl = ""
  var lastXml = ""
  class Sender {
   fun sendXml(talker: String, xml: String, thumbData: ByteArray?): Boolean {
@@ -25,7 +26,7 @@ object WeChatApis {
  class Account { fun selfWxId() = account }
  class Contact { fun account(): Account? = Account(); fun contacts(): Contacts? = Contacts(); fun chatrooms(): Rooms? = Rooms() }
  class Contacts {
-  fun getAvatarUrl(sender: String, high: Boolean) = ""
+  fun getAvatarUrl(sender: String, high: Boolean) = WeChatApis.avatarUrl
   fun getContact(sender: String): Person? = Person()
   fun getGroupMemberDisplayName(talker: String, sender: String) = ""
  }

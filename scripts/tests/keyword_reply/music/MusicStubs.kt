@@ -12,7 +12,7 @@ class QQMusicOrderSettings(context: Context) {
  fun allowedTalkers() = allowed
  fun saveAllowedTalkers(values: Set<String>) {}
  companion object { val sharedConfig = java.util.Properties(); @Volatile var enabled = true; var allowed = emptySet<String>(); var customSinger = false }
- fun replaceCoverWithAvatar() = false
+ fun replaceCoverWithAvatar() = sharedConfig.getProperty("avatar_test") == "true"
  fun qqUin() = MusicSourcePolicy.uin(sharedConfig.getProperty("music_qq_uin", ""))
  fun nicknameSuffix() = sharedConfig.getProperty("music_nickname_suffix", "")
  fun appId() = "app"
