@@ -85,12 +85,12 @@ internal class MusicService(context: Context, private val providers: NativeMusic
                 } else track.coverUrl
                 val appId = settings.appId()
                 val xmlCard = configuredTrack != null && source in MusicSourcePolicy.customSources(snapshot)
+                val thumbData = downloadThumb(albumUrl.replace("R500x500", "R300x300"), valid)
                 val result = if (xmlCard) {
                     val xml = musicCardXml(track, singer, albumUrl, appId)
-                    HLog.i("[AeonLab:Music] 卡片出站 type=76 appId=$appId cover=${albumUrl.isNotBlank()}")
-                    valid() && WeChatApis.message().sender()?.sendXml(talker, xml) == true
+                    HLog.i("[AeonLab:Music] 卡片出站 type=76 appId=$appId cover=${albumUrl.isNotBlank()} thumbBytes=${thumbData?.size ?: 0}")
+                    valid() && WeChatApis.message().sender()?.sendXml(talker, xml, thumbData) == true
                 } else {
-                    val thumbData = downloadThumb(albumUrl.replace("R500x500", "R300x300"), valid)
                     HLog.i("[AeonLab:Music] 卡片出站 type=media appId=$appId thumbBytes=${thumbData?.size ?: 0}")
                     valid() && WeChatApis.interaction().media()?.shareMusicWithMetadata(
                         talker, track.title, singer, track.landingUrl, track.playUrl,

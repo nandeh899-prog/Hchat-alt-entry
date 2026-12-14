@@ -14,8 +14,9 @@ internal object MusicApiDiscovery {
         val audio: String, val identifier: String, val error: String = "", val resolver: String = "") {
         val usable get() = error.isBlank() && title.isNotBlank() && (audio.isNotBlank() || identifier.isNotBlank())
     }
-    data class Discovery(val template: String, val result: Result, val detail: DetailResult? = null)
-    private val searchKeys = listOf("msg", "keyword", "query", "wd", "song", "songname", "music", "name", "text", "q", "all", "s", "input")
+    data class Discovery(val template: String, val result: Result, val detail: DetailResult? = null, val verifiedTitle: String = "")
+    private val searchKeys = listOf("msg", "keyword", "query", "wd", "song", "songname", "music", "name", "text", "q", "all", "s", "input",
+        "kw", "word", "keywords", "search", "searchterm", "search_text", "song_name", "music_name", "musicname", "songtitle")
     private fun parameters(raw: String): List<Pair<String, String>> = raw.substringBefore('#').substringAfter('?', "")
         .split('&').filter(String::isNotBlank).map { pair ->
             fun decode(v: String) = runCatching { URLDecoder.decode(v, "UTF-8") }.getOrDefault(v)
@@ -79,6 +80,75 @@ internal object MusicApiDiscovery {
         }
         return result.toList()
     }
+    internal class ParameterError(val body: String) : Exception("接口参数不完整")
+    internal class Rejected(code: Int) : Exception(when (code) {
+        429 -> "接口限流，请稍后再试"
+        else -> "接口拒绝访问，请检查授权或提供有效的请求示例"
+    })
+
+    // 只采用缺参提示里的参数名。禁止采用服务端返回的 URL、密钥或任意参数值。
+    private val missing = Regex("""(?i)缺少|缺失|必填|不能为空|未提供|请(?:输入|传入|填写|提供)|missing|required|must not be (?:null|empty)""")
+    private val keyToken = Regex("""(?<![a-zA-Z0-9_])[a-zA-Z][a-zA-Z0-9_]{0,31}(?![a-zA-Z0-9_])""")
+    private fun repair(candidate: String, raw: String, body: String): String? {
+        if (body.length !in 1..16384) return null
+        val json = runCatching { JSONObject(body) }.getOrNull()
+        val text = if (json == null) body else listOf("message", "msg", "detail", "error", "errors", "hint", "missing")
+            .mapNotNull { key -> json.opt(key)?.let { if (key == "missing") "missing $it" else it.toString() } }.joinToString(" ")
+        if (!missing.containsMatchIn(text)) return null
+        val keys = keyToken.findAll(text).map { it.value }.take(64).toList()
+        val original = parameters(raw).map { it.first.lowercase() }.toSet()
+        if (keys.any { it.lowercase() in setOf("token", "apikey", "api_key", "key", "sign", "signature", "secret", "access_token") && it.lowercase() !in original }) throw Rejected(401)
+        val search = keys.firstOrNull { it.lowercase() in searchKeys && !(it.equals("msg", true) && text.contains("\"msg\":")) }
+        val params = parameters(candidate).toMutableList()
+        if (search != null && params.none { it.first == search }) {
+            if (params.any { it.second == "{keyword}" && it.first.lowercase() in original }) return null
+            params.removeAll { it.second == "{keyword}" }
+            params += search to "{keyword}"
+        }
+        for (key in keys) {
+            val value = when (key.lowercase()) {
+                "n", "num", "index", "select", "choice", "no", "limit", "page", "size", "pagesize", "page_size", "br", "count", "rn" -> "1"
+                "pn", "offset" -> "0"
+                "a" -> "10"
+                "format", "tpl", "output", "rtype", "rformat" -> "json"
+                "type" -> if (text.contains("\"type\":")) continue else "json"
+                else -> continue
+            }
+            if (params.none { it.first == key }) params += key to value
+        }
+        if (params == parameters(candidate) || params.none { it.second == "{keyword}" }) return null
+        return candidate.substringBefore('?') + "?" + params.joinToString("&") { (k, v) ->
+            encode(k) + "=" + if (v == "{keyword}") v else encode(v)
+        }
+    }
+
+    /** 通过真实运行端重新查询，避免把固定单曲或一次性有效的路径保存成音源。 */
+    fun discoverVerified(raw: String, suppliedKeyword: String, source: String, detailTemplate: String = "",
+        request: (String) -> String, valid: () -> Boolean = { true }): Discovery {
+        val deadline = System.nanoTime() + 90_000_000_000L
+        val current = { valid() && !Thread.currentThread().isInterrupted && System.nanoTime() < deadline }
+        val found = discover(raw, suppliedKeyword, source, detailTemplate, request, current)
+        val config = configuration(source, found.template, found.result)
+        found.detail?.let {
+            config.setProperty("api_detail_url_$source", detailTemplate)
+            config.setProperty("api_detail_url_path_$source", it.urlPath)
+            config.setProperty("api_detail_lyric_path_$source", it.lyricPath)
+        }
+        var rejected: Rejected? = null
+        val provider = NativeMusicProvider { url, _, _ ->
+            if (!current() || rejected != null) "" else try { request(url) } catch (e: Rejected) { rejected = e; "" }
+        }
+        for (word in listOf("搀扶", "偏爱", "稻香").filterNot { found.result.title.contains(it) }.take(2)) {
+            require(current()) { "接口测试已取消或超时" }
+            val track = provider.search(source, word, config, current)
+            rejected?.let { throw it }
+            require(current()) { "接口测试已取消或超时" }
+            if (track != null && track.title.replace(" ", "").contains(word) && track.title != found.result.title &&
+                track.playUrl != found.result.audio) return found.copy(verifiedTitle = track.title.take(120))
+        }
+        error("换歌复测未通过，请确认接口支持按歌名搜索，或换一个完整请求示例")
+    }
+
     /** 嗅探和实际点歌共用字段与二次取链实现；只有取到播放地址才允许保存。 */
     fun discover(raw: String, suppliedKeyword: String, source: String, detailTemplate: String = "",
         request: (String) -> String, valid: () -> Boolean = { true }): Discovery {
@@ -96,33 +166,60 @@ internal object MusicApiDiscovery {
         var lastError = "接口未返回可识别的歌曲"
         var attempts = 0
         val keywords = listOf(keyword, "偏爱", "稻香").distinct()
-        for (candidate in candidates) for (testWord in keywords) {
-            if (!valid() || Thread.currentThread().isInterrupted) error("接口测试已取消")
-            if (System.nanoTime() >= deadline) break
-            attempts++
-            try {
-                val body = get(candidate.replace("{keyword}", encode(testWord)))
-                val result = inspect(body, testWord, candidate)
-                if (!result.usable) { lastError = result.error; continue }
-                var detail: DetailResult? = null
-                if (result.audio.isBlank()) {
-                    val config = configuration(source, candidate, result)
-                    if (detailTemplate.isNotBlank()) {
-                        require(detailTemplate.contains("{id}")) { "详情接口链接需要包含 {id}" }
-                        detail = inspectDetail(get(detailTemplate.replace("{id}", encode(result.identifier))))
-                        require(detail.usable) { detail.error }
-                    } else {
-                        require(result.resolver.isNotBlank()) { "搜索结果只有歌曲 ID，无法确定二次取链平台；可在高级选项补充详情接口" }
-                        // 复用刚收到的搜索结果，再走实际运行端的二次取链，避免嗅探成功却无法点歌。
-                        val searchUrl = candidate.replace("{keyword}", encode(testWord))
-                        val track = NativeMusicProvider { url, _, current -> if (!current()) "" else if (url == searchUrl) body else get(url) }
-                            .search(source, testWord, config, current)
-                        require(track != null && http(track.playUrl)) { "已识别${result.resolver}搜索结果，但二次取链失败，请检查音源或补充详情接口" }
+        val pending = java.util.ArrayDeque(candidates)
+        val input = secureEndpoint(raw.trim().substringBefore('#'))
+        if ("{keyword}" !in input && parameters(input).none { it.first.lowercase() in searchKeys } &&
+            URL(input).path.length > 1) pending.addFirst(input)
+        val seen = mutableSetOf<String>()
+        var repairs = 0
+        while (pending.isNotEmpty() && current()) {
+            val candidate = pending.removeFirst()
+            if (!seen.add(candidate)) continue
+            for (testWord in keywords) {
+                if (!valid() || Thread.currentThread().isInterrupted) error("接口测试已取消")
+                if (System.nanoTime() >= deadline) break
+                attempts++
+                try {
+                    var parameterError = false
+                    val body = try { get(candidate.replace("{keyword}", encode(testWord))) }
+                        catch (e: ParameterError) { parameterError = true; e.body }
+                    val result = if (parameterError || "{keyword}" !in candidate) null else inspect(body, testWord, candidate)
+                    if (result == null || !result.usable) {
+                        lastError = result?.error ?: "接口参数不完整"
+                        val fixed = if (repairs < 8) repair(candidate, input, body) else null
+                        if (fixed != null && fixed !in seen) {
+                            pending.addFirst(fixed)
+                            repairs++
+                            break
+                        }
+                        if (parameterError || "{keyword}" !in candidate) break
+                        continue
                     }
+                    var detail: DetailResult? = null
+                    if (result.audio.isBlank()) {
+                        val config = configuration(source, candidate, result)
+                        if (detailTemplate.isNotBlank()) {
+                            require(detailTemplate.contains("{id}")) { "详情接口链接需要包含 {id}" }
+                            detail = inspectDetail(get(detailTemplate.replace("{id}", encode(result.identifier))))
+                            require(detail.usable) { detail.error }
+                        } else {
+                            require(result.resolver.isNotBlank()) { "搜索结果只有歌曲 ID，无法确定二次取链平台；可在高级选项补充详情接口" }
+                            // 复用刚收到的搜索结果，再走实际运行端的二次取链，避免嗅探成功却无法点歌。
+                            val searchUrl = candidate.replace("{keyword}", encode(testWord))
+                            val track = NativeMusicProvider { url, _, current -> if (!current()) "" else if (url == searchUrl) body else get(url) }
+                                .search(source, testWord, config, current)
+                            require(track != null && http(track.playUrl)) { "已识别${result.resolver}搜索结果，但二次取链失败，请检查音源或补充详情接口" }
+                        }
+                    }
+                    require(valid() && !Thread.currentThread().isInterrupted) { "接口测试已取消" }
+                    return Discovery(candidate, result, detail)
+                } catch (error: Rejected) {
+                    throw error
+                } catch (error: Exception) {
+                    lastError = "接口请求或二次取链失败，请检查链接和参数"
+                    if ("{keyword}" !in candidate) break
                 }
-                require(valid() && !Thread.currentThread().isInterrupted) { "接口测试已取消" }
-                return Discovery(candidate, result, detail)
-            } catch (error: Exception) { lastError = error.message ?: "接口请求失败" }
+            }
         }
         error("自动嗅探未通过（已尝试 $attempts 组请求）：$lastError")
     }

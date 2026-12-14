@@ -190,7 +190,12 @@ internal class NativeMusicProvider(
             return if (value is JSONObject || value is JSONArray) "" else value.toString()
         }
 
-        internal fun getBounded(url: String, headers: Map<String, String>, valid: () -> Boolean): String {
+        internal fun getBounded(url: String, headers: Map<String, String>, valid: () -> Boolean): String =
+            fetch(url, headers, false, valid)
+
+        internal fun getForDiscovery(url: String, valid: () -> Boolean): String = fetch(url, emptyMap(), true, valid)
+
+        private fun fetch(url: String, headers: Map<String, String>, discovery: Boolean, valid: () -> Boolean): String {
             if (!valid() || !httpUrl(url)) return ""
             var target = URL(MusicApiDiscovery.secureEndpoint(url))
             for (hop in 0..3) {
@@ -212,14 +217,25 @@ internal class NativeMusicProvider(
                         target = next
                         continue
                     }
-                    if (!valid() || code !in 200..299 || connection.contentLengthLong > 4 * 1024 * 1024) return ""
-                    connection.inputStream.use { input ->
+                    if (!valid()) return ""
+                    val hint = discovery && (code == 400 || code == 422)
+                    if (discovery && code in listOf(401, 403, 429)) throw MusicApiDiscovery.Rejected(code)
+                    if (!hint && code !in 200..299) return ""
+                    val limit = if (hint) 16 * 1024 else 4 * 1024 * 1024
+                    if (connection.contentLengthLong > limit) return ""
+                    val stream = if (hint) connection.errorStream ?: return "" else connection.inputStream
+                    stream.use { input ->
                         val output = java.io.ByteArrayOutputStream()
                         val buffer = ByteArray(8192)
                         while (valid()) {
                             val read = input.read(buffer)
-                            if (read < 0) return if (valid()) output.toString("UTF-8") else ""
-                            if (output.size() + read > 4 * 1024 * 1024) return ""
+                            if (read < 0) {
+                                if (!valid()) return ""
+                                val body = output.toString("UTF-8")
+                                if (hint) throw MusicApiDiscovery.ParameterError(body)
+                                return body
+                            }
+                            if (output.size() + read > limit) return ""
                             output.write(buffer, 0, read)
                         }
                         return ""

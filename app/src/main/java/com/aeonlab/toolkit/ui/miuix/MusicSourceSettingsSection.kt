@@ -192,16 +192,16 @@ private fun MusicPlatformApiEditor(sp: SharedPreferences, musicSource: String, o
                         val testedDetail = musicDetailLink
                         invalidate()
                         musicApiBusy = true
-                        musicApiMessage = "正在嗅探参数、歌曲字段与二段式取链，请稍候…"
+                        musicApiMessage = "正在识别参数和歌曲字段，随后会自动换歌复测…"
                         scope.launch {
                             val tested = withContext(Dispatchers.IO) {
                                 runCatching {
                                     val testJob = coroutineContext[kotlinx.coroutines.Job]
                                     fun request(url: String): String {
-                                        return NativeMusicProvider.getBounded(url, emptyMap()) { testJob?.isActive != false }
+                                        return NativeMusicProvider.getForDiscovery(url) { testJob?.isActive != false }
                                             .ifBlank { error("音源未返回有效内容，请检查链接或稍后重试") }
                                     }
-                                    MusicApiDiscovery.discover(testedLink, testedKeyword, testedSource, testedDetail,
+                                    MusicApiDiscovery.discoverVerified(testedLink, testedKeyword, testedSource, testedDetail,
                                         request = ::request, valid = { testJob?.isActive != false })
                                 }
                             }
@@ -213,7 +213,7 @@ private fun MusicPlatformApiEditor(sp: SharedPreferences, musicSource: String, o
                                 return@launch
                             }
                             tested.fold(
-                                onSuccess = { (template, result, detail) ->
+                                onSuccess = { (template, result, detail, verifiedTitle) ->
                                     val config = MusicApiDiscovery.configuration(testedSource, template, result)
                                     sp.edit().putString("music_api_draft_link_$musicSource", testedLink)
                                         .putString("music_api_test_keyword_$musicSource", testedKeyword).apply()
@@ -221,6 +221,7 @@ private fun MusicPlatformApiEditor(sp: SharedPreferences, musicSource: String, o
                                         append("返回歌曲：${result.title}")
                                         if (result.singer.isNotBlank()) append(" · ${result.singer}")
                                         append("\n播放地址：已识别")
+                                        append("\n换歌复测通过：$verifiedTitle")
                                         if (result.audio.isBlank() && detail == null) append("\n二段式取链：已自动识别并通过 ${result.resolver}")
                                         if (detail != null) {
                                             append("\n详情接口：已识别播放地址")

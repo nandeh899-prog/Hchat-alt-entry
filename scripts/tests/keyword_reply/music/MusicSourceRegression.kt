@@ -128,6 +128,21 @@ fun runMusicSourceRegression(context: Context): Int {
         if (word == "test") """{"name":"keyword","url":"https://a.test/x.mp3"}""" else """{"name":"偏爱","url":"https://a.test/x.mp3"}"""
     })
     verify(retry.result.title == "偏爱" && words.take(2) == listOf("test", "偏爱"), "placeholder keyword retries plugin test songs")
+    val repairedRequests = mutableListOf<String>()
+    val repaired = discovery.discover("https://repair.test/api?msg=晴天", "", custom, request = { url ->
+        repairedRequests += url
+        if (!url.contains("n=1")) throw MusicApiDiscovery.ParameterError("缺少必填参数 n")
+        """{"data":[{"title":"晴天","url":"https://audio.test/晴天.mp3"}]}"""
+    })
+    verify(repaired.template.contains("msg={keyword}") && repaired.template.contains("n=1") && repairedRequests.any { "n=1" in it }, "repair missing selector from HTTP error body")
+    val verified = discovery.discoverVerified("https://search.test/api?msg=晴天", "", custom, request = { url ->
+        val word = java.net.URLDecoder.decode(url.substringAfter("msg=").substringBefore('&'), "UTF-8")
+        val title = if (word == "搀扶") "搀扶" else "晴天"
+        """{"data":{"title":"$title","url":"https://audio.test/$title.mp3"}}"""
+    })
+    verify(verified.verifiedTitle == "搀扶", "discovery requires a different live song before save")
+    verify(runCatching { discovery.discoverVerified("https://search.test/api?msg=晴天", "", custom,
+        request = { """{"data":{"title":"晴天","url":"https://audio.test/same.mp3"}}""" }) }.isFailure, "fixed-song endpoint rejected during change-song verification")
     verify(kp.voiceReference("我想听语音版的", "我: [已发送歌曲] 点歌 晴天 周杰伦") == "语音点歌 晴天 周杰伦", "voice reference uses sent song")
     verify(kp.voiceReference("不要语音", "我: [已发送歌曲] 点歌 晴天") == null, "negative reference not executed")
     verify(kp.voiceReference("语音版的", "群友: 推荐晴天") == null, "unsent song never used for local reference")

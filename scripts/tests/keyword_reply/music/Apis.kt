@@ -14,7 +14,8 @@ object WeChatApis {
  class Local { fun insertSystemMessage(talker: String, content: String, time: Long) {} }
  var lastXml = ""
  class Sender {
-  fun sendXml(talker: String, xml: String): Boolean {
+  fun sendXml(talker: String, xml: String, thumbData: ByteArray?): Boolean {
+   thumb = thumbData
    lastXml = xml; cards++; duringCard(); return cardResult
   }
   fun sendQuote(talker: String, id: Long, text: String) = true; fun sendText(talker: String, text: String) = true }

@@ -223,6 +223,11 @@ public final class WeChatMessageApi {
     }
 
     public boolean sendXml(String talker, String xml) {
+        return sendXml(talker, xml, null);
+    }
+
+    /** Optional thumbnail prepared by the caller. No network I/O on the sending thread. */
+    public boolean sendXml(String talker, String xml, byte[] thumbData) {
         String normalized = normalizeXmlContent(xml);
         if (TextUtils.isEmpty(talker) || TextUtils.isEmpty(normalized)) {
             log("发送XML失败: talker/xml 为空");
@@ -233,7 +238,7 @@ public final class WeChatMessageApi {
             return false;
         }
         if (isAppMsgXml(normalized)) {
-            return sendAppMsgXml(talker, normalized);
+            return sendAppMsgXml(talker, normalized, thumbData);
         }
         return sendRaw(talker, normalized, MESSAGE_TYPE_APP_XML);
     }
@@ -873,7 +878,7 @@ public final class WeChatMessageApi {
         }
     }
 
-    private boolean sendAppMsgXml(String talker, String xml) {
+    private boolean sendAppMsgXml(String talker, String xml, byte[] thumbData) {
         if (!canSendXml()) {
             log("发送XML失败: AppMsgLogic API 未就绪");
             return false;
@@ -888,7 +893,7 @@ public final class WeChatMessageApi {
             }
 
             String msgSource = extractMsgSource(xml);
-            Object[] args = buildSendAppMsgArgs(sendMethod, appMessage, talker, xml, msgSource);
+            Object[] args = buildSendAppMsgArgs(sendMethod, appMessage, talker, xml, msgSource, thumbData);
             if (args.length == 12 && args[9] == null) {
                 log("发送XML失败: MsgIdTalker参数创建失败");
                 return false;
@@ -944,7 +949,7 @@ public final class WeChatMessageApi {
         return params.length == 1 && params[0] == String.class;
     }
 
-    private Object[] buildSendAppMsgArgs(Method method, Object appMessage, String talker, String xml, String msgSource) {
+    private Object[] buildSendAppMsgArgs(Method method, Object appMessage, String talker, String xml, String msgSource, byte[] thumbData) {
         Class<?>[] params = method.getParameterTypes();
         Object[] args = new Object[params.length];
         args[0] = appMessage;
@@ -952,7 +957,8 @@ public final class WeChatMessageApi {
         args[2] = extractSource(xml);
         args[3] = talker;
         args[4] = "";
-        args[5] = cachedThumbData(xml);
+        args[5] = thumbData != null && thumbData.length > 0 && thumbData.length <= MAX_THUMB_BYTES
+                ? thumbData : cachedThumbData(xml);
         args[6] = "AeonLab_xml_" + System.currentTimeMillis();
         args[7] = "";
         args[8] = msgSource != null ? msgSource : "";
