@@ -85,7 +85,7 @@ internal class MusicService(context: Context, private val providers: NativeMusic
                 } else track.coverUrl
                 val appId = settings.appId()
                 val xmlCard = configuredTrack != null && source in MusicSourcePolicy.customSources(snapshot) &&
-                    snapshot.getProperty("music_classic_card", "true") == "false"
+                    snapshot.getProperty("music_classic_card", "false") == "false"
                 val thumbData = downloadThumb(albumUrl.replace("R500x500", "R300x300"), valid)
                 val result = if (xmlCard) {
                     val xml = musicCardXml(track, singer, albumUrl, appId)
@@ -124,7 +124,8 @@ internal class MusicService(context: Context, private val providers: NativeMusic
             append("<url>${xml(track.landingUrl.ifBlank { track.playUrl })}</url><dataurl>${xml(track.playUrl)}</dataurl>")
             append("<thumburl>$image</thumburl><songalbumurl>$image</songalbumurl>")
             append("<songlyric>${xml(track.lyric.ifBlank { "[99:99.99]暂无歌词" })}</songlyric>")
-            append("<musicShareItem><mvCoverUrl>$image</mvCoverUrl><mvSingerName>$artist</mvSingerName>")
+            // 仅提供专辑封面和缩略图，避免指定 MV 封面。
+            append("<musicShareItem><mvSingerName>$artist</mvSingerName>")
             append("<mid>getlinkmid_</mid></musicShareItem></appmsg></msg>")
         }
     }
@@ -255,13 +256,23 @@ internal class MusicService(context: Context, private val providers: NativeMusic
                 val scale = minOf(1.0, 256.0 / maxOf(decoded.width, decoded.height))
                 if (scale < 1.0) bitmap = Bitmap.createScaledBitmap(decoded,
                     maxOf(1, (decoded.width * scale).toInt()), maxOf(1, (decoded.height * scale).toInt()), true)
-                for (quality in listOf(85, 65, 45, 25)) {
+                // 透明封面必须保留 alpha，转 JPEG 会把透明区域压成黑底。
+                val alpha = decoded.hasAlpha()
+                val format = if (alpha) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+                // PNG 忽略 quality，超限时按比例缩小并保留透明像素。
+                for ((attempt, quality) in listOf(85, 65, 45, 25).withIndex()) {
                     if (!valid()) return null
+                    if (alpha && attempt > 0) {
+                        val previous = bitmap
+                        bitmap = Bitmap.createScaledBitmap(previous, maxOf(1, previous.width * 2 / 3),
+                            maxOf(1, previous.height * 2 / 3), true)
+                        if (previous !== decoded && previous !== bitmap) previous.recycle()
+                    }
                     val output = ByteArrayOutputStream()
-                    if (bitmap.compress(Bitmap.CompressFormat.JPEG, quality, output)) {
+                    if (bitmap.compress(format, quality, output)) {
                         val thumb = output.toByteArray()
                         if (thumb.isNotEmpty() && thumb.size <= MAX_THUMB_BYTES) {
-                            HLog.i("[AeonLab:Music] 封面缩略图 original=${bytes.size} thumb=${thumb.size} width=${bitmap.width} height=${bitmap.height}")
+                            HLog.i("[AeonLab:Music] 封面缩略图 original=${bytes.size} thumb=${thumb.size} width=${bitmap.width} height=${bitmap.height} alpha=$alpha format=$format")
                             return thumb
                         }
                     }

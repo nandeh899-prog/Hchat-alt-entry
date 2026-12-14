@@ -206,6 +206,8 @@ boolean rawOk = WeChatApis.message().sender().sendRaw(talker, xml, 49);
 - AppMsg 发送链路会插入 `message` 和 `appmsg` 记录，并创建微信自己的发送任务；不要用 `NetSceneSendMsg type=49` 硬发 AppMsg，否则部分小程序/卡片 XML 会一直转圈。
 - `sendXml()` 不替调用方生成业务 XML，也不包装 XML；微信解析后会按 AppMessage 模型重新生成本地 content。
 - `sendXml(talker, xml, byte[] thumbData)` 对 AppMsg 优先使用调用方已准备的缩略图（1 字节至 512 KiB）。空值或超限沿用缓存逻辑。音乐业务在工作线程预先压缩到最长边 256 像素、最多 32 KiB。
+- 自定义音源的 `musicCardXml` 生成带 `appid` 的 76 型 AppMsg，`thumburl` 和 `songalbumurl` 指向所选封面，省略 `mvCoverUrl`。`sendXml` 的缩略图参数对含透明通道的图片使用 PNG，超限时缩小尺寸。应用标识与外观由接收端决定。
+- 新建音源的接口嗅探对首曲和换歌播放地址发起 Range 抽样，读取最多 16 字节并检查响应类型。网页、JSON、请求失败或跨主机重定向可能导致校验失败。此检查不保证整曲可解码。
 - 两参数 `sendXml` 的 XML 卡片缩略图使用内存缓存；缓存未命中时后台预取，当前发送不会同步等待网络，因此首次发送可能没有缩略图，后续发送可复用缓存。
 - `sendRaw(talker, content, type)` 只保留给明确知道消息类型和 NetSceneSendMsg 行为的低层调试场景。
 - 如果 XML 本身格式不符合微信某类 AppMsg 的要求，微信可能发送失败或接收端无法正确展示；API 不替调用者生成业务 XML。

@@ -27,12 +27,21 @@ fun main() {
   val bytes = text.toByteArray()
   e.sendResponseHeaders(status, bytes.size.toLong()); e.responseBody.use { it.write(bytes) }
  }
+ server.createContext("/probe") { e ->
+  val kind = e.requestURI.query
+  e.responseHeaders.add("Content-Type", if (kind == "html") "text/html" else "audio/mpeg")
+  val bytes = (if (kind == "audio") "ID3sample" else "  <html>error").toByteArray()
+  e.sendResponseHeaders(206, bytes.size.toLong()); e.responseBody.use { it.write(bytes) }
+ }
  server.start()
  try {
   val origin = "http://127.0.0.1:${server.address.port}"
   verify(NativeMusicProvider.getBounded("$origin/adaptive", emptyMap()) { true }.isEmpty())
+  verify(!NativeMusicProvider.audioPlayable("$origin/probe?html") { true })
+  verify(!NativeMusicProvider.audioPlayable("$origin/probe?fake") { true })
+  verify(NativeMusicProvider.audioPlayable("$origin/probe?audio") { true })
   val adaptive = MusicApiDiscovery.discoverVerified("$origin/adaptive?platform=keep", "", "qq",
-      request = { NativeMusicProvider.getForDiscovery(it) { true } })
+      audioCheck = { true }, request = { NativeMusicProvider.getForDiscovery(it) { true } })
   verify(adaptive.template == "$origin/adaptive?platform=keep&kw={keyword}&index=1&format=json")
   verify(adaptive.result.title == "偏爱" && adaptive.verifiedTitle == "搀扶")
   verify(NativeMusicProvider.getBounded("$origin/redirect", emptyMap()) { true } == "ok")
@@ -151,7 +160,6 @@ fun main() {
       setProperty("api_name_path_$customSource", "data.title")
       setProperty("api_url_path_$customSource", "data.url")
       setProperty("api_voice_state_$customSource", "fail")
-      setProperty("music_classic_card", "false")
   }
   Api.voiceResult = true
   val customCards = Api.cards
@@ -165,6 +173,10 @@ fun main() {
    verify(imageBytes.size > 128 * 1024)
    server.createContext("/cover") { e -> e.sendResponseHeaders(200, imageBytes.size.toLong()); e.responseBody.use { it.write(imageBytes) } }
    server.createContext("/bad-cover") { e -> e.sendResponseHeaders(403, -1); e.close() }
+   val alphaImage = java.awt.image.BufferedImage(300, 300, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+   for (x in 0 until 300) for (y in 0 until 300) alphaImage.setRGB(x, y, if (x < 150) 0x00000000 else (random.nextInt() or 0xFF000000.toInt()))
+   val alphaBytes = java.io.ByteArrayOutputStream().also { javax.imageio.ImageIO.write(alphaImage, "png", it) }.toByteArray()
+   server.createContext("/alpha-cover") { e -> e.sendResponseHeaders(200, alphaBytes.size.toLong()); e.responseBody.use { it.write(alphaBytes) } }
    var coverPath = "cover"
    val customService = MusicService(Context(cache), NativeMusicProvider { _, _, _ ->
        """{"data":{"title":"测试","url":"$base/song.mp3","cover":"$base/$coverPath"}}"""
@@ -172,23 +184,31 @@ fun main() {
    Api.thumb = null
    verify(customService.send("talker", "sender", "测试", allowFallback = false).cardSent)
    verify(Api.lastXml.contains("$base/cover") && Api.thumb?.size in 1..32768)
-   val xmlThumb = Api.thumb!!
    QQMusicOrderSettings.sharedConfig.setProperty("music_classic_card", "true")
    Api.lastXml = ""; Api.thumb = null
    verify(customService.send("talker", "sender", "测试", allowFallback = false).cardSent && Api.lastXml.isEmpty() && Api.thumb != null)
    QQMusicOrderSettings.sharedConfig.setProperty("music_classic_card", "false")
+   Api.lastXml = ""; Api.thumb = null
+   verify(customService.send("talker", "sender", "测试", allowFallback = false).cardSent && Api.lastXml.contains("$base/cover"))
+   val xmlThumb = Api.thumb!!
    coverPath = "bad-cover"
    verify(customService.send("talker", "sender", "测试", allowFallback = false).cardSent && Api.thumb == null)
+   coverPath = "alpha-cover"
+   Api.thumb = null
+   verify(customService.send("talker", "sender", "测试", allowFallback = false).cardSent && Api.thumb != null)
+   verify(alphaBytes.size > 32768 && Api.thumb!!.size in 1..32768)
+   val alphaThumb = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(Api.thumb!!))
+   verify(alphaThumb.colorModel.hasAlpha() && (alphaThumb.getRGB(10, 10) ushr 24) == 0)
   QQMusicOrderSettings.sharedConfig.clear(); QQMusicOrderSettings.sharedConfig.putAll(savedShared)
    QQMusicClient.handler = { QQMusicSearchResult.Success(track.copy(coverUrl = "$base/cover")) }
    verify(service.send("talker", "sender", "歌").cardSent)
    check(Api.thumb != null && Api.thumb!!.size in 1..32768 && Api.appId == "app") { "thumb=${Api.thumb?.size} app=${Api.appId} logs=${com.aeonlab.toolkit.utils.HLog.messages.takeLast(10)}" }; assertions++
-   verify(xmlThumb.contentEquals(Api.thumb))
-   val thumbImage = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(Api.thumb!!))
-   verify(thumbImage.width <= 256 && thumbImage.height <= 256)
-   QQMusicClient.handler = { QQMusicSearchResult.Success(track.copy(coverUrl = "$base/bad-cover")) }
-   verify(service.send("talker", "sender", "歌").cardSent && Api.thumb == null)
-   verify(com.aeonlab.toolkit.utils.HLog.messages.any { it.contains("status=403") })
+verify(xmlThumb.contentEquals(Api.thumb))
+    val thumbImage = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(Api.thumb!!))
+    verify(thumbImage.width <= 256 && thumbImage.height <= 256)
+    QQMusicClient.handler = { QQMusicSearchResult.Success(track.copy(coverUrl = "$base/bad-cover")) }
+    verify(service.send("talker", "sender", "歌").cardSent && Api.thumb == null)
+    verify(com.aeonlab.toolkit.utils.HLog.messages.any { it.contains("status=403") })
    assertions += runMusicSourceRegression(Context(cache))
   assertions += runProviderRegression()
    assertions += runMusicRuntimeRegression(Context(cache), track)

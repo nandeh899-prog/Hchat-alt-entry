@@ -72,7 +72,7 @@ fun runMusicSourceRegression(context: Context): Int {
     val discovery = MusicApiDiscovery
     val sample = """{"code":"200","name":"1. 破天荒---张芸京\n2. ---合唱\n3. 偏爱---半吨兄弟","url":"https://audio.test/a.aac"}"""
     val yx = "http://www.yx520.ltd/API/kwyy/api.php?msg=偏爱&a=10&n=1"
-    val first = discovery.discover(yx, "", custom, request = { sample })
+    val first = discovery.discover(yx, "", custom, audioCheck = { true }, request = { sample })
     verify(first.template.startsWith("https://") && first.result.singer == "张芸京" && first.result.title == "偏爱", "numbered list respects n even when label is an album")
     val savedList = discovery.configuration(custom, first.template, first.result)
     val selected = NativeMusicProvider { _, _, _ -> sample }.search(custom, "偏爱", savedList)
@@ -82,7 +82,7 @@ fun runMusicSourceRegression(context: Context): Int {
     verify(!discovery.inspect(sample, "偏爱", "https://other.test/?n=1").usable, "unrelated result cannot borrow query title")
     val ksyyBody = """{"code":"200","names":["1.偏爱（温柔版）","2.偏爱（DJ版）","3.偏爱"],"url":"https://audio.test/ks.aac"}"""
     val ksyy = "http://www.yx520.ltd/API/ksyy/api.php?msg=偏爱"
-    val ks = discovery.discover(ksyy, "", custom, request = { ksyyBody })
+    val ks = discovery.discover(ksyy, "", custom, audioCheck = { true }, request = { ksyyBody })
     verify(ks.template.endsWith("n=1") && ks.result.title == "偏爱（温柔版）" && ks.result.audio.endsWith("ks.aac"), "ksyy numbered names pair with root url")
     verify(discovery.inspect(ksyyBody, "偏爱", "$ksyy&n=3").title == "偏爱", "ksyy honours explicit n")
     verify(!discovery.inspect(ksyyBody, "偏爱", "$ksyy&n=9").usable, "ksyy missing index rejected")
@@ -91,7 +91,7 @@ fun runMusicSourceRegression(context: Context): Int {
     val ksTrack = NativeMusicProvider { _, _, _ -> ksyyBody }.search(custom, "偏爱", ksConfig)
     verify(ksTrack?.title == "偏爱（温柔版）" && ksTrack.playUrl.endsWith("ks.aac"), "ksyy replay after save")
     val emptyBody = """{"code":"0","msg":"ok","data":[]}"""
-    val empty = runCatching { discovery.discover("http://www.yx520.ltd/API/dyyy/api.php?msg=偏爱", "", custom, request = { emptyBody }) }
+    val empty = runCatching { discovery.discover("http://www.yx520.ltd/API/dyyy/api.php?msg=偏爱", "", custom, audioCheck = { true }, request = { emptyBody }) }
     verify(empty.isFailure && empty.exceptionOrNull()?.message.orEmpty().contains("空歌曲列表"), "empty list reported as empty result")
     verify(!discovery.inspect(emptyBody, "偏爱", "http://www.yx520.ltd/API/dyyy/api.php?msg=偏爱").usable, "empty list never usable")
     verify(discovery.templates("http://www.kuwo.cn/search/searchMusicBykeyWord?rn=1&all={keyword}", "偏爱").first().startsWith("https://"), "kuwo legacy example upgraded")
@@ -103,16 +103,20 @@ fun runMusicSourceRegression(context: Context): Int {
     verify(discovery.templates("https://oiapi.net/?key=keep", "偏爱").any { it.contains("/api/Kuwo?") && it.contains("key=keep") }, "host presets preserve authentication")
     verify(runCatching { discovery.templates("https://api.test/parse?url=https%3A%2F%2Faudio.test%2Fsong", "偏爱") }.isFailure, "fixed song parser cannot masquerade as search")
     val directBody = """{"data":[{"name":"晴天","singer":"周杰伦","url":"https://audio.test/song.mp3","pic":"https://img.test/cover.png"}]}"""
+    val htmlFailure = runCatching {
+        discovery.discover("https://api.test/music?msg=晴天", "", custom, request = { directBody }, audioCheck = { false })
+    }.exceptionOrNull()
+    verify(htmlFailure?.message?.contains("音频校验") == true, "reject HTML response at audio link")
     val probes = mutableListOf<String>()
     val detected = discovery.discover("https://api.test/music?msg=晴天&key=keep", "", custom,
-        request = { url -> probes += url; if(url.contains("n=1")) directBody else "{}" })
+        audioCheck = { true }, request = { url -> probes += url; if(url.contains("n=1")) directBody else "{}" })
     verify(probes.size == 4 && probes.take(3).none { it.contains("n=1") } && probes.last().contains("n=1") && detected.result.audio.endsWith("song.mp3") && detected.template.contains("n=1"), "auto complete selector after bare search response fails")
     val kuwoBody = """{"abslist":[{"SONGNAME":"晴天","ARTIST":"周杰伦","MUSICRID":"MUSIC_123","hts_MVPIC":"https://img.test/cover.png"}]}"""
     val kugouBody = """{"data":{"info":[{"songname":"晴天","singername":"周杰伦","hash":"abcdef"}]}}"""
     for ((resolver, body, expectedId) in listOf(Triple("kuwo", kuwoBody, "123"), Triple("kugou", kugouBody, "abcdef"))) {
         val hits = mutableListOf<String>()
         fun transport(url: String): String { hits += url; return if(url.startsWith("https://search.test/")) body else """{"data":{"url":"https://audio.test/song.mp3"}}""" }
-        val found = discovery.discover("https://search.test/api?keyword=晴天", "", custom, request = ::transport)
+        val found = discovery.discover("https://search.test/api?keyword=晴天", "", custom, audioCheck = { true }, request = ::transport)
         val savedConfig = discovery.configuration(custom, found.template, found.result)
         verify(found.result.resolver == resolver && found.result.identifier == expectedId, "infer $resolver ID and resolver")
         verify(hits.size == 2 && hits.last().contains(expectedId), "$resolver discovery actually resolves ID")
@@ -121,11 +125,11 @@ fun runMusicSourceRegression(context: Context): Int {
     }
     val unknown = """{"data":[{"name":"晴天","id":"42"}]}"""
     val manual = discovery.discover("https://search.test/api?q=晴天", "", custom, "https://detail.test/?id={id}",
-        request = { if(it.startsWith("https://search.test/")) unknown else """{"data":{"play_url":"https://audio.test/song.mp3"}}""" })
+        audioCheck = { true }, request = { if(it.startsWith("https://search.test/")) unknown else """{"data":{"play_url":"https://audio.test/song.mp3"}}""" })
     verify(manual.detail?.urlPath == "data.play_url", "optional explicit detail mapping")
-    verify(runCatching { discovery.discover("https://search.test/api?q=晴天", "", custom, request = {unknown}) }.isFailure, "unknown IDs never saved without detail resolver")
+    verify(runCatching { discovery.discover("https://search.test/api?q=晴天", "", custom, audioCheck = { true }, request = {unknown}) }.isFailure, "unknown IDs never saved without detail resolver")
     var canceledRequests = 0
-    verify(runCatching { discovery.discover("https://search.test/api", "", custom, request = {canceledRequests++; directBody}, valid = {false}) }.isFailure && canceledRequests == 0, "cancel before discovery has no network")
+    verify(runCatching { discovery.discover("https://search.test/api", "", custom, audioCheck = { true }, request = {canceledRequests++; directBody}, valid = {false}) }.isFailure && canceledRequests == 0, "cancel before discovery has no network")
     val nested = """{"data":{"song_name":"晴 天 (Live)","artists":[{"name":"周杰伦"}],"audio":{"download":"https://audio.test/a.mp3"},"art":{"cover":"https://img.test/a.jpg"}}}"""
     val nestedResult = discovery.inspect(nested, "晴天")
     verify(nestedResult.usable && nestedResult.fields["url"] == "data.audio.download", "flatten nested audio with normalized title")
@@ -137,26 +141,26 @@ fun runMusicSourceRegression(context: Context): Int {
     verify(discovery.templates("https://api.test/path?token=keep", "偏爱").any { it.contains("limit=1") }, "plugin limit templates ported")
     verify(discovery.templates("https://api.test/", "偏爱").any { it.contains("/music/kw.php") }, "plugin root paths ported")
     var words = mutableListOf<String>()
-    val retry = discovery.discover("https://api.test/music?msg={keyword}", "test", custom, request = { url ->
+    val retry = discovery.discover("https://api.test/music?msg={keyword}", "test", custom, audioCheck = { true }, request = { url ->
         val word = java.net.URLDecoder.decode(url.substringAfter("msg=").substringBefore('&'), "UTF-8"); words.add(word)
         if (word == "test") """{"name":"keyword","url":"https://a.test/x.mp3"}""" else """{"name":"偏爱","url":"https://a.test/x.mp3"}"""
     })
     verify(retry.result.title == "偏爱" && words.take(2) == listOf("test", "偏爱"), "placeholder keyword retries plugin test songs")
     val repairedRequests = mutableListOf<String>()
-    val repaired = discovery.discover("https://repair.test/api?msg=晴天", "", custom, request = { url ->
+    val repaired = discovery.discover("https://repair.test/api?msg=晴天", "", custom, audioCheck = { true }, request = { url ->
         repairedRequests += url
         if (!url.contains("n=1")) throw MusicApiDiscovery.ParameterError("缺少必填参数 n")
         """{"data":[{"title":"晴天","url":"https://audio.test/晴天.mp3"}]}"""
     })
     verify(repaired.template.contains("msg={keyword}") && repaired.template.contains("n=1") && repairedRequests.any { "n=1" in it }, "repair missing selector from HTTP error body")
-    val verified = discovery.discoverVerified("https://search.test/api?msg=晴天", "", custom, request = { url ->
+    val verified = discovery.discoverVerified("https://search.test/api?msg=晴天", "", custom, audioCheck = { true }, request = { url ->
         val word = java.net.URLDecoder.decode(url.substringAfter("msg=").substringBefore('&'), "UTF-8")
         val title = if (word == "搀扶") "搀扶" else "晴天"
         """{"data":{"title":"$title","url":"https://audio.test/$title.mp3"}}"""
     })
     verify(verified.verifiedTitle == "搀扶", "discovery requires a different live song before save")
     verify(runCatching { discovery.discoverVerified("https://search.test/api?msg=晴天", "", custom,
-        request = { """{"data":{"title":"晴天","url":"https://audio.test/same.mp3"}}""" }) }.isFailure, "fixed-song endpoint rejected during change-song verification")
+        audioCheck = { true }, request = { """{"data":{"title":"晴天","url":"https://audio.test/same.mp3"}}""" }) }.isFailure, "fixed-song endpoint rejected during change-song verification")
     verify(kp.voiceReference("我想听语音版的", "我: [已发送歌曲] 点歌 晴天 周杰伦") == "语音点歌 晴天 周杰伦", "voice reference uses sent song")
     verify(kp.voiceReference("不要语音", "我: [已发送歌曲] 点歌 晴天") == null, "negative reference not executed")
     verify(kp.voiceReference("语音版的", "群友: 推荐晴天") == null, "unsent song never used for local reference")
@@ -208,7 +212,7 @@ fun runMusicSourceRegression(context: Context): Int {
         shared.setProperty("api_url_$custom", "https://test.invalid/kuwo?q={keyword}")
         shared.setProperty("api_name_path_$custom", "data.0.title")
         shared.setProperty("api_url_path_$custom", "data.0.url")
-        shared.setProperty("music_classic_card", "false")
+        shared.remove("music_classic_card")
         hits.clear(); cards = Api.cards
         verify(service.send("chat", "self", "晴天", allowFallback = false).sent && hits == listOf("kuwo") && Api.cards == cards + 1, "custom source delivers music card without enum mapping")
         hits.clear(); cards = Api.cards
@@ -221,7 +225,8 @@ fun runMusicSourceRegression(context: Context): Int {
         val special = QQMusicTrack("春&秋<歌>", "歌手", "mid", "https://a.test/play?a=b&c=d", "歌词]]>", cover, "https://a.test/view")
         val escaped = parseXml(service.musicCardXml(special, "甲&乙", cover, "a\"b"))
         verify(escaped.getAttribute("appid") == "a\"b" && escaped.getElementsByTagName("title").item(0).textContent == special.title, "XML escaped")
-        verify(listOf("thumburl", "songalbumurl", "mvCoverUrl").all { escaped.getElementsByTagName(it).item(0).textContent == cover }, "custom cover fields preserved")
+        verify(listOf("thumburl", "songalbumurl").all { escaped.getElementsByTagName(it).item(0).textContent == cover }, "custom cover fields preserved")
+        verify(escaped.getElementsByTagName("mvCoverUrl").length == 0, "square cover field removed to avoid black bars")
         verify(escaped.getElementsByTagName("mvSingerName").item(0).textContent == "甲&乙" && escaped.getElementsByTagName("songlyric").item(0).textContent == special.lyric, "artist and lyrics survive XML")
         val keywordMusic = com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyMusic(context, service, shared)
         val customRequest = kp.parse("点歌 晴天", shared)!!

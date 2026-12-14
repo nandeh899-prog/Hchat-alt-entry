@@ -196,6 +196,54 @@ internal class NativeMusicProvider(
 
         internal fun getForDiscovery(url: String, valid: () -> Boolean): String = fetch(url, emptyMap(), true, valid)
 
+        /** 播放地址必须真的返回音频；HTML 跳转页或错误页不能当作可播放链接。 */
+        internal fun audioPlayable(url: String, valid: () -> Boolean): Boolean {
+            if (!valid() || !httpUrl(url)) return false
+            var target = URL(MusicApiDiscovery.secureEndpoint(url))
+            for (hop in 0..3) {
+                if (!valid()) return false
+                val connection = target.openConnection() as HttpURLConnection
+                try {
+                    connection.instanceFollowRedirects = false
+                    connection.connectTimeout = 10_000
+                    connection.readTimeout = 10_000
+                    connection.setRequestProperty("User-Agent", "Mozilla/5.0")
+                    connection.setRequestProperty("Range", "bytes=0-15")
+                    val code = connection.responseCode
+                    if (code in listOf(301, 302, 303, 307, 308)) {
+                        val next = URL(target, connection.getHeaderField("Location") ?: return false)
+                        val upgrade = target.protocol == "http" && next.protocol == "https" &&
+                            target.port in listOf(-1, 80) && next.port in listOf(-1, 443)
+                        if (next.userInfo != null || !next.host.equals(target.host, true) ||
+                            !upgrade && (target.protocol != next.protocol || target.port != next.port)) return false
+                        target = next
+                        continue
+                    }
+                    if (code !in 200..299) return false
+                    val type = connection.contentType.orEmpty().substringBefore(';').lowercase()
+                    if (type.startsWith("text/") || type.contains("html") || type.contains("json")) return false
+                    val head = connection.inputStream.use { stream ->
+                        val bytes = ByteArray(16)
+                        var count = 0
+                        while (count < bytes.size && valid()) {
+                            val n = stream.read(bytes, count, bytes.size - count)
+                            if (n <= 0) break
+                            count += n
+                        }
+                        bytes.copyOf(count)
+                    }
+                    if (head.size < 4) return false
+                    val text = head.toString(Charsets.ISO_8859_1).trimStart()
+                    if (text.startsWith("<") || text.startsWith("{") || text.startsWith("[")) return false
+                    return type.startsWith("audio/") || type.startsWith("video/") || type.contains("octet-stream") ||
+                        type.contains("mpegurl") || type.isBlank()
+                } catch (error: Exception) {
+                    return false
+                } finally { connection.disconnect() }
+            }
+            return false
+        }
+
         private fun fetch(url: String, headers: Map<String, String>, discovery: Boolean, valid: () -> Boolean): String {
             if (!valid() || !httpUrl(url)) return ""
             var target = URL(MusicApiDiscovery.secureEndpoint(url))

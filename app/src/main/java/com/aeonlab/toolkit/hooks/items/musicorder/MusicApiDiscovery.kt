@@ -129,10 +129,10 @@ internal object MusicApiDiscovery {
 
     /** 通过真实运行端重新查询，避免把固定单曲或一次性有效的路径保存成音源。 */
     fun discoverVerified(raw: String, suppliedKeyword: String, source: String, detailTemplate: String = "",
-        request: (String) -> String, valid: () -> Boolean = { true }): Discovery {
+        request: (String) -> String, valid: () -> Boolean = { true }, audioCheck: ((String) -> Boolean)? = null): Discovery {
         val deadline = System.nanoTime() + 90_000_000_000L
         val current = { valid() && !Thread.currentThread().isInterrupted && System.nanoTime() < deadline }
-        val found = discover(raw, suppliedKeyword, source, detailTemplate, request, current)
+        val found = discover(raw, suppliedKeyword, source, detailTemplate, request, current, audioCheck)
         val config = configuration(source, found.template, found.result)
         found.detail?.let {
             config.setProperty("api_detail_url_$source", detailTemplate)
@@ -149,14 +149,18 @@ internal object MusicApiDiscovery {
             rejected?.let { throw it }
             require(current()) { "接口测试已取消或超时" }
             if (track != null && track.title.replace(" ", "").contains(word) && track.title != found.result.title &&
-                track.playUrl != found.firstAudio) return found.copy(verifiedTitle = track.title.take(120))
+                track.playUrl != found.firstAudio &&
+                (audioCheck?.invoke(track.playUrl) ?: NativeMusicProvider.audioPlayable(track.playUrl, current)) && current()) {
+                return found.copy(verifiedTitle = track.title.take(120))
+            }
         }
         error("换歌复测未通过，请确认接口支持按歌名搜索，或换一个完整请求示例")
     }
 
     /** 嗅探和实际点歌共用字段与二次取链实现；只有取到播放地址才允许保存。 */
     fun discover(raw: String, suppliedKeyword: String, source: String, detailTemplate: String = "",
-        request: (String) -> String, valid: () -> Boolean = { true }): Discovery {
+        request: (String) -> String, valid: () -> Boolean = { true },
+        audioCheck: ((String) -> Boolean)? = null): Discovery {
         val keyword = testKeyword(raw, suppliedKeyword)
         require(keyword.length <= 160) { "测试歌名过长" }
         val candidates = templates(raw, keyword)
@@ -224,7 +228,13 @@ internal object MusicApiDiscovery {
                             firstAudio = track.playUrl
                         }
                     }
-                    require(valid() && !Thread.currentThread().isInterrupted) { "接口测试已取消" }
+                    val playable = audioCheck?.invoke(firstAudio) ?: NativeMusicProvider.audioPlayable(firstAudio, current)
+                    if (!current()) error("接口测试已取消或超时")
+                    if (!playable) {
+                        lastError = "播放地址未通过音频校验，请检查链接是否有效或返回了网页"
+                        pending.clear()
+                        break
+                    }
                     return Discovery(candidate, result, detail, firstAudio = firstAudio)
                 } catch (error: Rejected) {
                     throw error

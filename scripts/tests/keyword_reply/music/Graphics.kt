@@ -6,8 +6,12 @@ import javax.imageio.ImageIO
 class Bitmap(val image: BufferedImage) {
     val width get() = image.width
     val height get() = image.height
-    enum class CompressFormat { JPEG }
+    enum class CompressFormat { JPEG, PNG }
+    fun hasAlpha() = image.colorModel.hasAlpha()
     fun compress(format: CompressFormat, quality: Int, output: OutputStream): Boolean {
+        if (format == CompressFormat.PNG) {
+            return ImageIO.write(image, "png", output)
+        }
         val writer = ImageIO.getImageWritersByFormatName("jpg").next()
         val stream = ImageIO.createImageOutputStream(output)
         try {
@@ -23,7 +27,7 @@ class Bitmap(val image: BufferedImage) {
     fun recycle() { image.flush() }
     companion object {
         fun createScaledBitmap(source: Bitmap, w: Int, h: Int, filter: Boolean): Bitmap {
-            val image = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
+            val image = BufferedImage(w, h, if (source.image.colorModel.hasAlpha()) BufferedImage.TYPE_INT_ARGB else BufferedImage.TYPE_INT_RGB)
             image.createGraphics().let { it.drawImage(source.image, 0, 0, w, h, null); it.dispose() }
             return Bitmap(image)
         }
