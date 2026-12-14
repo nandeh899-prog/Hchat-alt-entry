@@ -86,13 +86,15 @@ internal class MusicService(context: Context, private val providers: NativeMusic
                 val albumUrl = avatarUrl.ifBlank { track.coverUrl }
                 val appId = settings.appId()
                 val xmlCard = configuredTrack != null && source in MusicSourcePolicy.customSources(snapshot)
-                val originalAvatar = xmlCard && avatarUrl.isNotBlank()
-                val imageUrl = if (originalAvatar) avatarUrl else albumUrl.replace("R500x500", "R300x300")
-                val thumbData = downloadThumb(imageUrl, valid, originalAvatar)
+                val avatarUrlOnly = xmlCard && avatarUrl.isNotBlank()
+                val thumbData = if (avatarUrlOnly) null else downloadThumb(albumUrl.replace("R500x500", "R300x300"), valid)
                 val result = if (xmlCard) {
                     val xml = musicCardXml(track, singer, albumUrl, appId)
-                    HLog.i("[AeonLab:Music] 卡片出站 type=76 appId=$appId cover=${albumUrl.isNotBlank()} thumbBytes=${thumbData?.size ?: 0}")
-                    valid() && WeChatApis.message().sender()?.sendXml(talker, xml, thumbData) == true
+                    HLog.i("[AeonLab:Music] 卡片出站 type=76 avatarUrlOnly=$avatarUrlOnly appId=$appId cover=${albumUrl.isNotBlank()} thumbBytes=${thumbData?.size ?: 0}")
+                    valid() && WeChatApis.message().sender()?.let { api ->
+                        if (avatarUrlOnly) api.sendXmlWithoutThumbnail(talker, xml)
+                        else api.sendXml(talker, xml, thumbData)
+                    } == true
                 } else {
                     HLog.i("[AeonLab:Music] 卡片出站 type=media appId=$appId thumbBytes=${thumbData?.size ?: 0}")
                     valid() && WeChatApis.interaction().media()?.shareMusicWithMetadata(
@@ -212,7 +214,7 @@ internal class MusicService(context: Context, private val providers: NativeMusic
         return sourceSinger
     }
 
-    private fun downloadThumb(url: String, valid: () -> Boolean, originalAvatar: Boolean): ByteArray? {
+    private fun downloadThumb(url: String, valid: () -> Boolean): ByteArray? {
         if (url.isBlank() || !valid()) return null
         var connection: HttpURLConnection? = null
         return try {
@@ -247,12 +249,6 @@ internal class MusicService(context: Context, private val providers: NativeMusic
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
                 logError("封面内容不是有效图片 bytes=${bytes.size} type=${connection.contentType}", null)
                 return null
-            }
-            // 仅自定义源的头像按 AppMsg 的上限传原始字节，普通封面和媒体卡片保持原限制。
-            if (originalAvatar && bytes.size <= MAX_XML_AVATAR_BYTES &&
-                maxOf(bounds.outWidth, bounds.outHeight) <= 2048) {
-                HLog.i("[AeonLab:Music] 原图头像 bytes=${bytes.size} width=${bounds.outWidth} height=${bounds.outHeight}")
-                return bytes
             }
             val options = BitmapFactory.Options().apply { inSampleSize = 1 }
             while (maxOf(bounds.outWidth, bounds.outHeight) / options.inSampleSize > 512)
@@ -367,7 +363,6 @@ internal class MusicService(context: Context, private val providers: NativeMusic
     private fun isGroup(talker: String): Boolean = talker.endsWith("@chatroom") || talker.endsWith("@im.chatroom")
 
     companion object {
-        private const val MAX_XML_AVATAR_BYTES = 512 * 1024
         private const val MAX_THUMB_BYTES = 32 * 1024
         private const val MAX_COVER_DOWNLOAD_BYTES = 8 * 1024 * 1024
         private const val VOICE_CACHE_DIR = "AeonLab_qq_music_order_voice"

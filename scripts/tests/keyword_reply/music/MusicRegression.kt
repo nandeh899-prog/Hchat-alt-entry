@@ -202,17 +202,22 @@ fun main() {
    QQMusicOrderSettings.sharedConfig.setProperty("avatar_test", "true")
    QQMusicOrderSettings.sharedConfig.setProperty("music_classic_card", "true")
    coverPath = "bad-cover"
-   Api.avatarUrl = "$base/alpha-cover"
-   Api.lastXml = ""; Api.thumb = null
-   verify(customService.send("talker", "sender", "测试", allowFallback = false).cardSent)
-   verify(Api.thumb?.contentEquals(alphaBytes) == true)
-   verify(Api.lastXml.contains("<mvCoverUrl>$base/alpha-cover</mvCoverUrl>") && Api.lastXml.contains("<type>76</type>"))
-   Api.avatarUrl = "$base/cover"
-   verify(imageBytes.size > 512 * 1024 && customService.send("talker", "sender", "测试", allowFallback = false).cardSent)
-   verify(Api.thumb?.size in 1..32768)
+   val avatarRequests = java.util.concurrent.atomic.AtomicInteger()
+   server.createContext("/avatar") { e -> avatarRequests.incrementAndGet(); e.sendResponseHeaders(404, -1); e.close() }
+   Api.avatarUrl = "$base/avatar"
+   val urlOnlyBefore = Api.urlOnlyCalls
+   repeat(2) { index ->
+       Api.lastXml = ""; Api.thumb = alphaBytes
+       verify(customService.send("talker", "sender", "测试", allowFallback = false).cardSent)
+       verify(Api.thumb == null && Api.urlOnlyCalls == urlOnlyBefore + index + 1)
+       verify(listOf("thumburl", "songalbumurl", "mvCoverUrl").all { Api.lastXml.contains("<$it>$base/avatar</$it>") })
+       verify(Api.lastXml.contains("<type>76</type>") && Api.lastXml.contains("appid=\"app\""))
+   }
+   verify(avatarRequests.get() == 0)
    Api.avatarUrl = ""; coverPath = "alpha-cover"
    verify(customService.send("talker", "sender", "测试", allowFallback = false).cardSent)
    verify(Api.lastXml.contains("$base/alpha-cover") && Api.thumb?.size in 1..32768)
+   verify(Api.urlOnlyCalls == urlOnlyBefore + 2)
   QQMusicOrderSettings.sharedConfig.clear(); QQMusicOrderSettings.sharedConfig.putAll(savedShared)
    QQMusicClient.handler = { QQMusicSearchResult.Success(track.copy(coverUrl = "$base/cover")) }
    verify(service.send("talker", "sender", "歌").cardSent)

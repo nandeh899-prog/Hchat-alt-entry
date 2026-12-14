@@ -228,6 +228,15 @@ public final class WeChatMessageApi {
 
     /** Optional thumbnail prepared by the caller. No network I/O on the sending thread. */
     public boolean sendXml(String talker, String xml, byte[] thumbData) {
+        return sendXmlInternal(talker, xml, thumbData, true);
+    }
+
+    /** 只传 XML 的封面地址，不读取或预取模块缩略图。 */
+    public boolean sendXmlWithoutThumbnail(String talker, String xml) {
+        return sendXmlInternal(talker, xml, null, false);
+    }
+
+    private boolean sendXmlInternal(String talker, String xml, byte[] thumbData, boolean allowCachedThumb) {
         String normalized = normalizeXmlContent(xml);
         if (TextUtils.isEmpty(talker) || TextUtils.isEmpty(normalized)) {
             log("发送XML失败: talker/xml 为空");
@@ -238,7 +247,7 @@ public final class WeChatMessageApi {
             return false;
         }
         if (isAppMsgXml(normalized)) {
-            return sendAppMsgXml(talker, normalized, thumbData);
+            return sendAppMsgXml(talker, normalized, thumbData, allowCachedThumb);
         }
         return sendRaw(talker, normalized, MESSAGE_TYPE_APP_XML);
     }
@@ -878,7 +887,7 @@ public final class WeChatMessageApi {
         }
     }
 
-    private boolean sendAppMsgXml(String talker, String xml, byte[] thumbData) {
+    private boolean sendAppMsgXml(String talker, String xml, byte[] thumbData, boolean allowCachedThumb) {
         if (!canSendXml()) {
             log("发送XML失败: AppMsgLogic API 未就绪");
             return false;
@@ -893,6 +902,9 @@ public final class WeChatMessageApi {
             }
 
             String msgSource = extractMsgSource(xml);
+            if (allowCachedThumb && (thumbData == null || thumbData.length == 0 || thumbData.length > MAX_THUMB_BYTES)) {
+                thumbData = cachedThumbData(xml);
+            }
             Object[] args = buildSendAppMsgArgs(sendMethod, appMessage, talker, xml, msgSource, thumbData);
             if (args.length == 12 && args[9] == null) {
                 log("发送XML失败: MsgIdTalker参数创建失败");
@@ -957,8 +969,7 @@ public final class WeChatMessageApi {
         args[2] = extractSource(xml);
         args[3] = talker;
         args[4] = "";
-        args[5] = thumbData != null && thumbData.length > 0 && thumbData.length <= MAX_THUMB_BYTES
-                ? thumbData : cachedThumbData(xml);
+        args[5] = thumbData;
         args[6] = "AeonLab_xml_" + System.currentTimeMillis();
         args[7] = "";
         args[8] = msgSource != null ? msgSource : "";

@@ -13,8 +13,12 @@ object WeChatApis {
  }
  class Local { fun insertSystemMessage(talker: String, content: String, time: Long) {} }
  var avatarUrl = ""
+ var urlOnlyCalls = 0
  var lastXml = ""
  class Sender {
+  fun sendXmlWithoutThumbnail(talker: String, xml: String): Boolean {
+   urlOnlyCalls++; thumb = null; lastXml = xml; cards++; duringCard(); return cardResult
+  }
   fun sendXml(talker: String, xml: String, thumbData: ByteArray?): Boolean {
    thumb = thumbData
    lastXml = xml; cards++; duringCard(); return cardResult
