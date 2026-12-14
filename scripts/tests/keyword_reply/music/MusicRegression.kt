@@ -13,8 +13,14 @@ fun main() {
   e.responseHeaders.add("Content-Type", "audio/mpeg")
   e.sendResponseHeaders(200, 3); e.responseBody.use { it.write(byteArrayOf(1,2,3)) }
  }
+ server.createContext("/redirect") { e -> e.responseHeaders.add("Location", "/result"); e.sendResponseHeaders(301, -1); e.close() }
+ server.createContext("/loop") { e -> e.responseHeaders.add("Location", "/loop"); e.sendResponseHeaders(307, -1); e.close() }
+ server.createContext("/result") { e -> e.sendResponseHeaders(200, 2); e.responseBody.use { it.write("ok".toByteArray()) } }
  server.start()
  try {
+  val origin = "http://127.0.0.1:${server.address.port}"
+  verify(NativeMusicProvider.getBounded("$origin/redirect", emptyMap()) { true } == "ok")
+  verify(NativeMusicProvider.getBounded("$origin/loop", emptyMap()) { true }.isEmpty())
   QQMusicOrderSettings.sharedConfig.setProperty("music_auto_fallback_enabled", "false")
   QQMusicOrderSettings.sharedConfig.setProperty("music_default_source", "qq")
   val service = MusicService(Context(cache), NativeMusicProvider { _, _, _ -> "{}" })

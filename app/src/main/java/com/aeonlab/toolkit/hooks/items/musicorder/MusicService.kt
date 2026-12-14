@@ -83,13 +83,19 @@ internal class MusicService(context: Context, private val providers: NativeMusic
                 val albumUrl = if (settings.replaceCoverWithAvatar()) {
                     WeChatApis.contact().contacts()?.getAvatarUrl(sender, true).orEmpty().ifBlank { track.coverUrl }
                 } else track.coverUrl
-                val thumbData = downloadThumb(albumUrl.replace("R500x500", "R300x300"), valid)
                 val appId = settings.appId()
-                HLog.i("[AeonLab:Music] 卡片出站 appId=$appId coverHost=${runCatching { URL(albumUrl).host }.getOrDefault("")} thumbBytes=${thumbData?.size ?: 0}")
-                HLog.i("[AeonLab:Music] 封面处理完成 bytes=${thumbData?.size ?: 0}")
-                val result = valid() && WeChatApis.interaction().media()?.shareMusicWithMetadata(
-                    talker, track.title, singer, track.landingUrl, track.playUrl,
-                    track.lyric.ifBlank { "[99:99.99]暂无歌词" }, albumUrl, thumbData, appId) == true
+                val xmlCard = configuredTrack != null && source in MusicSourcePolicy.customSources(snapshot)
+                val result = if (xmlCard) {
+                    val xml = musicCardXml(track, singer, albumUrl, appId)
+                    HLog.i("[AeonLab:Music] 卡片出站 type=76 appId=$appId cover=${albumUrl.isNotBlank()}")
+                    valid() && WeChatApis.message().sender()?.sendXml(talker, xml) == true
+                } else {
+                    val thumbData = downloadThumb(albumUrl.replace("R500x500", "R300x300"), valid)
+                    HLog.i("[AeonLab:Music] 卡片出站 type=media appId=$appId thumbBytes=${thumbData?.size ?: 0}")
+                    valid() && WeChatApis.interaction().media()?.shareMusicWithMetadata(
+                        talker, track.title, singer, track.landingUrl, track.playUrl,
+                        track.lyric.ifBlank { "[99:99.99]暂无歌词" }, albumUrl, thumbData, appId) == true
+                }
                 HLog.i("[AeonLab:Music] 微信卡片提交 accepted=$result（不代表远端已收取） landingHost=${runCatching { URL(track.landingUrl).host }.getOrDefault("")} audioHost=${runCatching { URL(track.playUrl).host }.getOrDefault("")}")
                 result
             } else false
@@ -104,6 +110,22 @@ internal class MusicService(context: Context, private val providers: NativeMusic
             }
             Result(sentCard, sentVoice, error)
         }.onFailure { logError("音乐处理异常", it) }.getOrElse { Result(error = "处理失败") }
+    }
+
+    internal fun musicCardXml(track: QQMusicTrack, singer: String, cover: String, appId: String): String {
+        fun xml(value: String) = value.filter { it >= ' ' && it != '\uFFFE' && it != '\uFFFF' || it in "\t\r\n" }
+            .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&apos;")
+        val image = xml(cover)
+        val artist = xml(singer)
+        return buildString {
+            append("<msg><appmsg appid=\"${xml(appId)}\" sdkver=\"0\">")
+            append("<title>${xml(track.title)}</title><des>$artist</des><action>view</action><type>76</type>")
+            append("<url>${xml(track.landingUrl.ifBlank { track.playUrl })}</url><dataurl>${xml(track.playUrl)}</dataurl>")
+            append("<thumburl>$image</thumburl><songalbumurl>$image</songalbumurl>")
+            append("<songlyric>${xml(track.lyric.ifBlank { "[99:99.99]暂无歌词" })}</songlyric>")
+            append("<musicShareItem><mvCoverUrl>$image</mvCoverUrl><mvSingerName>$artist</mvSingerName>")
+            append("<mid>getlinkmid_</mid></musicShareItem></appmsg></msg>")
+        }
     }
 
     fun sendGirlVoice(talker: String, keyword: String, valid: () -> Boolean): Result {

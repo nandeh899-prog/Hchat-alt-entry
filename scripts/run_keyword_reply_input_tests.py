@@ -20,14 +20,15 @@ object AeonLabStorage {
 }
 class Prefs {
  val values=mutableMapOf<String,String>()
- fun getString(k:String,d:String)=values[k]?:d
+ val all: Map<String,Any> get()=values
+ fun getString(k:String,d:String?)=values[k]?:d
  fun getBoolean(k:String,d:Boolean)=values[k]?.toBoolean()?:d
  fun edit()=this
  fun putString(k:String,v:String)=apply { values[k]=v }
  fun commit()=true
 }
 """)
-    sources=[base/'musicorder/QQMusicOrderSettings.kt',base/'musicorder/QQMusicOrderCommand.kt',base/'autoreply/XiaozhiQuestionAudio.kt',out/'Context.kt',out/'Storage.kt',ROOT/'scripts/tests/keyword_reply/InputRegression.kt']
+    sources=[base/'musicorder/MusicSourcePolicy.kt',base/'musicorder/QQMusicOrderSettings.kt',base/'musicorder/QQMusicOrderCommand.kt',base/'autoreply/XiaozhiQuestionAudio.kt',out/'Context.kt',out/'Storage.kt',ROOT/'scripts/tests/keyword_reply/InputRegression.kt']
     cp=':'.join(deps)
     subprocess.run(['java','-Xmx256m','-cp',':'.join(compiler),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',cp,'-d',str(out/'test.jar'),*map(str,sources)],check=True,timeout=120)
     subprocess.run(['java','-Xmx256m','-cp',str(out/'test.jar')+':'+cp,'com.aeonlab.toolkit.hooks.items.autoreply.InputRegressionKt'],check=True,timeout=30)

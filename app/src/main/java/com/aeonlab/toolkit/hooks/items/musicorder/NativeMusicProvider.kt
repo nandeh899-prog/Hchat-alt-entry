@@ -33,7 +33,10 @@ internal class NativeMusicProvider(
             if (custom.isNotBlank()) {
                 val root = JSONTokener(get(custom.replace("{keyword}", encode(keyword)))).nextValue()
                 fun field(name: String) = path(root, config.getProperty("api_${name}_path_$source", ""))
-                val title = field("name")
+                val rawTitle = field("name")
+                val numbered = MusicApiDiscovery.numberedTrack(rawTitle, keyword, custom)
+                if (numbered == null && "---" in rawTitle && '\n' in rawTitle) return null
+                val title = numbered?.first ?: rawTitle
                 var url = field("url")
                 var lyric = field("lyric")
                 if (url.isBlank() && config.getProperty("api_type_$source") == "二段式聚合详情型") {
@@ -60,7 +63,7 @@ internal class NativeMusicProvider(
                 val landing = field("landing").ifBlank { sibling("jumpurl", "jumpUrl", "songUrl", "webUrl", "link") }
                     .takeIf(::httpUrl).orEmpty().ifBlank { url }
                 val pic = field("pic").ifBlank { sibling("picurl", "picUrl", "cover", "coverUrl") }
-                val singer = field("singer").ifBlank { sibling("singers.0.name", "artists.0.name", "artist") }
+                val singer = numbered?.second ?: field("singer").ifBlank { sibling("singers.0.name", "artists.0.name", "artist") }
                 return track("custom:$source", title, singer, url, lyric, pic, landing)
             }
             val query = encode(keyword)
@@ -148,7 +151,7 @@ internal class NativeMusicProvider(
         if (id.isBlank()) return null
         val value = encode(id)
         val urls = when (source) {
-            "kuwo" -> listOf("http://music.nxinxz.com/kw.php?id=$value&level=standard&type=json", "https://musicapi.haitangw.net/music/kw.php?id=$value&level=standard&type=json", "https://kw-api.cenguigui.cn/?id=$value&type=song&level=standard&format=json")
+            "kuwo" -> listOf("https://music.nxinxz.com/kw.php?id=$value&level=standard&type=json", "https://musicapi.haitangw.net/music/kw.php?id=$value&level=standard&type=json", "https://kw-api.cenguigui.cn/?id=$value&type=song&level=standard&format=json")
             "kugou" -> listOf("http://175.27.166.236/kgqq/kg.php?type=json&id=$value&level=standard", "https://music-api2.cenguigui.cn/?kg=&id=$value&type=song&format=json&level=standard", "https://trackercdn.kugou.com/i/v2/?cdnBackup=1&behavior=download&pid=1&cmd=21&appid=1001&hash=$value&key=" + MessageDigest.getInstance("MD5").digest((id + "kgcloudv2").toByteArray()).joinToString("") { "%02x".format(it.toInt() and 255) })
             "netease" -> return "https://api.qijieya.cn/meting/?server=netease&type=url&id=$value" to ""
             else -> emptyList()
@@ -189,25 +192,41 @@ internal class NativeMusicProvider(
 
         internal fun getBounded(url: String, headers: Map<String, String>, valid: () -> Boolean): String {
             if (!valid() || !httpUrl(url)) return ""
-            val connection = URL(url).openConnection() as HttpURLConnection
-            return try {
-                connection.connectTimeout = 15_000
-                connection.readTimeout = 20_000
-                connection.setRequestProperty("User-Agent", "Mozilla/5.0")
-                headers.forEach { (key, value) -> connection.setRequestProperty(key, value) }
-                if (!valid() || connection.responseCode !in 200..299 || connection.contentLengthLong > 4 * 1024 * 1024) return ""
-                connection.inputStream.use { input ->
-                    val output = java.io.ByteArrayOutputStream()
-                    val buffer = ByteArray(8192)
-                    while (valid()) {
-                        val read = input.read(buffer)
-                        if (read < 0) return if (valid()) output.toString("UTF-8") else ""
-                        if (output.size() + read > 4 * 1024 * 1024) return ""
-                        output.write(buffer, 0, read)
+            var target = URL(MusicApiDiscovery.secureEndpoint(url))
+            for (hop in 0..3) {
+                if (!valid()) return ""
+                val connection = target.openConnection() as HttpURLConnection
+                try {
+                    connection.instanceFollowRedirects = false
+                    connection.connectTimeout = 15_000
+                    connection.readTimeout = 20_000
+                    connection.setRequestProperty("User-Agent", "Mozilla/5.0")
+                    headers.forEach { (key, value) -> connection.setRequestProperty(key, value) }
+                    val code = connection.responseCode
+                    if (code in listOf(301, 302, 303, 307, 308)) {
+                        val next = URL(target, connection.getHeaderField("Location") ?: return "")
+                        val upgrade = target.protocol == "http" && next.protocol == "https" &&
+                            target.port in listOf(-1, 80) && next.port in listOf(-1, 443)
+                        if (next.userInfo != null || !next.host.equals(target.host, true) ||
+                            !upgrade && (target.protocol != next.protocol || target.port != next.port)) return ""
+                        target = next
+                        continue
                     }
-                    ""
-                }
-            } finally { connection.disconnect() }
+                    if (!valid() || code !in 200..299 || connection.contentLengthLong > 4 * 1024 * 1024) return ""
+                    connection.inputStream.use { input ->
+                        val output = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(8192)
+                        while (valid()) {
+                            val read = input.read(buffer)
+                            if (read < 0) return if (valid()) output.toString("UTF-8") else ""
+                            if (output.size() + read > 4 * 1024 * 1024) return ""
+                            output.write(buffer, 0, read)
+                        }
+                        return ""
+                    }
+                } finally { connection.disconnect() }
+            }
+            return ""
         }
     }
 }

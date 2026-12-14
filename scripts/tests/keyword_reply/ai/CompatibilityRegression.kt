@@ -13,6 +13,7 @@ fun runCompatibilityRegression(): Int {
     val paths = Collections.synchronizedList(mutableListOf<String>())
     val bodies = Collections.synchronizedList(mutableListOf<JSONObject>())
     val auth = Collections.synchronizedList(mutableListOf<String>())
+    val releaseDone = java.util.concurrent.CountDownLatch(1)
     val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     val workers = Executors.newCachedThreadPool()
     server.executor = workers
@@ -40,7 +41,9 @@ fun runCompatibilityRegression(): Int {
                 ex.sendResponseHeaders(200, bytes.size.toLong()); ex.responseBody.use { it.write(bytes) }; ex.close(); return@createContext
             }
             val model = body.getString("model")
-            if (model == "reject-temperature" && body.has("temperature")) {
+            if (model == "hold-done" && !body.optBoolean("stream")) {
+                status = 400; "stream required"
+            } else if (model == "reject-temperature" && body.has("temperature")) {
                 status = 400; """{"error":{"message":"Unsupported parameter: temperature"}}"""
             } else if (model == "reject-other") { status = 400; "unsupported model" }
             else {
@@ -54,6 +57,14 @@ fun runCompatibilityRegression(): Int {
             }
         }
         val data = text.toByteArray()
+        if (status == 200 && bodies.lastOrNull()?.optString("model") == "hold-done") {
+            ex.sendResponseHeaders(200, 0)
+            ex.responseBody.use {
+                it.write(data); it.flush()
+                releaseDone.await(6, java.util.concurrent.TimeUnit.SECONDS)
+            }
+            ex.close(); return@createContext
+        }
         ex.sendResponseHeaders(status, data.size.toLong())
         ex.responseBody.use { it.write(data) }; ex.close()
     }
@@ -98,6 +109,14 @@ fun runCompatibilityRegression(): Int {
         val parts = bodies.last().getJSONArray("input").getJSONObject(1).getJSONArray("content")
         verify(parts.getJSONObject(0).getString("type") == "input_text" && parts.getJSONObject(1).getString("type") == "input_image" && parts.getJSONObject(1).getString("image_url") == image, "Responses image wire schema")
         for (stream in listOf(false, true)) verify(ask(responseCfg.copy(model = "responses-failed", stream = stream)).isEmpty(), "Responses failed or incomplete drops partial text")
+        val beforeStream = bodies.size
+        val done = workers.submit<String> {
+            AiReplyService.request("self", "keyword_chat_fallback", "room", cfg.copy(model = "hold-done"), "hello")
+        }
+        try {
+            verify(done.get(3, java.util.concurrent.TimeUnit.SECONDS) == "OK", "DONE returns before HTTP EOF")
+            verify(bodies.drop(beforeStream).map { it.optBoolean("stream") } == listOf(false, true), "keyword fallback switches format on rejection")
+        } finally { releaseDone.countDown() }
         val beforeIntent = bodies.size
         verify(AiReplyService.request("self", "keyword_music_intent", "room", cfg.copy(model = "reject-other"), "点歌").isEmpty() && bodies.size == beforeIntent + 1, "music intent failure never retries with streaming")
         val seen = paths.size

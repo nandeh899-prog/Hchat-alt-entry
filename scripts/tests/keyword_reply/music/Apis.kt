@@ -12,7 +12,12 @@ object WeChatApis {
   fun sender(): Sender? = Sender()
  }
  class Local { fun insertSystemMessage(talker: String, content: String, time: Long) {} }
- class Sender { fun sendQuote(talker: String, id: Long, text: String) = true; fun sendText(talker: String, text: String) = true }
+ var lastXml = ""
+ class Sender {
+  fun sendXml(talker: String, xml: String): Boolean {
+   lastXml = xml; cards++; duringCard(); return cardResult
+  }
+  fun sendQuote(talker: String, id: Long, text: String) = true; fun sendText(talker: String, text: String) = true }
  fun contact() = Contact()
  fun interaction() = Interaction()
  fun media(): Media? = Media()

@@ -41,7 +41,7 @@ fun runBotAiRegression(): Int {
         val input = KeywordReplyPolicy.Input("self", "room", "member", "#hello", true, false, false, false, true, "", 0, 0, "小明")
         val item = KeywordReplyBotDispatcher.Request(input, false, "hello", "成员甲: 你好")
         verify(ai.request(item) {true} == "回答", "real bot AI adapter response")
-        verify(bodies.size == 1 && bodies.last().optBoolean("stream"), "keyword uses one streaming request despite legacy nonstream profile")
+        verify(bodies.size == 1 && !bodies.last().optBoolean("stream"), "keyword chat respects nonstream profile")
         verify(paths.last() == "/custom/chat?test=1", "legacy exact URL path and query preserved")
         verify(bodies.last().getString("model") == "exact-model", "configured model preserved")
         var messages = bodies.last().getJSONArray("messages")

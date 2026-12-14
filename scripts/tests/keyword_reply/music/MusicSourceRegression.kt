@@ -70,6 +70,19 @@ fun runMusicSourceRegression(context: Context): Int {
     verify(kp.intentCommand("说明：```json\n{\"requested\":true,\"keyword\":\"晴天\"}\n```", false) == "点歌 晴天", "JSON action tolerates explanatory wrapper")
     verify(MusicKeyword.toolQuery("语音 Search music").isEmpty(), "tool argument placeholder rejected")
     val discovery = MusicApiDiscovery
+    val sample = """{"code":"200","name":"1. 破天荒---张芸京\n2. ---合唱\n3. 偏爱---半吨兄弟","url":"https://audio.test/a.aac"}"""
+    val yx = "http://www.yx520.ltd/API/kwyy/api.php?msg=偏爱&a=10&n=1"
+    val first = discovery.discover(yx, "", custom, request = { sample })
+    verify(first.template.startsWith("https://") && first.result.singer == "张芸京" && first.result.title == "偏爱", "numbered list respects n even when label is an album")
+    val savedList = discovery.configuration(custom, first.template, first.result)
+    val selected = NativeMusicProvider { _, _, _ -> sample }.search(custom, "偏爱", savedList)
+    verify(selected?.title == "偏爱" && selected.singer == "张芸京" && selected.playUrl.endsWith(".aac"), "list replay after save")
+    verify(discovery.inspect(sample, "偏爱", yx.dropLast(1) + "3").singer == "半吨兄弟", "explicit n=3")
+    verify(!discovery.inspect(sample, "偏爱", yx.dropLast(1) + "4").usable, "missing row rejected")
+    verify(!discovery.inspect(sample, "偏爱", "https://other.test/?n=1").usable, "unrelated result cannot borrow query title")
+    verify(discovery.templates("http://www.kuwo.cn/search/searchMusicBykeyWord?rn=1&all={keyword}", "偏爱").first().startsWith("https://"), "kuwo legacy example upgraded")
+    val variants = discovery.templates("https://example.test/?msg=偏爱", "偏爱")
+    verify(variants.any { "format=json" in it } && variants.any { "tpl=json" in it }, "JSON format probes")
     verify(discovery.testKeyword("https://api.test/music?msg=%E6%99%B4%E5%A4%A9&key=keep") == "晴天", "infer decoded keyword")
     verify(discovery.testKeyword("https://api.test/music") == "偏爱", "default probe keyword")
     verify(discovery.templates("https://api.test/music?msg=晴天&key=keep", "晴天").all { it.contains("key=keep") && it.contains("msg={keyword}") }, "preserve authentication and search field")
@@ -169,6 +182,17 @@ fun runMusicSourceRegression(context: Context): Int {
         hits.clear(); cards = Api.cards
         verify(service.send("chat", "self", "晴天", allowFallback = false).sent && hits == listOf("kuwo") && Api.cards == cards + 1, "custom source delivers music card without enum mapping")
         hits.clear(); cards = Api.cards
+        fun parseXml(text: String) = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(text.byteInputStream()).getElementsByTagName("appmsg").item(0) as org.w3c.dom.Element
+        val card = parseXml(Api.lastXml)
+        verify(card.getAttribute("appid") == "app" && card.getElementsByTagName("type").item(0).textContent == "76", "custom route keeps configured AppID")
+        verify(card.getElementsByTagName("dataurl").item(0).textContent == "https://audio.test/song.mp3", "play URL in custom card")
+        val cover = "https://img.test/a?x=1&y=2"
+        val special = QQMusicTrack("春&秋<歌>", "歌手", "mid", "https://a.test/play?a=b&c=d", "歌词]]>", cover, "https://a.test/view")
+        val escaped = parseXml(service.musicCardXml(special, "甲&乙", cover, "a\"b"))
+        verify(escaped.getAttribute("appid") == "a\"b" && escaped.getElementsByTagName("title").item(0).textContent == special.title, "XML escaped")
+        verify(listOf("thumburl", "songalbumurl", "mvCoverUrl").all { escaped.getElementsByTagName(it).item(0).textContent == cover }, "custom cover fields preserved")
+        verify(escaped.getElementsByTagName("mvSingerName").item(0).textContent == "甲&乙" && escaped.getElementsByTagName("songlyric").item(0).textContent == special.lyric, "artist and lyrics survive XML")
         val keywordMusic = com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyMusic(context, service, shared)
         val customRequest = kp.parse("点歌 晴天", shared)!!
         verify(customRequest.platforms.first() == custom, "keyword parser keeps custom first")

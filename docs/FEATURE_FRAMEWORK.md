@@ -2790,3 +2790,10 @@ LayoutListenerView   1240..2480,0-2772   (第 2 页)
 - 仅推送 fix/theme-710，1125 基线不变。提交 800c707（9 文件 +163/−67）；R8 构建 run 49107285630 #134 success，产物 6,538,283 字节，sha256 1b94f678…9a67cb，包名 com.aeonlab.toolkit.coexist，versionCode 1134 / versionName 5.5.103.1134-theme，V2 证书 87edd7…e0a8，ABI 仅 arm64-v8a，无 assets/keyword_reply/ 残留。
 - 仅对 user 999 覆盖安装：pm install -r --user 999 返回 Success，回读 versionCode=1134、ceDataInode=6307658 / deDataInode=6308747 保留，User 0/10/11/12 仍 installed=false。仅重启 user 999 微信（新 PID 27484/27503），u0/u10/u11 进程未触碰；LSPosed 日志确认 KeywordReply 原生链路 rules=4 bot=true、GroupAdmin 入口接入、Theme 挂载于 LauncherUI。
 - 真实接口嗅探后点歌、小智响应速度、语音指代及接收方标识均不能用离线测试替代验收；AppID 仍待接收端取证。
+
+### 第八轮点歌与普通对话（1134 回归修正）
+
+- 1134 普通 keyword_chat 现场四次空结果集中在 25/30 秒，另有独立的模型不支持 404。恢复通用读取 60 秒、单次调用 90 秒预算及按配置选择请求格式与回退。SSE 收到 [DONE] 即结束，Responses 仍要求完成事件。小智恢复长提问的配置语音输入与 60 秒窗口，保留完整点歌动作提前结束。小智实际故障仍需分开验证。
+- 自动识别与点歌共用有大小限制的 HTTP 请求，最多三次同源跳转或同主机 HTTP 升 HTTPS。已验证的 yx520 与酷我示例优先 HTTPS，保留 n 等参数并增加 tpl、format 候选。yx520 按 n 取对应歌手，专辑名与歌名不一致时用搜索词显示，不能据此保证音频内容完全匹配。
+- 更正第七轮对照结论。多音源插件还走 76 型 XML。新增自定义平台按该结构发送，沿用配置 AppID，保留播放地址、封面、歌手及歌词，内置平台仍用原媒体对象。提交成功与接收端显示分开验收。
+- JVM 检查共 810 项（音乐 217、QQ UIN 4、AI 110、关键词 454、小智输入 25），含 DONE 后连接保持、重定向、序号、XML 转义和封面字段。两个示例均通过真实响应回放与 Kotlin 联网检索，偏爱、搀扶均取得播放地址。待 user 999 真机验证普通对话、保存后点歌、接收端应用标识及封面。

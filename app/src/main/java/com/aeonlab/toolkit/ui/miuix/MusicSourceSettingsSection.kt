@@ -28,7 +28,7 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import java.net.URL
+import com.aeonlab.toolkit.hooks.items.musicorder.NativeMusicProvider
 
 /**
  * 音源与接口：自动识别接口参数与返回字段，预览接口真实返回，只有用户显式保存才写入配置。
@@ -198,30 +198,8 @@ private fun MusicPlatformApiEditor(sp: SharedPreferences, musicSource: String, o
                                 runCatching {
                                     val testJob = coroutineContext[kotlinx.coroutines.Job]
                                     fun request(url: String): String {
-                                        val connection = URL(url).openConnection() as java.net.HttpURLConnection
-                                        connection.connectTimeout = 8000
-                                        connection.readTimeout = 8000
-                                        connection.instanceFollowRedirects = true
-                                        return try {
-                                            val ok = connection.responseCode in 200..299
-                                            val stream = (if (ok) connection.inputStream else connection.errorStream)
-                                                ?: error("HTTP ${connection.responseCode}")
-                                            stream.bufferedReader(Charsets.UTF_8).use { reader ->
-                                                val body = buildString {
-                                                    val buffer = CharArray(8192)
-                                                    while (true) {
-                                                        val count = reader.read(buffer)
-                                                        if (count < 0) break
-                                                        require(length + count <= 2_000_000) { "接口返回过大" }
-                                                        append(buffer, 0, count)
-                                                    }
-                                                }
-                                                require(ok) { "接口请求失败：HTTP ${connection.responseCode}" }
-                                                body
-                                            }
-                                        } finally {
-                                            connection.disconnect()
-                                        }
+                                        return NativeMusicProvider.getBounded(url, emptyMap()) { testJob?.isActive != false }
+                                            .ifBlank { error("音源未返回有效内容，请检查链接或稍后重试") }
                                     }
                                     MusicApiDiscovery.discover(testedLink, testedKeyword, testedSource, testedDetail,
                                         request = ::request, valid = { testJob?.isActive != false })

@@ -27,7 +27,7 @@ internal object MusicApiDiscovery {
     }
     /** 保留已有认证/平台参数；缺参数时才补常见搜索与选曲组合。 */
     fun templates(raw: String, keyword: String): List<String> {
-        val input = raw.trim().substringBefore('#')
+        val input = secureEndpoint(raw.trim().substringBefore('#'))
         require(http(input.replace("{keyword}", "test"))) { "请粘贴完整的 http 或 https 请求地址" }
         val params = parameters(input)
         require(params.none { (key, value) -> key.lowercase() in listOf("url", "link") && http(value) }) {
@@ -45,7 +45,8 @@ internal object MusicApiDiscovery {
         if (search != null) {
             val normalized = params.map { if (it.first == search.first) it.first to "{keyword}" else it }
             result += rebuild(normalized)
-            for (extra in listOf(listOf("n" to "1"), listOf("n" to "1", "br" to "1"), listOf("a" to "10", "n" to "1"), listOf("type" to "json", "n" to "1"))) {
+            for (extra in listOf(listOf("n" to "1"), listOf("n" to "1", "br" to "1"), listOf("a" to "10", "n" to "1"), listOf("type" to "json", "n" to "1"),
+                listOf("format" to "json", "n" to "1"), listOf("tpl" to "json", "n" to "1"))) {
                 // 不覆盖用户示例里的已有参数。
                 result += rebuild(normalized + extra.filter { add -> normalized.none { it.first == add.first } })
             }
@@ -101,7 +102,7 @@ internal object MusicApiDiscovery {
             attempts++
             try {
                 val body = get(candidate.replace("{keyword}", encode(testWord)))
-                val result = inspect(body, testWord)
+                val result = inspect(body, testWord, candidate)
                 if (!result.usable) { lastError = result.error; continue }
                 var detail: DetailResult? = null
                 if (result.audio.isBlank()) {
@@ -142,8 +143,43 @@ internal object MusicApiDiscovery {
         require(found == 1) { "未能唯一识别歌名参数，请使用包含测试歌名的完整链接，或将参数值改为 {$placeholder}" }
         return "$base?$replaced"
     }
+    // 两条已实测支持 HTTPS 的旧示例，保留端口、路径与用户参数的语义。
+    internal fun secureEndpoint(raw: String): String {
+        if (!raw.startsWith("http://", true)) return raw
+        val url = runCatching { URL(raw) }.getOrNull() ?: return raw
+        if (url.port != -1 || url.userInfo != null) return raw
+        return when (url.host.lowercase() to url.path) {
+            "www.kuwo.cn" to "/search/searchMusicBykeyWord", "www.yx520.ltd" to "/API/kwyy/api.php" ->
+                "https:" + raw.substringAfter(':')
+            else -> raw
+        }
+    }
+
+    // yx520 的 name 是“专辑---歌手”列表，唯一播放链接取决于 n。不能跨行找同名歌手。
+    internal fun numberedTrack(text: String, keyword: String, template: String): Pair<String, String>? {
+        if (text.length !in 6..16384 || "---" !in text || keyword.isBlank()) return null
+        val selected = parameters(template).firstOrNull { it.first == "n" }?.second ?: "1"
+        val index = selected.toIntOrNull()?.takeIf { it in 1..999 } ?: return null
+        val row = Regex("""\s*(\d{1,3})[.、]\s*(.*?)---(.+?)\s*""")
+        val lines = text.lineSequence().filter(String::isNotBlank).take(101).toList()
+        if (lines.size !in 1..100) return null
+        val entries = lines.map { row.matchEntire(it)?.groupValues ?: return null }
+        val entry = entries.singleOrNull { it[1].toInt() == index } ?: return null
+        val artist = entry[3].trim().takeIf { it.length in 1..100 && !http(it) } ?: return null
+        val label = entry[2].trim()
+        val yx = runCatching { URL(template) }.getOrNull()?.let {
+            it.host.lowercase() in setOf("yx520.ltd", "www.yx520.ltd") && it.path == "/API/kwyy/api.php"
+        } == true
+        val title = when {
+            label.length <= 120 && label.contains(keyword, ignoreCase = true) -> label
+            yx -> keyword.trim()
+            else -> return null
+        }
+        return title to artist
+    }
+
     /** 插件同款展平/评分；数组索引必须相同，禁止把两首歌的字段拼在一起。 */
-    fun inspect(body: String, keyword: String): Result {
+    fun inspect(body: String, keyword: String, template: String = ""): Result {
         fun failure(message: String) = Result(emptyMap(), "", "", "", "", message)
         val root = runCatching { JSONTokener(body).nextValue() }.getOrNull()
             ?: return failure("返回内容不是有效 JSON")
@@ -176,6 +212,15 @@ internal object MusicApiDiscovery {
             !Regex("(?i)\\.(jpg|jpeg|png|webp|gif)([?#]|$)").containsMatchIn(leaf.text) &&
             (Regex("(?i)\\.(mp3|flac|m4a|aac|ogg|wav|m3u8)([?#]|$)").containsMatchIn(leaf.text) ||
                 Regex("url|play|audio|music|src").containsMatchIn(leaf.key))
+        if (root is JSONObject) {
+            val item = numberedTrack(root.optString("name"), keyword, template)
+            val url = leaves.firstOrNull { it.path == "url" && audio(it) }
+            if (item != null && url != null) {
+                val fields = linkedMapOf("name" to "name", "url" to "url")
+                leaves.firstOrNull { it.path in setOf("pic", "cover", "image") && http(it.text) }?.let { fields["pic"] = it.path }
+                return Result(fields, item.first, item.second, url.text, "")
+            }
+        }
         val titles = leaves.mapNotNull { leaf ->
             val text = leaf.text
             if (text.isBlank() || http(text) || songList(text) || text.length > 120 ||

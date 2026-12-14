@@ -18,9 +18,6 @@ internal object AiReplyService {
     private const val MAX_MODELS = 500
     private val httpClient = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS).callTimeout(90, TimeUnit.SECONDS).build()
-    // Interactive keyword requests get one bounded attempt; a timeout must not start another 90s call.
-    private val keywordClient = httpClient.newBuilder().connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS).callTimeout(30, TimeUnit.SECONDS).build()
     private data class AiMessage(val role: String, val content: String, val images: List<String> = emptyList())
     private val histories = ConcurrentHashMap<String, MutableList<AiMessage>>()
     private val epoch = AtomicLong()
@@ -65,9 +62,8 @@ internal object AiReplyService {
             }
             val started = System.nanoTime()
             val keywordRequest = purpose.startsWith("keyword_")
-            val answer = (if (keywordRequest) {
-                // 机器人单次流式请求，避免非流式首包超时后再次请求积压队列。
-                callAiStream(config, request, current, keywordClient).orEmpty()
+            val answer = (if (purpose == "keyword_music_intent") {
+                callAiOnce(config, request, current)
             } else if (config.stream) {
                 callAiStream(config, request, current) ?: if (current()) callAiOnce(config, request, current) else null
             } else {
@@ -123,11 +119,11 @@ internal object AiReplyService {
         }.onFailure { HLog.e("[AeonLab:AiReply] 模型列表请求失败", it) }.getOrDefault(emptyList())
     }
 
-    private fun callAiOnce(config: AutoReplyAiConfig, history: List<AiMessage>, valid: () -> Boolean = { true }, client: OkHttpClient = httpClient): String? {
+    private fun callAiOnce(config: AutoReplyAiConfig, history: List<AiMessage>, valid: () -> Boolean = { true }): String? {
         if (!valid()) return null
         return runCatching {
             val body = aiRequestBody(config, history, false)
-            val response = executeAiRequest(config, body, valid, client)
+            val response = executeAiRequest(config, body, valid)
             response.use {
                 val text = readResponseText(it)
                 if (!it.isSuccessful) { logHttpFailure(it.code, text, config.apiKey); return@runCatching null }
@@ -139,11 +135,11 @@ internal object AiReplyService {
         }.onFailure { HLog.e("[AeonLab:AiReply] 智聊传输失败", it) }.getOrNull()
     }
 
-    private fun callAiStream(config: AutoReplyAiConfig, history: List<AiMessage>, valid: () -> Boolean = { true }, client: OkHttpClient = httpClient): String? {
+    private fun callAiStream(config: AutoReplyAiConfig, history: List<AiMessage>, valid: () -> Boolean = { true }): String? {
         if (!valid()) return null
         return runCatching {
             val body = aiRequestBody(config, history, true)
-            val response = executeAiRequest(config, body, valid, client)
+            val response = executeAiRequest(config, body, valid)
             response.use {
                 if (!valid()) return@runCatching null
                 if (!it.isSuccessful) { logHttpFailure(it.code, it.peekBody(4096).string(), config.apiKey); return@runCatching null }
@@ -155,7 +151,8 @@ internal object AiReplyService {
                         if (!valid()) return@runCatching null
                         val line = reader.readLine() ?: break
                         val data = line.trim().removePrefix("data:").trim()
-                        if (data.isBlank() || data == line.trim() || data == "[DONE]") continue
+                        if (data.isBlank() || data == line.trim()) continue
+                        if (data == "[DONE]") break
                         val obj = runCatching { JSONObject(data) }.getOrNull() ?: continue
                         if (responses) {
                             when (obj.optString("type")) {
@@ -186,8 +183,8 @@ internal object AiReplyService {
         }.onFailure { HLog.e("[AeonLab:AiReply] 智聊传输失败", it) }.getOrNull()
     }
 
-    private fun executeAiRequest(config: AutoReplyAiConfig, body: JSONObject, valid: () -> Boolean, client: OkHttpClient): okhttp3.Response {
-        fun execute() = client.newCall(Request.Builder().url(finalAiUrl(config))
+    private fun executeAiRequest(config: AutoReplyAiConfig, body: JSONObject, valid: () -> Boolean): okhttp3.Response {
+        fun execute() = httpClient.newCall(Request.Builder().url(finalAiUrl(config))
             .header("Content-Type", "application/json").header("Authorization", "Bearer ${config.apiKey}")
             .post(body.toString().toRequestBody("application/json".toMediaType())).build()).execute()
         val response = execute()
