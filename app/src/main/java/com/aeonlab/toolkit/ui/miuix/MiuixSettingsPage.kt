@@ -23592,6 +23592,18 @@ private fun TextVoiceMiuixPage(
     onBack: () -> Unit
 ) {
     val sp = remember { AeonLabStorage.preferences(context, TextVoiceSettings.PREFS_NAME) }
+    var cloudModel by remember {
+        mutableStateOf(com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplySettingsModel(
+            com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyLegacyConfig.convert(java.util.Properties().apply {
+                sp.all.forEach { (key, value) -> if (key.startsWith("rai_tts_")) setProperty(key, value.toString()) }
+            })))
+    }
+    val cloudChanged: () -> Unit = {
+        sp.edit().also { editor -> cloudModel.raw.keys().forEach { key ->
+            if (key.startsWith("rai_tts_")) editor.putString(key, cloudModel.raw.getString(key))
+        } }.apply()
+        cloudModel = com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplySettingsModel(cloudModel.toJson())
+    }
     var route by remember { mutableStateOf<TextVoiceRoute>(TextVoiceRoute.Main) }
     var selectedVoice by remember {
         mutableStateOf(TextVoiceSettings.selectedVoiceKey(context))
@@ -23617,6 +23629,8 @@ private fun TextVoiceMiuixPage(
                 selectedVoice = selectedVoice,
                 selectedEngine = selectedEngine,
                 selectedTtsVoice = selectedTtsVoice,
+                cloudModel = cloudModel,
+                onCloudChanged = cloudChanged,
                 onBack = onBack,
                 onPickVoice = { route = TextVoiceRoute.VoicePicker },
                 onEngineChanged = { value ->
@@ -23632,7 +23646,9 @@ private fun TextVoiceMiuixPage(
                     sp.edit().putString(TextVoiceSettings.KEY_TTS_VOICE, value).apply()
                 }
             )
-            TextVoiceRoute.VoicePicker -> OptionPickerPage(
+            TextVoiceRoute.VoicePicker -> if (selectedEngine in com.aeonlab.toolkit.hooks.items.textvoice.TextVoiceCloudPolicy.engines) {
+                KeywordReplyVoicePickerPage(cloudModel, selectedEngine, cloudChanged) { route = TextVoiceRoute.Main }
+            } else OptionPickerPage(
                 request = OptionPickerRequest(
                     title = "选择在线语音",
                     options = TextVoiceSettings.voiceOptions.mapIndexed { index, option ->
@@ -23662,6 +23678,8 @@ private fun TextVoiceMainPage(
     selectedVoice: String,
     selectedEngine: String,
     selectedTtsVoice: String,
+    cloudModel: com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplySettingsModel,
+    onCloudChanged: () -> Unit,
     onBack: () -> Unit,
     onPickVoice: () -> Unit,
     onEngineChanged: (String) -> Unit,
@@ -23674,6 +23692,9 @@ private fun TextVoiceMainPage(
     val engineOptions = remember(installedTtsEngines, selectedEngine) {
         buildList {
             add(PopupChoice("在线语音", TextVoiceSettings.ENGINE_ONLINE))
+            add(PopupChoice("悟声", "wusheng"))
+            add(PopupChoice("轩心云", "fa"))
+            add(PopupChoice("微软 Edge TTS", "ms"))
             add(PopupChoice("跟随系统默认 TTS", TextVoiceSettings.ENGINE_TTS_PREFIX))
             installedTtsEngines.forEach { option ->
                 add(PopupChoice(option.label, TextVoiceSettings.ENGINE_TTS_PREFIX + option.packageName))
@@ -23785,13 +23806,15 @@ private fun TextVoiceMainPage(
                         InsetDivider()
                         PopupChoiceRow(
                             title = "转换引擎",
-                            summary = "选择在线语音或设备上已安装的 TTS 引擎",
+                            summary = "在线语音、悟声、轩心云、微软或设备 TTS",
                             options = engineOptions,
                             currentValue = selectedEngine,
                             onValueChanged = onEngineChanged
                         )
                         InsetDivider()
-                        if (TextVoiceSettings.isTtsEngine(selectedEngine)) {
+                        if (selectedEngine in com.aeonlab.toolkit.hooks.items.textvoice.TextVoiceCloudPolicy.engines) {
+                            TextVoiceCloudSettingsRows(cloudModel, selectedEngine, onCloudChanged, onPickVoice)
+                        } else if (TextVoiceSettings.isTtsEngine(selectedEngine)) {
                             PopupChoiceRow(
                                 title = "TTS 角色",
                                 summary = when {
@@ -23815,6 +23838,7 @@ private fun TextVoiceMainPage(
                             )
                         }
                         InsetDivider()
+                        if (selectedEngine !in com.aeonlab.toolkit.hooks.items.textvoice.TextVoiceCloudPolicy.engines)
                         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
                             Text(
                                 text = "语速 ${String.format(Locale.ROOT, "%.1f", speechRate)}x",
@@ -43747,11 +43771,15 @@ internal fun PickerSectionHeader(
 
 @Composable
 internal fun ActionRow(title: String, summary: String, onClick: () -> Unit) {
-    SelectRow(title = title, summary = summary, onClick = onClick)
+    ActionRow(title, summary, true, onClick)
+}
+@Composable
+internal fun ActionRow(title: String, summary: String, showArrow: Boolean, onClick: () -> Unit) {
+    SelectRow(title = title, summary = summary, showArrow = showArrow, onClick = onClick)
 }
 
 @Composable
-private fun SelectRow(title: String, summary: String, onClick: () -> Unit) {
+private fun SelectRow(title: String, summary: String, showArrow: Boolean = true, onClick: () -> Unit) {
     var pressed by remember { mutableStateOf(false) }
     val pressFeedbackColor = rememberPressFeedbackColor(pressed)
     Row(
@@ -43771,7 +43799,7 @@ private fun SelectRow(title: String, summary: String, onClick: () -> Unit) {
                 Text(text = summary, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, fontSize = 12.sp)
             }
         }
-        Text(text = "›", color = MiuixTheme.colorScheme.onSurfaceVariantSummary, fontSize = 22.sp)
+        if (showArrow) Text(text = "›", color = MiuixTheme.colorScheme.onSurfaceVariantSummary, fontSize = 22.sp)
     }
 }
 

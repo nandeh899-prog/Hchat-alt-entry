@@ -15,7 +15,7 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 internal fun KeywordReplyConfigMainPage(
     model: KeywordReplySettingsModel, listState: LazyListState, status: String, busy: Boolean,
     onChanged: () -> Unit, onSave: () -> Unit, onBack: () -> Unit,
-    onRule: (Int) -> Unit, onPick: (String) -> Unit
+    onRule: (Int) -> Unit, onTransfer: () -> Unit, onPick: (String) -> Unit
 ) {
     val scroll = MiuixScrollBehavior()
     PageScaffold(title = "规则", largeTitle = "规则", scrollBehavior = scroll,
@@ -71,6 +71,7 @@ internal fun KeywordReplyConfigMainPage(
                 }
             } }
             item { SmallTitle(text = "规则（${model.ruleCount()}）") }
+            item { SettingsCard { ActionRow("导入导出规则", "JSON 文件或剪贴板，导入后追加规则") { onTransfer() } } }
             items(model.ruleCount(), key = { model.rule(it).getString("id") }) { index ->
                 val rule = model.rule(index)
                 SettingsCard { ActionRow(rule.optString("name"), listOf(rule.optString("keyword").ifBlank { "未设置关键词" },

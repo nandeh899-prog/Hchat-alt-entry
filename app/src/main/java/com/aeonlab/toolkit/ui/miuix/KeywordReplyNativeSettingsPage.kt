@@ -10,7 +10,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private enum class KeywordConfigRoute(val depth: Int) {
-    MAIN(0), RULE(1), BOT(0), STEP(2), CATEGORY(1), VOICES(2), PROFILES(1), PROFILE(2), CONTACTS(3), FAVORITE(3), FILE(3), EMOJI(3)
+    MAIN(0), RULE(1), TRANSFER(1), SINGLE_TRANSFER(2), BOT(0), STEP(2), CATEGORY(1), VOICES(2), PROFILES(1), PROFILE(2), CONTACTS(3), FAVORITE(3), FILE(3), EMOJI(3)
 }
 
 /** 草稿与持久化分离。IO 生命周期绑定页面；保存期间的新编辑不会被旧保存结果覆盖。 */
@@ -28,6 +28,7 @@ internal fun KeywordReplyNativeSettingsPage(
     var route by remember { mutableStateOf(if (startWithBot) KeywordConfigRoute.BOT else KeywordConfigRoute.MAIN) }
     var pickerBack by remember { mutableStateOf(KeywordConfigRoute.MAIN) }
     var ruleIndex by remember { mutableStateOf(0) }
+    var transferIndex by remember { mutableStateOf<Int?>(null) }
     var stepIndex by remember { mutableStateOf(0) }
     var pickField by remember { mutableStateOf("") }
     var profileName by remember { mutableStateOf("") }
@@ -81,13 +82,15 @@ internal fun KeywordReplyNativeSettingsPage(
         when (current) {
             KeywordConfigRoute.MAIN -> KeywordReplyConfigMainPage(draft, mainList, status, busy,
                 changed, save, onBack, { ruleIndex = it; route = KeywordConfigRoute.RULE },
+                { transferIndex = null; route = KeywordConfigRoute.TRANSFER },
                 { field ->
                     pickField = field; pickerBack = KeywordConfigRoute.MAIN; route = KeywordConfigRoute.CONTACTS
                 })
+            KeywordConfigRoute.TRANSFER, KeywordConfigRoute.SINGLE_TRANSFER -> KeywordReplyRuleTransferPage(draft, transferIndex, changed) { route = if (transferIndex == null) KeywordConfigRoute.MAIN else KeywordConfigRoute.RULE }
             KeywordConfigRoute.RULE -> KeywordReplyRuleEditorPage(draft, ruleIndex, changed,
                 { route = KeywordConfigRoute.MAIN }, { stepIndex = it; route = KeywordConfigRoute.STEP }, {
                     draft.removeRule(ruleIndex); changed(); route = KeywordConfigRoute.MAIN
-                })
+                }, { transferIndex = ruleIndex; route = KeywordConfigRoute.SINGLE_TRANSFER })
             KeywordConfigRoute.STEP -> KeywordReplyStepEditorPage(draft, ruleIndex, stepIndex, changed,
                 { route = KeywordConfigRoute.RULE }, {
                     draft.removeStep(ruleIndex, stepIndex); changed(); route = KeywordConfigRoute.RULE

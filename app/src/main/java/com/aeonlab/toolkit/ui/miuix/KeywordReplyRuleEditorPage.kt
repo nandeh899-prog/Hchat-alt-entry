@@ -20,7 +20,8 @@ internal fun KeywordReplyRuleEditorPage(
     onChanged: () -> Unit,
     onBack: () -> Unit,
     onOpenStep: (Int) -> Unit,
-    onRemove: () -> Unit
+    onRemove: () -> Unit,
+    onTransfer: () -> Unit
 ) {
     val scroll = MiuixScrollBehavior()
     val listState = rememberLazyListState()
@@ -46,11 +47,11 @@ internal fun KeywordReplyRuleEditorPage(
                     model.setRuleText(index, "name", it); onChanged()
                 }
                 InsetDivider()
-                InputRow("关键词", "多个关键词用英文逗号分隔", rule.optString("keyword")) {
+                InputRow("关键词", if (rule.optInt("matchType") == 2) "多个表达式用顶层英文逗号分隔；量词如 {1,3} 会完整保留" else "多个关键词用英文逗号分隔，命中任一个即可", rule.optString("keyword")) {
                     model.setRuleText(index, "keyword", it); onChanged()
                 }
                 InsetDivider()
-                PopupChoiceRow(title = "匹配方式", summary = "全匹配要求消息正文与关键词相同",
+                PopupChoiceRow(title = "匹配方式", summary = listOf("正文包含任一关键词即可，区分大小写", "忽略首尾空白和开头艾特后，正文须与任一关键词完全相同", "表达式命中正文任意位置即可；用 ^ 和 $ 限定整句", "不检查关键词，仍遵守排除词、权限与冷却")[rule.optInt("matchType", 0).coerceIn(0, 3)],
                     options = listOf("包含匹配", "全匹配", "正则匹配", "任意消息").mapIndexed { i, label -> PopupChoice(label, i.toString()) },
                     currentValue = rule.optInt("matchType", 0).toString(),
                     onValueChanged = { model.setRuleMatchType(index, it.toInt()); onChanged() })
@@ -59,7 +60,7 @@ internal fun KeywordReplyRuleEditorPage(
                     model.setRuleText(index, "excludedKeywords", it); onChanged()
                 }
                 InsetDivider()
-                SwitchRow(rule.optBoolean("legacyWordBoundary", false), "按词边界匹配", "关键词两侧须为边界或空白、标点") {
+                SwitchRow(rule.optBoolean("legacyWordBoundary", false), "按词边界匹配", "仅包含匹配生效；关键词两侧须为句首尾、空白或标点") {
                     model.setRuleWordBoundary(index, it); onChanged()
                 }
                 InsetDivider()
@@ -67,6 +68,7 @@ internal fun KeywordReplyRuleEditorPage(
                     it.toLongOrNull()?.let { seconds -> model.setRuleCooldown(index, seconds); onChanged() }
                 }
             } }
+            item { SettingsCard { ActionRow("导出当前规则", "保存为 JSON 文件或复制到剪贴板") { onTransfer() } } }
             item { SmallTitle(text = "回复内容") }
             items(model.stepCount(index)) { stepIndex ->
                 val step = model.step(index, stepIndex)

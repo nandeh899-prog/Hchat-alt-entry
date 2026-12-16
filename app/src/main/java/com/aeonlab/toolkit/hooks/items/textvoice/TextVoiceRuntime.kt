@@ -43,7 +43,8 @@ internal class TextVoiceRuntime(
         val voiceId: String,
         val ttsVoice: String,
         val speechRate: Float,
-        val english: Boolean
+        val english: Boolean,
+        val cloudFields: java.util.Properties
     ) {
         val usesTts: Boolean get() = TextVoiceSettings.isTtsEngine(engine)
     }
@@ -440,11 +441,23 @@ internal class TextVoiceRuntime(
                 TextVoiceSettings.DEFAULT_TTS_VOICE
             ).orEmpty(),
             speechRate = TextVoiceSettings.selectedSpeechRate(context.hostContext()),
-            english = mode == SendMode.ENGLISH
+            english = mode == SendMode.ENGLISH,
+            cloudFields = java.util.Properties().apply {
+                prefs.all.forEach { (key, value) -> if (key.startsWith("rai_tts_")) setProperty(key, value.toString()) }
+            }
         )
     }
 
     private fun synthesize(text: String, config: SynthesisConfig, file: File): File {
+        if (config.engine in TextVoiceCloudPolicy.engines) {
+            val plan = TextVoiceCloudPolicy.plan(config.engine, config.cloudFields, config.english) ?: error("语音引擎无效")
+            val tts = com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyTts(context.hostContext(), plan)
+            val result = tts.synthesize(text, { active.get() && !Thread.currentThread().isInterrupted }, preserveText = true)
+                ?: error(tts.failureMessage.ifBlank { "语音合成失败，请检查密钥、音色与网络" })
+            try { result.copyTo(file, overwrite = true) }
+            finally { result.delete(); result.parentFile?.delete() }
+            return file
+        }
         return if (config.usesTts) {
             ttsSynthesizer.synthesize(
                 text,

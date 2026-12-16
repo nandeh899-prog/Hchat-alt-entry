@@ -31,21 +31,45 @@ internal object KeywordReplyPolicy {
 
     fun matches(rule: JSONObject, content: String, selfNames: List<String> = emptyList()): Boolean {
         if (!rule.optBoolean("enabled", true)) return false
-        val keywords = rule.optString("keyword", "").split(',').map(String::trim).filter(String::isNotEmpty)
+        val keywords = keywords(rule.optString("keyword", ""), rule.optInt("matchType", 0) == 2)
         val plain = stripAtPrefix(content, selfNames)
         val excluded = rule.optString("excludedKeywords", "").split(',').map(String::trim).filter(String::isNotEmpty)
         if (excluded.any { plain.contains(it) }) return false
         when (rule.optInt("matchType", 0)) {
-            1 -> return keywords.any { it == content.trim() || it == plain }
+            1 -> return keywords.any { it == plain }
             2 -> return keywords.any { keyword -> runCatching { Regex(keyword).containsMatchIn(plain) }.getOrDefault(false) }
             3 -> return true
         }
         if (keywords.isEmpty()) return false
-        if (!rule.optBoolean("legacyWordBoundary", false)) return keywords.any { content.contains(it) || plain.contains(it) }
+        if (!rule.optBoolean("legacyWordBoundary", false)) return keywords.any { plain.contains(it) }
         return keywords.any { keyword ->
-            val pattern = Pattern.compile("(?<=^|[\\s\\p{Punct}\\u00A0\\u2005])" + Pattern.quote(keyword) + "(?=$|[\\s\\p{Punct}\\u00A0\\u2005])")
-            pattern.matcher(content).find() || pattern.matcher(plain).find()
+            val pattern = Pattern.compile("(?<=^|[\\s\\p{P}\\p{S}\\u00A0\\u2005])" + Pattern.quote(keyword) + "(?=$|[\\s\\p{P}\\p{S}\\u00A0\\u2005])")
+            pattern.matcher(plain).find()
         }
+    }
+
+    /** 正则只在顶层英文逗号处拆分，保留量词、字符组、分组与转义逗号。 */
+    internal fun keywords(value: String, regex: Boolean): List<String> {
+        if (!regex) return value.split(',').map(String::trim).filter(String::isNotEmpty)
+        val result = ArrayList<String>()
+        var start = 0; var escaped = false; var square = 0; var brace = 0; var paren = 0
+        value.forEachIndexed { index, c ->
+            if (escaped) escaped = false
+            else when (c) {
+                '\\' -> escaped = true
+                '[' -> square++
+                ']' -> square = (square - 1).coerceAtLeast(0)
+                '{' -> if (square == 0) brace++
+                '}' -> if (square == 0) brace = (brace - 1).coerceAtLeast(0)
+                '(' -> if (square == 0) paren++
+                ')' -> if (square == 0) paren = (paren - 1).coerceAtLeast(0)
+                ',' -> if (square == 0 && brace == 0 && paren == 0) {
+                    result += value.substring(start, index).trim(); start = index + 1
+                }
+            }
+        }
+        result += value.substring(start).trim()
+        return result.filter(String::isNotEmpty)
     }
 
     fun stripAtPrefix(content: String, selfNames: List<String>): String {

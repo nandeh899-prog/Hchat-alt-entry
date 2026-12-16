@@ -131,6 +131,7 @@ fun main() {
         verify(KeywordReplyConfigMigration.prepare(legacy, destination).isFailure, "oversized input rejected before allocation")
         verify(destination.listFiles()!!.none { it.name.endsWith(".tmp") }, "oversized failure leaves no temporary file")
     } finally { root.deleteRecursively() }
+    checks += runMatchTransferCloudRegression()
     checks += runAiImportRegression()
     checks += runRuleEngineRegression()
     checks += runIngressRegression()
