@@ -61,6 +61,7 @@ import com.aeonlab.toolkit.dexkit.DexBridgeHolder;
 import com.aeonlab.toolkit.event.EventBus;
 import com.aeonlab.toolkit.ui.UIRegistry;
 import com.aeonlab.toolkit.utils.HLog;
+import com.aeonlab.toolkit.hooks.items.secretfriend.SecretFriendGesture;
 
 import org.luckypray.dexkit.DexKitBridge;
 
@@ -161,6 +162,11 @@ public class ModuleEntry {
                                 FloatingShortcutRuntime.INSTANCE.install(app);
                             } catch (Throwable e) {
                                 HLog.e(TAG + " 悬浮快捷菜单早期安装失败", e);
+                            }
+                            try {
+                                SecretFriendGesture.installEarly(app, resolveHostClassLoader(app, lpparam));
+                            } catch (Throwable e) {
+                                HLog.e(TAG + " 密友三击标题早期安装失败", e);
                             }
                         }
                         installCustomBottomBarEarly(app, resolveHostClassLoader(app, lpparam));
