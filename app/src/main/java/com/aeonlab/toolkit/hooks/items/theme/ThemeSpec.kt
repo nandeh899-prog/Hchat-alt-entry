@@ -36,14 +36,17 @@ object ThemeSpec {
         data class Success(
             val snapshot: ThemeSnapshot,
             val applied: List<String>,
-            val warnings: List<String>
+            val warnings: List<String>,
+            val appearance: String? = null
         ) : ImportOutcome()
 
         data class Failure(val reason: String) : ImportOutcome()
     }
 
     fun exportJson(context: Context): String {
-        val snapshot = ThemeSettings.snapshot(context)
+        val snapshot = ThemeSettings.snapshot(context).copy(
+            roundAvatar = com.aeonlab.toolkit.hooks.items.roundavatar.RoundAvatarSettings.enabled(context)
+        )
         val root = JSONObject()
         root.put("format", FORMAT)
         root.put("schemaVersion", SCHEMA_VERSION)
@@ -67,6 +70,7 @@ object ThemeSpec {
         root.put("items", itemsToJson(snapshot))
         root.put("mdwechat", mdwechatBlock(snapshot))
         root.put("weixin", weixinBlock(snapshot))
+        root.put("appearance", ThemeAppearance.export(context))
         return root.toString(2)
     }
 
@@ -91,7 +95,8 @@ object ThemeSpec {
         return when (val parsed = parseJson(context, text)) {
             is ImportOutcome.Success -> {
                 ThemeSettings.write(context, keepingPageSwitches(context, parsed.snapshot.copy(enabled = true)))
-                ThemeSync.applyRoundAvatar(context, parsed.snapshot.roundAvatar)
+                if (parsed.appearance == null) ThemeSync.applyRoundAvatar(context, parsed.snapshot.roundAvatar)
+                ThemeAppearance.apply(context, parsed.appearance)
                 parsed
             }
 
@@ -124,11 +129,19 @@ object ThemeSpec {
         val items = root.optJSONObject("items")
             ?: return ImportOutcome.Failure("主题文件缺少 items 节点，没有可导入的主题项")
         val warnings = ArrayList<String>()
+        val appearance = root.optJSONObject("appearance")?.let { block ->
+            runCatching { ThemeAppearance.validate(block) }.getOrElse {
+                return ImportOutcome.Failure("外观配置无效：${it.message ?: it.javaClass.simpleName}")
+            }
+            block.toString()
+        }
         val snapshot = itemsFromJson(context, items, root, warnings)
-        if (snapshot.isEmpty()) {
+        if (snapshot.isEmpty() && appearance == null) {
             return ImportOutcome.Failure("主题文件里没有可导入的主题项（所有字段都是空值）")
         }
-        return ImportOutcome.Success(snapshot.copy(enabled = true), describeApplied(snapshot), warnings)
+        val applied = describeApplied(snapshot).toMutableList()
+        if (appearance != null) applied.add("聊天与文字外观")
+        return ImportOutcome.Success(snapshot.copy(enabled = true), applied, warnings, appearance)
     }
 
     /**
@@ -169,6 +182,7 @@ object ThemeSpec {
         }
         val warnings = ArrayList<String>()
         var config: ThemeSnapshot? = null
+        var appearance: String? = null
         val images = LinkedHashMap<String, ByteArray>()
         runCatching {
             ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
@@ -187,7 +201,10 @@ object ThemeSpec {
                                 val parsed = runCatching {
                                     parseJson(context, String(data, Charsets.UTF_8))
                                 }.getOrNull()
-                                if (parsed is ImportOutcome.Success) config = parsed.snapshot
+                                if (parsed is ImportOutcome.Success) {
+                                    config = parsed.snapshot
+                                    appearance = parsed.appearance
+                                }
                             }
 
                             name.endsWith(".png", ignoreCase = true) ||
@@ -231,14 +248,15 @@ object ThemeSpec {
         if (config != null) {
             applied.addAll(paraDescribe(config!!))
             ThemeSettings.write(context, keepingPageSwitches(context, finalSnapshot))
-            ThemeSync.applyRoundAvatar(context, finalSnapshot.roundAvatar)
+            if (appearance == null) ThemeSync.applyRoundAvatar(context, finalSnapshot.roundAvatar)
+            ThemeAppearance.apply(context, appearance)
         } else {
             ThemeSettings.write(context, keepingPageSwitches(context, finalSnapshot))
         }
         if (applied.isEmpty()) {
             return ImportOutcome.Failure("主题包解析完成，但没有可以落到设置里的字段")
         }
-        return ImportOutcome.Success(finalSnapshot, applied, warnings)
+        return ImportOutcome.Success(finalSnapshot, applied, warnings, appearance)
     }
 
     private fun mapImages(

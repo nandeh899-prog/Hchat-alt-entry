@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.MediaPlayer
 import android.media.VolumeProvider
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
@@ -22,6 +23,8 @@ import com.aeonlab.toolkit.hooks.api.media.VoiceMessageDurationResolver
 import com.aeonlab.toolkit.hooks.api.media.WeChatVoiceApi
 import com.aeonlab.toolkit.hooks.api.message.WeChatMessageObserveApi
 import com.aeonlab.toolkit.hooks.api.model.WeChatMessage
+import com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyTts
+import com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyTtsPolicy
 import com.aeonlab.toolkit.preferences.AeonLabStorage
 import com.aeonlab.toolkit.utils.HLog
 import com.aeonlab.toolkit.utils.KavaReflector
@@ -30,12 +33,17 @@ import java.util.ArrayDeque
 import java.util.Calendar
 import java.util.HashMap
 import java.util.Locale
+import java.util.Properties
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 class TextSpeechRuntime(context: Context) {
     private sealed class PlaybackItem
 
     private data class Speech(val text: String, var resumeOffset: Int = 0) : PlaybackItem()
+    private data class CloudSpeech(val text: String) : PlaybackItem()
 
     private data class VoiceSpeech(
         val path: String,
@@ -143,6 +151,15 @@ class TextSpeechRuntime(context: Context) {
     private var volumeChangeReceiver: BroadcastReceiver? = null
     private var ignoredVolumeValue: Int? = null
     private var voiceTimeoutRunnable: Runnable? = null
+    private var cloudPlayer: MediaPlayer? = null
+    private var cloudFile: File? = null
+    @Volatile private var cloudGeneration = 0L
+    private var cloudPrepared = false
+    private var cloudTimeout: Runnable? = null
+    private val cloudExecutor = ThreadPoolExecutor(
+        1, 1, 0L, TimeUnit.MILLISECONDS, LinkedBlockingQueue<Runnable>(),
+        java.util.concurrent.ThreadFactory { Thread(it, "AeonLab-TextSpeechCloud").apply { isDaemon = true } }
+    )
     @Volatile private var voicePreparationGeneration = 0L
     @Volatile private var destroyed = false
 
@@ -182,7 +199,9 @@ class TextSpeechRuntime(context: Context) {
             0
         )
         if (speechText.isEmpty()) return
-        mainHandler.post { enqueue(Speech(speechText)) }
+        mainHandler.post {
+            if (cloudEngine() != null) enqueue(CloudSpeech(speechText)) else enqueue(Speech(speechText))
+        }
     }
 
     fun handleVolumeKey(event: KeyEvent): Boolean {
@@ -225,6 +244,8 @@ class TextSpeechRuntime(context: Context) {
     fun shutdown() {
         destroyed = true
         prefs.unregisterOnSharedPreferenceChangeListener(preferenceListener)
+        cloudExecutor.queue.clear()
+        cloudExecutor.shutdown()
         mainHandler.post {
             stopAndClear()
             safeShutdownTts()
@@ -608,10 +629,12 @@ class TextSpeechRuntime(context: Context) {
     }
 
     private fun discardTextItemsAndContinue() {
-        val retained = queue.filterNot { it is Speech }
+        val retained = queue.filterNot { it is Speech || it is CloudSpeech }
         queue.clear()
         queue.addAll(retained)
-        if (current is Speech) {
+        if (current is Speech || current is CloudSpeech) {
+            cloudGeneration++
+            releaseCloudPlayer()
             current = null
             paused = false
             activeUtteranceId = ""
@@ -696,12 +719,26 @@ class TextSpeechRuntime(context: Context) {
     }
 
     private fun playNext() {
+        if (destroyed || !settings().isEnabled()) return
         if (paused || current != null) return
-        val next = queue.peekFirst() ?: run {
+        val queued = queue.peekFirst() ?: run {
             releaseVolumeSession()
             return
         }
+        val next = when (queued) {
+            is Speech -> if (cloudEngine() != null) CloudSpeech(queued.text.substring(queued.resumeOffset.coerceIn(0, queued.text.length))) else queued
+            is CloudSpeech -> if (cloudEngine() == null) Speech(queued.text) else queued
+            else -> queued
+        }
         when (next) {
+            is CloudSpeech -> {
+                queue.pollFirst()
+                current = next
+                if (!startCloudSpeech(next)) {
+                    current = null
+                    playNext()
+                }
+            }
             is Speech -> {
                 if (!ttsReady) {
                     ensureTts()
@@ -723,6 +760,114 @@ class TextSpeechRuntime(context: Context) {
                 }
             }
         }
+    }
+
+    private fun cloudEngine(): String? =
+        settings().enginePackage().takeIf { it == "wusheng" || it == "fa" || it == "ms" }
+
+    private fun cloudPlan(engine: String): KeywordReplyTtsPolicy.Plan? {
+        val props = Properties()
+        props.setProperty("rai_tts_voice_reply", "true")
+        props.setProperty("rai_tts_module_online", "false")
+        props.setProperty("rai_tts_engine", engine)
+        listOf(
+            "rai_tts_ws_token", "rai_tts_fa_apikey", "rai_tts_ws_vid",
+            "rai_tts_fa_vid", "rai_tts_ms_vid", "rai_tts_ws_preset"
+        ).forEach { key ->
+            prefs.getString(key, "")?.takeIf { it.isNotBlank() }?.let { props.setProperty(key, it) }
+        }
+        return KeywordReplyTtsPolicy.plan(props)
+    }
+
+    private fun startCloudSpeech(speech: CloudSpeech): Boolean {
+        val engine = cloudEngine() ?: return false
+        val plan = cloudPlan(engine) ?: run {
+            HLog.e("$TAG 云端播报缺少密钥或音色配置: engine=$engine")
+            return false
+        }
+        val generation = ++cloudGeneration
+        activateVolumeSession()
+        cloudTimeout = Runnable {
+            if (generation == cloudGeneration && current === speech) {
+                HLog.e("$TAG 云端播报超时，跳过当前消息")
+                skipCurrent()
+            }
+        }.also { mainHandler.postDelayed(it, 150_000L) }
+        cloudExecutor.execute {
+            val file = runCatching {
+                KeywordReplyTts(appContext, plan).synthesize(speech.text,
+                    { generation == cloudGeneration && !destroyed }, preserveText = true)
+            }.onFailure { HLog.e("$TAG 云端播报合成异常", it) }.getOrNull()
+            mainHandler.post {
+                if (generation != cloudGeneration || current !== speech) {
+                    file?.delete()
+                    file?.parentFile?.delete()
+                    return@post
+                }
+                if (file == null) {
+                    HLog.e("$TAG 云端播报合成失败，请检查密钥、音色与网络")
+                    releaseCloudPlayer()
+                    current = null
+                    paused = false
+                    playNext()
+                    return@post
+                }
+                playCloudFile(speech, file)
+            }
+        }
+        return true
+    }
+
+    private fun playCloudFile(speech: CloudSpeech, file: File) {
+        cloudFile = file
+        val player = MediaPlayer()
+        cloudPlayer = player
+        runCatching {
+            player.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            player.setDataSource(file.absolutePath)
+            player.setOnCompletionListener { if (cloudPlayer === it) completeCloudSpeech(speech) }
+            player.setOnErrorListener { mp, _, _ ->
+                if (cloudPlayer === mp) completeCloudSpeech(speech)
+                true
+            }
+            player.setOnPreparedListener {
+                if (cloudPlayer === it) {
+                    cloudPrepared = true
+                    if (!paused) runCatching { it.start() }.onFailure { completeCloudSpeech(speech) }
+                }
+            }
+            player.prepareAsync()
+        }.onFailure {
+            HLog.e("$TAG 云端播报播放失败: ${it.message}", it)
+            completeCloudSpeech(speech)
+        }
+    }
+
+    private fun completeCloudSpeech(speech: CloudSpeech) {
+        if (current !== speech) return
+        releaseCloudPlayer()
+        current = null
+        paused = false
+        playNext()
+    }
+
+    private fun releaseCloudPlayer() {
+        cloudTimeout?.let(mainHandler::removeCallbacks)
+        cloudTimeout = null
+        cloudPrepared = false
+        val player = cloudPlayer
+        cloudPlayer = null
+        runCatching { player?.release() }
+        cloudFile?.let { file ->
+            file.delete()
+            file.parentFile?.delete()
+        }
+        cloudFile = null
     }
 
     private fun speakCurrent(): Boolean {
@@ -838,6 +983,11 @@ class TextSpeechRuntime(context: Context) {
                 runCatching { tts?.stop() }
                 updateVolumeSessionState()
             }
+            is CloudSpeech -> {
+                if (cloudPrepared) runCatching { cloudPlayer?.pause() }
+                paused = true
+                updateVolumeSessionState()
+            }
             is VoiceSpeech -> {
                 if (WeChatApis.media()?.voices()?.pauseOriginalPlayback() == true) {
                     paused = true
@@ -859,6 +1009,11 @@ class TextSpeechRuntime(context: Context) {
                     playNext()
                 }
             }
+            is CloudSpeech -> {
+                paused = false
+                if (cloudPrepared) runCatching { cloudPlayer?.start() }.onFailure { completeCloudSpeech(item) }
+                updateVolumeSessionState()
+            }
             is VoiceSpeech -> {
                 if (WeChatApis.media()?.voices()?.resumeOriginalPlayback() == true) {
                     paused = false
@@ -878,6 +1033,10 @@ class TextSpeechRuntime(context: Context) {
         paused = false
         current = null
         when (skipped) {
+            is CloudSpeech -> {
+                cloudGeneration++
+                releaseCloudPlayer()
+            }
             is Speech -> runCatching { tts?.stop() }
             is VoiceSpeech -> {
                 cancelVoiceTimeout()
@@ -898,6 +1057,9 @@ class TextSpeechRuntime(context: Context) {
         resetTtsEngineCandidates()
         current = null
         queue.clear()
+        cloudGeneration++
+        cloudExecutor.queue.clear()
+        releaseCloudPlayer()
         runCatching { tts?.stop() }
         cancelVoiceTimeout()
         WeChatApis.media()?.voices()?.stopOriginalPlayback()
@@ -912,7 +1074,14 @@ class TextSpeechRuntime(context: Context) {
             resetTtsEngineCandidates()
             return
         }
-        val pending = current as? Speech
+        val pending = when (val item = current) {
+            is Speech -> item
+            is CloudSpeech -> Speech(item.text)
+            else -> null
+        }
+        cloudGeneration++
+        cloudExecutor.queue.clear()
+        releaseCloudPlayer()
         current = null
         activeUtteranceId = ""
         activeUtteranceBaseOffset = 0

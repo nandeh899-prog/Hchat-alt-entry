@@ -5,11 +5,11 @@ import androidx.compose.ui.platform.LocalContext
 import com.aeonlab.toolkit.hooks.items.keywordreply.*
 
 @Composable
-internal fun TextVoiceCloudSettingsRows(model: KeywordReplySettingsModel, engine: String, onChanged: () -> Unit, onVoices: () -> Unit) {
+internal fun TextVoiceCloudSettingsRows(model: KeywordReplySettingsModel, engine: String, onChanged: () -> Unit, onVoices: () -> Unit, purpose: String = "文本转语音") {
     DisposableEffect(Unit) { onDispose { KeywordReplyTtsPreview.stop() } }
     val key = when (engine) { "wusheng" -> "rai_tts_ws_token"; "fa" -> "rai_tts_fa_apikey"; else -> "" }
     if (key.isNotEmpty()) {
-        InputRow(if (engine == "wusheng") "悟声密钥" else "轩心云密钥", "仅用于文本转语音", model.rawString(key)) {
+        InputRow(if (engine == "wusheng") "悟声密钥" else "轩心云密钥", "仅用于$purpose", model.rawString(key)) {
             model.setRaw(key, it); onChanged()
         }
         InsetDivider()

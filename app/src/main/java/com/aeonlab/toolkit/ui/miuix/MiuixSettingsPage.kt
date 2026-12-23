@@ -3202,13 +3202,7 @@ private fun practicalFeatureGroups(
             title = "美化",
             providers = practicalProviders.filterByIds(
                 ThemeFeature.ID,
-                MessageBubbleFeature.ID,
-                MessageTextColorFeature.ID,
-                HomeTextColorFeature.ID,
-                ChatTimeStyleFeature.ID,
                 InputHintFeature.ID,
-                HideChatAvatarFeature.ID,
-                RoundAvatarFeature.ID,
                 CustomFriendAvatarFeature.ID,
                 CustomBottomBarFeature.ID,
                 FloatingBottomBarSettings.FEATURE_ID
@@ -4455,7 +4449,7 @@ private fun GiftMiuixPage(
 }
 
 @Composable
-private fun FeatureSettingsPage(
+internal fun FeatureSettingsPage(
     context: Context,
     provider: FeatureSettingsProvider,
     onBack: () -> Unit,
@@ -14957,11 +14951,31 @@ private fun TextSpeechMainPage(
     val ttsEngineOptions = remember(installedTtsEngines, ttsEngine) {
         buildList {
             add(PopupChoice("跟随系统默认", TextSpeechSettings.DEFAULT_TTS_ENGINE))
+            add(PopupChoice("悟声", "wusheng"))
+            add(PopupChoice("轩心云", "fa"))
+            add(PopupChoice("微软 Edge TTS", "ms"))
             installedTtsEngines.forEach { add(PopupChoice(it.label, it.packageName)) }
-            if (ttsEngine.isNotBlank() && installedTtsEngines.none { it.packageName == ttsEngine }) {
+            if (ttsEngine !in setOf("", "wusheng", "fa", "ms") && installedTtsEngines.none { it.packageName == ttsEngine }) {
                 add(PopupChoice("已不可用（$ttsEngine）", ttsEngine))
             }
         }
+    }
+    var cloudPicker by remember { mutableStateOf(false) }
+    var cloudModel by remember {
+        mutableStateOf(com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplySettingsModel(
+            com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyLegacyConfig.convert(java.util.Properties().apply {
+                sp.all.forEach { (key, value) -> if (key.startsWith("rai_tts_")) setProperty(key, value.toString()) }
+            })))
+    }
+    val cloudChanged: () -> Unit = {
+        sp.edit().also { editor -> cloudModel.raw.keys().forEach { key ->
+            if (key.startsWith("rai_tts_")) editor.putString(key, cloudModel.raw.getString(key))
+        } }.apply()
+        cloudModel = com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplySettingsModel(cloudModel.toJson())
+    }
+    if (cloudPicker) {
+        KeywordReplyVoicePickerPage(cloudModel, ttsEngine, cloudChanged) { cloudPicker = false }
+        return
     }
     val ttsVoiceOptions = remember(ttsVoiceChoices, ttsVoice) {
         buildList {
@@ -14977,6 +14991,10 @@ private fun TextSpeechMainPage(
         ttsVoiceError = ""
         ttsFallbackEnginePackage = ""
         ttsVoiceChoices = emptyList()
+        if (ttsEngine in setOf("wusheng", "fa", "ms")) {
+            ttsVoiceLoading = false
+            return@DisposableEffect onDispose { }
+        }
         val handle = TextSpeechVoiceCatalog.load(context, ttsEngine) { result ->
             ttsVoiceChoices = result.options.map { PopupChoice(it.label, it.name) }
             ttsVoiceError = result.error
@@ -15101,6 +15119,10 @@ private fun TextSpeechMainPage(
                             }
                         )
                         InsetDivider()
+                        if (ttsEngine in setOf("wusheng", "fa", "ms")) {
+                            TextVoiceCloudSettingsRows(cloudModel, ttsEngine, cloudChanged, { cloudPicker = true }, purpose = "消息播报")
+                            InfoRow("云端播报", "消息正文会发送到所选服务进行合成；密钥与其它语音功能独立保存")
+                        } else {
                         PopupChoiceRow(
                             title = "播报角色",
                             summary = when {
@@ -15119,6 +15141,7 @@ private fun TextSpeechMainPage(
                                 sp.edit().putString(TextSpeechSettings.KEY_TTS_VOICE, it).apply()
                             }
                         )
+                        }
                         InsetDivider()
                         SwitchRow(
                             checked = playVoiceMessages,

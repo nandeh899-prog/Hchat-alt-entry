@@ -36,8 +36,13 @@ import com.aeonlab.toolkit.hooks.items.theme.ThemeImageStore
 import com.aeonlab.toolkit.hooks.items.theme.ThemeSettings
 import com.aeonlab.toolkit.hooks.items.theme.ThemeSnapshot
 import com.aeonlab.toolkit.hooks.items.theme.ThemeSpec
-import com.aeonlab.toolkit.hooks.items.theme.ThemeSync
 import com.aeonlab.toolkit.ui.FeatureSettingsProvider
+import com.aeonlab.toolkit.hooks.items.messagebubble.MessageBubbleSettingsProvider
+import com.aeonlab.toolkit.hooks.items.messagetextcolor.MessageTextColorSettingsProvider
+import com.aeonlab.toolkit.hooks.items.hometextcolor.HomeTextColorSettingsProvider
+import com.aeonlab.toolkit.hooks.items.chattime.ChatTimeStyleSettingsProvider
+import com.aeonlab.toolkit.hooks.items.hideavatar.HideChatAvatarSettingsProvider
+import com.aeonlab.toolkit.hooks.items.roundavatar.RoundAvatarSettingsProvider
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -50,6 +55,14 @@ internal fun ThemeMiuixPage(
     provider: FeatureSettingsProvider,
     onBack: () -> Unit
 ) {
+    var child by remember { mutableStateOf<FeatureSettingsProvider?>(null) }
+    child?.let { selected ->
+        FeatureSettingsPage(context, selected, onBack = {
+            ThemeLibrary.syncApplied(context)
+            child = null
+        })
+        return
+    }
     var snapshot by remember { mutableStateOf(ThemeSettings.snapshot(context)) }
     var library by remember { mutableStateOf(ThemeLibrary.list(context)) }
     val listState = rememberLazyListState()
@@ -76,7 +89,6 @@ internal fun ThemeMiuixPage(
         when (outcome) {
             is ThemeSpec.ImportOutcome.Success -> {
                 snapshot = ThemeSettings.snapshot(context)
-                ThemeSync.applyRoundAvatar(context, snapshot.roundAvatar)
                 val detail = buildString {
                     appendLine("已导入：${outcome.applied.joinToString("、")}")
                     if (outcome.warnings.isNotEmpty()) {
@@ -102,7 +114,6 @@ internal fun ThemeMiuixPage(
                 onPrimaryClick = {
                     update { it }
                     ThemeLibrary.syncApplied(context)
-                    ThemeSync.applyRoundAvatar(context, snapshot.roundAvatar)
                     Toast.makeText(context, "已保存，回到微信首页立即生效", Toast.LENGTH_SHORT).show()
                 },
                 secondaryText = "返回",
@@ -118,13 +129,28 @@ internal fun ThemeMiuixPage(
                 bottom = padding.calculateBottomPadding() + 84.dp
             )
         ) {
+            item { SmallTitle(text = "聊天与文字外观") }
+            item { SettingsCard {
+                ActionRow(MessageBubbleSettingsProvider().title(), "设置随主题一起导出导入") { child = MessageBubbleSettingsProvider() }
+                InsetDivider()
+                ActionRow(MessageTextColorSettingsProvider().title(), "设置随主题一起导出导入") { child = MessageTextColorSettingsProvider() }
+                InsetDivider()
+                ActionRow(HomeTextColorSettingsProvider().title(), "设置随主题一起导出导入") { child = HomeTextColorSettingsProvider() }
+                InsetDivider()
+                ActionRow(ChatTimeStyleSettingsProvider().title(), "设置随主题一起导出导入") { child = ChatTimeStyleSettingsProvider() }
+                InsetDivider()
+                ActionRow(HideChatAvatarSettingsProvider().title(), "设置随主题一起导出导入") { child = HideChatAvatarSettingsProvider() }
+                InsetDivider()
+                ActionRow("圆形头像 / 圆角头像", "圆形或自定义圆角，随主题导出导入") { child = RoundAvatarSettingsProvider() }
+                InsetDivider()
+            } }
             item { SmallTitle(text = "主题") }
             item {
                 SettingsCard {
                     SwitchRow(
                         checked = snapshot.enabled,
                         title = "启用美化主题",
-                        summary = "关闭后不再改微信界面，已改的设置会保留"
+                        summary = "控制底栏、标题栏与背景；聊天与文字外观使用各自开关"
                     ) { checked ->
                         update { it.copy(enabled = checked) }
                     }
@@ -176,7 +202,6 @@ internal fun ThemeMiuixPage(
                                             is ThemeSpec.ImportOutcome.Success -> {
                                                 snapshot = ThemeSettings.snapshot(context)
                                                 library = ThemeLibrary.list(context)
-                                                ThemeSync.applyRoundAvatar(context, snapshot.roundAvatar)
                                                 showThemeDialog(context, "已导入并应用", "「${entry.name}」已存进主题库并应用")
                                             }
                                             is ThemeSpec.ImportOutcome.Failure -> {
@@ -203,7 +228,6 @@ internal fun ThemeMiuixPage(
                                         is ThemeSpec.ImportOutcome.Success -> {
                                             snapshot = ThemeSettings.snapshot(context)
                                             library = ThemeLibrary.list(context)
-                                            ThemeSync.applyRoundAvatar(context, snapshot.roundAvatar)
                                             Toast.makeText(context, "已应用「${entry.name}」", Toast.LENGTH_SHORT).show()
                                         }
                                         is ThemeSpec.ImportOutcome.Failure -> showThemeDialog(context, "应用失败", outcome.reason)
@@ -327,20 +351,6 @@ internal fun ThemeMiuixPage(
                     }
                 }
 
-                item { SmallTitle(modifier = Modifier.padding(top = 10.dp), text = "头像") }
-                item {
-                    SettingsCard {
-                        SwitchRow(
-                            checked = snapshot.roundAvatar,
-                            title = "圆形头像",
-                            summary = "与「圆角头像」共用同一套头像 Hook，开关会同步过去"
-                        ) { checked ->
-                            ThemeSync.applyRoundAvatar(context, checked)
-                            update { it.copy(roundAvatar = checked) }
-                        }
-                    }
-                }
-
                 item { SmallTitle(modifier = Modifier.padding(top = 10.dp), text = "标题栏（ActionBar）") }
                 item {
                     SettingsCard {
@@ -413,7 +423,8 @@ private fun exportSummary(snapshot: ThemeSnapshot): String {
     if (snapshot.roundAvatar) items.add("圆形头像")
     if (snapshot.actionBarHide) items.add("隐藏 ActionBar")
     if (snapshot.backgroundPaths().any { it.isNotBlank() }) items.add("页面背景")
-    return if (items.isEmpty()) "当前没有勾选主题项" else "当前包含：" + items.joinToString("、")
+    items.add("聊天与文字外观（含气泡素材）")
+    return "当前包含：" + items.joinToString("、")
 }
 
 private fun imageSummary(path: String): String =
