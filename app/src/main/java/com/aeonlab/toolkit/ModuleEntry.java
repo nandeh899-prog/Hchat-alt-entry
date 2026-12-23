@@ -32,6 +32,35 @@ import com.aeonlab.toolkit.dexkit.DexBridgeHolder;
 import com.aeonlab.toolkit.event.EventBus;
 import com.aeonlab.toolkit.ui.UIRegistry;
 import com.aeonlab.toolkit.utils.HLog;
+import com.aeonlab.toolkit.crash.CrashReportRuntime;
+import com.aeonlab.toolkit.dexkit.DexFinder;
+import com.aeonlab.toolkit.hooks.api.media.WeChatImageApi;
+import com.aeonlab.toolkit.hooks.core.FeatureRegistry;
+import com.aeonlab.toolkit.hooks.core.FeatureContext;
+import com.aeonlab.toolkit.hooks.core.DexInstallScheduler;
+import com.aeonlab.toolkit.hooks.core.FeatureManager;
+import com.aeonlab.toolkit.hooks.core.HookRegistry;
+import com.aeonlab.toolkit.hooks.items.fakelocation.FakeLocationFeature;
+import com.aeonlab.toolkit.hooks.items.custombottombar.CustomBottomBarFeature;
+import com.aeonlab.toolkit.hooks.items.conversationtabs.ConversationTabsFeature;
+import com.aeonlab.toolkit.hooks.items.hotupdate.DisableHotUpdateFeature;
+import com.aeonlab.toolkit.hooks.items.miniprogrambaselib.FakeMiniProgramBaseLibFeature;
+import com.aeonlab.toolkit.hooks.items.miniprogramsplashad.SkipGlobalMiniProgramSplashAdsFeature;
+import com.aeonlab.toolkit.hooks.items.miniprogramvideoad.SkipMiniProgramVideoAdsFeature;
+import com.aeonlab.toolkit.hooks.items.floatingshortcut.FloatingShortcutRuntime;
+import com.aeonlab.toolkit.hooks.items.script.ScriptPluginRuntime;
+import com.aeonlab.toolkit.hooks.items.script.agent.CodexWebGuard;
+import com.aeonlab.toolkit.hooks.items.script.agent.ModuleResourceMenuFallback;
+import com.aeonlab.toolkit.hooks.items.script.agent.ScriptPluginAgentLocalReverseTools;
+import com.aeonlab.toolkit.hooks.items.secretfriend.SecretFriendPushEntry;
+import com.aeonlab.toolkit.hooks.items.tablet.WeChatTabletFeature;
+import com.aeonlab.toolkit.loader.utils.NativeLibraryLoader;
+import com.aeonlab.toolkit.preferences.ConfigStore;
+import com.aeonlab.toolkit.preferences.TermsGate;
+import com.aeonlab.toolkit.dexkit.DexBridgeHolder;
+import com.aeonlab.toolkit.event.EventBus;
+import com.aeonlab.toolkit.ui.UIRegistry;
+import com.aeonlab.toolkit.utils.HLog;
 
 import org.luckypray.dexkit.DexKitBridge;
 
@@ -85,6 +114,12 @@ public class ModuleEntry {
         if (!isMainProcess(lpparam)) {
             if (isAppBrandProcess(lpparam)) {
                 installAppBrandProcessHook(lpparam);
+            } else {
+                try {
+                    SecretFriendPushEntry.install(lpparam);
+                } catch (Throwable e) {
+                    HLog.e(TAG + " 密友 :push 进程 Hook 安装失败: " + lpparam.processName, e);
+                }
             }
             return;
         }
