@@ -1,21 +1,21 @@
-package com.aeonlab.toolkit.hooks.items.conversationtabs
+package h.Hchat.hooks.items.conversationtabs
 
 import android.content.Context
-import com.aeonlab.toolkit.hooks.items.conversationgroup.ConversationGroupStore
-import com.aeonlab.toolkit.preferences.AeonLabStorage
-import com.aeonlab.toolkit.utils.HLog
+import h.Hchat.hooks.items.conversationgroup.ConversationGroupStore
+import h.Hchat.preferences.HchatStorage
+import h.Hchat.utils.HLog
 import org.json.JSONArray
 import org.json.JSONObject
 
 object ConversationTabsStore {
-    const val PREFS_NAME = "AeonLab_conversation_tabs"
+    const val PREFS_NAME = "Hchat_conversation_tabs"
     fun accountKey(): String = ConversationGroupStore.accountKey()
 
     fun load(context: Context): ConversationTabsConfig {
         val account = accountKey()
         if (account.isBlank()) return ConversationTabsConfig()
         return runCatching {
-            val raw = AeonLabStorage.preferences(context, PREFS_NAME).getString(account, null)
+            val raw = HchatStorage.preferences(context, PREFS_NAME).getString(account, null)
                 ?: return ConversationTabsConfig()
             val json = JSONObject(raw)
             val array = json.optJSONArray("tabs") ?: JSONArray()
@@ -32,8 +32,14 @@ object ConversationTabsStore {
                     conversationIds = (0 until ids.length()).map { ids.optString(it) }.toSet()
                 )
             }
-            ConversationTabsConfig.normalize(ConversationTabsConfig(json.optBoolean("enabled"), tabs))
-        }.getOrElse { HLog.e("[AeonLab:ConversationTabs] 读取标签配置失败", it); ConversationTabsConfig() }
+            ConversationTabsConfig.normalize(
+                ConversationTabsConfig(
+                    enabled = json.optBoolean("enabled"),
+                    showUnreadBadges = json.optBoolean("showUnreadBadges", true),
+                    tabs = tabs
+                )
+            )
+        }.getOrElse { HLog.e("[Hchat:ConversationTabs] 读取标签配置失败", it); ConversationTabsConfig() }
     }
 
     @Synchronized
@@ -48,9 +54,16 @@ object ConversationTabsStore {
                     .put("icon", tab.icon).put("iconPath", tab.iconPath).put("display", tab.display.name)
                     .put("conversations", JSONArray(tab.conversationIds.toList())))
             }
-            AeonLabStorage.preferences(context, PREFS_NAME).edit().putString(account,
-                JSONObject().put("version", 1).put("enabled", normalized.enabled).put("tabs", array).toString()).apply()
+            HchatStorage.preferences(context, PREFS_NAME).edit().putString(
+                account,
+                JSONObject()
+                    .put("version", 1)
+                    .put("enabled", normalized.enabled)
+                    .put("showUnreadBadges", normalized.showUnreadBadges)
+                    .put("tabs", array)
+                    .toString()
+            ).apply()
             true
-        }.getOrElse { HLog.e("[AeonLab:ConversationTabs] 保存标签配置失败", it); false }
+        }.getOrElse { HLog.e("[Hchat:ConversationTabs] 保存标签配置失败", it); false }
     }
 }
