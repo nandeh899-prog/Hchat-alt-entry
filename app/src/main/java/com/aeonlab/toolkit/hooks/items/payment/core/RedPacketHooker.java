@@ -19,7 +19,6 @@ import com.aeonlab.toolkit.hooks.items.payment.detect.RedPacketDatabaseHook;
 import com.aeonlab.toolkit.hooks.items.payment.detect.RedPacketFilter;
 import com.aeonlab.toolkit.hooks.items.payment.detect.RedPacketMessageHook;
 import com.aeonlab.toolkit.hooks.items.payment.detect.RedPacketParser;
-import com.aeonlab.toolkit.hooks.items.payment.fake.RedPacketFakePacketHook;
 import com.aeonlab.toolkit.hooks.items.payment.grab.RedPacketSilentHandler;
 import com.aeonlab.toolkit.hooks.items.payment.grab.RedPacketUiAutomator;
 import com.aeonlab.toolkit.hooks.items.payment.notify.RedPacketAnnouncer;
@@ -27,7 +26,6 @@ import com.aeonlab.toolkit.hooks.items.payment.notify.RedPacketNotificationCente
 import com.aeonlab.toolkit.hooks.items.payment.notify.RedPacketNotifier;
 import com.aeonlab.toolkit.hooks.items.payment.notify.RedPacketTemplateFormatter;
 import com.aeonlab.toolkit.hooks.items.payment.reply.RedPacketAutoReply;
-import com.aeonlab.toolkit.hooks.items.payment.reply.RedPacketWishSender;
 import com.aeonlab.toolkit.utils.KavaReflector;
 
 /**
@@ -50,10 +48,8 @@ public class RedPacketHooker {
     private final RedPacketMessageHook messageHook;
     private final RedPacketDatabaseHook databaseHook;
     private final RedPacketUiAutomator uiAutomator;
-    private final RedPacketFakePacketHook fakePacketHook;
     private final RedPacketSilentHandler silentHandler;
     private final RedPacketAutoReply autoReply;
-    private final RedPacketWishSender wishSender;
     private final RedPacketAnnouncer announcer;
     private final RedPacketNewGroupBlocker newGroupBlocker;
     private final Set<String> pendingTaskKeys = ConcurrentHashMap.newKeySet();
@@ -111,22 +107,10 @@ public class RedPacketHooker {
                 this::handleUiFailed,
                 this::logx
         );
-        this.fakePacketHook = new RedPacketFakePacketHook(
-                classLoader,
-                dexFinder,
-                settings,
-                this::logx
-        );
         this.autoReply = new RedPacketAutoReply(
                 settings,
                 state,
                 this::getLoginWxid,
-                this::logx
-        );
-        this.wishSender = new RedPacketWishSender(
-                dexFinder,
-                settings,
-                networkDispatcher,
                 this::logx
         );
         this.silentHandler = new RedPacketSilentHandler(
@@ -163,7 +147,6 @@ public class RedPacketHooker {
             databaseHook.hook();
         }
         uiAutomator.hook();
-        fakePacketHook.hook();
 
         // 网络队列 hook
         findNetworkQueue();
@@ -387,16 +370,12 @@ public class RedPacketHooker {
         }
     }
 
-    // ==================== 自动祝福语 ====================
-
-    private void handleSilentReceived(String amount, String talker,
-                                      String nativeUrl, String sendId, Object jsonObj) {
+    private void handleSilentReceived(String amount, String talker, String nativeUrl) {
         try {
             RedPacketEffectiveRule rule = resolveReceivedRule(nativeUrl);
             notificationCenter.notifyReceived(amount, talker, nativeUrl, rule);
             announcer.announceReceived(amount, talker, nativeUrl, rule);
             autoReply.replyAfterGrabbed(nativeUrl, talker, amount, false);
-            wishSender.sendFromOpenResult(sendId, jsonObj);
         } finally {
             state.finishDetectedPacket(nativeUrl);
         }

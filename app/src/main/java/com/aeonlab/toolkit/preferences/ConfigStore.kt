@@ -164,6 +164,7 @@ class ConfigStore(private val hostContext: Context) {
     companion object {
         private const val TAG = "[AeonLab:ConfigStore]"
         private const val GLOBAL_PREFS = "AeonLab_global_config"
-        private const val FEATURE_PREFS_PREFIX = "AeonLab_feature_"
+        const val FEATURE_PREFS_PREFIX = "AeonLab_feature_"
+        fun featurePrefsName(featureId: String): String = FEATURE_PREFS_PREFIX + featureId
     }
 }

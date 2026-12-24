@@ -5,7 +5,6 @@ import android.text.TextUtils;
 
 import com.aeonlab.toolkit.hooks.core.HookRegistry;
 import com.aeonlab.toolkit.hooks.items.payment.core.RedPacketSettings;
-import com.aeonlab.toolkit.hooks.items.payment.fake.RedPacketFakePacketCompat;
 import com.aeonlab.toolkit.utils.KavaReflector;
 
 import java.lang.reflect.Method;
@@ -140,7 +139,6 @@ public class RedPacketDatabaseHook {
     private void handleDatabaseInsert(String table, ContentValues values) {
         if (!settings.isEnabled() || values == null || !isMessageTable(table)) return;
         try {
-            RedPacketFakePacketCompat.fixContentValues(values);
             String content = getContentValueString(values, "content");
             if (TextUtils.isEmpty(content)) content = getContentValueString(values, "msgContent");
             if (TextUtils.isEmpty(content) || !content.contains("<wcpayinfo>")) return;

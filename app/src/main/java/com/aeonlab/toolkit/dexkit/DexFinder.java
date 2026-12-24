@@ -26,6 +26,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 
@@ -44,6 +45,11 @@ public class DexFinder {
     private static final String CACHE_SNAPSHOT_VERSION_KEY = "cache.snapshot.version";
     private static final String CACHE_SNAPSHOT_VERSION = "3";
     private static final String LOCATOR_WISH_COMPLETE = "locator.wish.complete";
+    private static final String SEND_TEXT_LOCATOR_VERSION_KEY = "send.text.locator.version";
+    private static final String SEND_TEXT_LOCATOR_VERSION = "1";
+    private static final String CACHE_SEND_TEXT_LOCATOR_RESOLVED = "locator.send.text.resolved";
+    private static final String SNS_VIDEO_LOCATOR_VERSION_KEY = "sns.video.locator.version";
+    private static final String SNS_VIDEO_LOCATOR_VERSION = "1";
     private static final String LOCATOR_PACKET_COMPLETE = "locator.packet.complete";
     private static final String LOCATOR_ECS_COMPLETE = "locator.ecs.complete";
     private static final String LOCATOR_MSG_DESC_COMPLETE = "locator.msg.desc.complete";
@@ -80,8 +86,6 @@ public class DexFinder {
     public Class<?> netQueueClass;
     public List<Class<?>> netQueueCandidateClasses = new ArrayList<>();
     public List<Class<?>> packetBaseClasses = new ArrayList<>();
-    public List<Class<?>> packetQueueClasses = new ArrayList<>();
-    public List<Class<?>> fakePacketClasses = new ArrayList<>();
     private Class<?> protobufBaseClass;
     public Class<?> protobufRawReqClass;
     public Class<?> protobufGenericRespClass;
@@ -94,9 +98,6 @@ public class DexFinder {
     public Class<?> protobufNetSceneBaseClass;
     public Method protobufStaticDispatchMethod;
     public List<Method> protobufSceneEndMethods = new ArrayList<>();
-    // 祝福语
-    public Class<?> wishWxHbClass;
-    public Constructor<?> wishWxHbCtor;
     // 文本消息发送
     public Class<?> sendTextMsgClass;
     public Constructor<?> sendTextMsgCtorLong;
@@ -261,11 +262,12 @@ public class DexFinder {
     private boolean receiveUnionLocatorResolved;
     private boolean openUnionLocatorResolved;
     private boolean networkQueueLocatorResolved;
-    private boolean wishLocatorResolved;
+    private boolean snsVideoLocatorResolved;
     private boolean packetCompatLocatorResolved;
     private boolean ecsGiftLocatorResolved;
     private boolean msgDescLocatorResolved;
     private boolean protobufLocatorResolved;
+    private boolean sendTextMsgLocatorResolved;
 
     public DexFinder(DexKitBridge dexKit, ClassLoader classLoader) {
         this(dexKit, classLoader, null);
@@ -290,6 +292,10 @@ public class DexFinder {
         networkQueueLocatorResolved = false;
         if (loadCache()) {
             resolvedAll = true;
+            if (!isSendTextLocatorCacheCurrent()) {
+                resolveSendTextMsg();
+                saveCache();
+            }
             logDetail("命中缓存: " + shortKey(runtimeCacheKey));
             return;
         }
@@ -332,13 +338,12 @@ public class DexFinder {
         resolveSnsUploadApi();
         resolveChatPageApi();
         resolveScriptSendHookApi();
-        resolveWishWxHb();
         resolvePacketCompatClasses();
         resolveProtobufPacketApi();
         resolveEcsGiftApi();
         logMissingCritical();
-        saveCache();
         resolvedAll = true;
+        saveCache();
         logDetail("解析完成并缓存: " + shortKey(runtimeCacheKey));
     }
 
@@ -631,8 +636,7 @@ public class DexFinder {
         }
     }
 
-    // ============ 祝福语 ============
-    private void resolveWishWxHb() {
+    // ============ 祝福语 =====    private void resolveWishWxHb() {
         if (wishLocatorResolved) return;
         if (wishWxHbClass != null) {
             wishLocatorResolved = true;
@@ -667,6 +671,7 @@ public class DexFinder {
         }
     }
 
+=======
     // ============ 文本消息发送 ============
     public void resolveServiceManagerApi() {
         if (ensureSnapshotLoaded()) return;
@@ -690,13 +695,15 @@ public class DexFinder {
     }
 
     public void resolveSendTextMsg() {
-        if (ensureSnapshotLoaded()) return;
+        boolean snapshotLoaded = ensureSnapshotLoaded();
+        if (snapshotLoaded && isSendTextLocatorCacheCurrent()) {
+            sendTextMsgLocatorResolved = true;
+            return;
+        }
+        if (snapshotLoaded) sendTextMsgLocatorResolved = false;
+        if (sendTextMsgLocatorResolved && isSendTextRequestApiValid()) return;
+        sendTextMsgLocatorResolved = false;
         try {
-            if (sendTextMsgClass != null
-                    && (sendTextMsgCtorLong != null || sendTextMsgCtorObject != null)) {
-                return;
-            }
-
             List<Class<?>> candidates = new ArrayList<>();
             collectSendTextClassCandidates(candidates, 20,
                     new String[][]{
@@ -713,14 +720,13 @@ public class DexFinder {
                     });
 
             for (Class<?> cl : candidates) {
-                Constructor<?> longCtor = findCtorByExactTypes(
-                        cl, String.class, String.class, int.class, int.class, long.class);
-                Constructor<?> objectCtor = findCtorByExactTypes(
-                        cl, String.class, String.class, int.class, int.class, Object.class);
+                Constructor<?> longCtor = findSendTextConstructor(cl, long.class);
+                Constructor<?> objectCtor = findSendTextConstructor(cl, Object.class);
                 if (longCtor != null || objectCtor != null) {
                     sendTextMsgClass = cl;
                     sendTextMsgCtorLong = longCtor;
                     sendTextMsgCtorObject = objectCtor;
+                    sendTextMsgLocatorResolved = isSendTextRequestApiValid();
                     break;
                 }
             }
@@ -732,6 +738,42 @@ public class DexFinder {
         } catch (Throwable e) {
             com.aeonlab.toolkit.utils.HLog.e(TAG + " resolveSendText 失败: " + e.getMessage(), e);
         }
+    }
+
+    private Constructor<?> findSendTextConstructor(Class<?> owner, Class<?> sourceArgsType) {
+        if (owner == null || (sourceArgsType != long.class && sourceArgsType != Object.class)) return null;
+        Constructor<?> six = findCtorByExactTypes(owner, String.class, String.class,
+                int.class, int.class, sourceArgsType, String.class);
+        if (six != null) return six;
+        return findCtorByExactTypes(owner, String.class, String.class,
+                int.class, int.class, sourceArgsType);
+    }
+
+    private boolean isSendTextLocatorCacheCurrent() {
+        return cachePrefs != null
+                && SEND_TEXT_LOCATOR_VERSION.equals(
+                cachePrefs.getString(SEND_TEXT_LOCATOR_VERSION_KEY, ""))
+                && cachePrefs.getBoolean(CACHE_SEND_TEXT_LOCATOR_RESOLVED, false)
+                && isSendTextRequestApiValid();
+    }
+
+    private boolean isSendTextRequestApiValid() {
+        return sendTextMsgClass != null
+                && ((sendTextMsgCtorLong != null
+                && sendTextMsgCtorLong.equals(findSendTextConstructor(sendTextMsgClass, long.class)))
+                || (sendTextMsgCtorObject != null
+                && sendTextMsgCtorObject.equals(findSendTextConstructor(sendTextMsgClass, Object.class))));
+    }
+
+    private void restoreSendTextLocatorCacheState() {
+        sendTextMsgLocatorResolved = isSendTextLocatorCacheCurrent();
+    }
+
+    private void saveSendTextLocatorCache(SharedPreferences.Editor editor) {
+        boolean resolved = sendTextMsgLocatorResolved && isSendTextRequestApiValid();
+        editor.putBoolean(CACHE_SEND_TEXT_LOCATOR_RESOLVED, resolved);
+        editor.putString(SEND_TEXT_LOCATOR_VERSION_KEY,
+                resolved ? SEND_TEXT_LOCATOR_VERSION : "");
     }
 
     public void resolveGetContactServiceApi() {
@@ -3353,9 +3395,15 @@ public class DexFinder {
     }
 
     public void resolveSnsUploadApi() {
-        if (ensureSnapshotLoaded()) return;
+        boolean snapshotLoaded = ensureSnapshotLoaded();
+        if (snsVideoLocatorResolved
+                && !isSnsAddVideoMethod(snsUploadPackHelperClass, snsAddVideoMethod)) {
+            snsVideoLocatorResolved = false;
+        }
+        if (snapshotLoaded && snsVideoLocatorResolved) return;
         try {
-            if (hasSnsUploadApi() && snsAddVideoMethod != null && snsShareAppMsgMethod != null) {
+            if (snsVideoLocatorResolved && hasSnsUploadApi()
+                    && snsAddVideoMethod != null && snsShareAppMsgMethod != null) {
                 return;
             }
 
@@ -3420,6 +3468,10 @@ public class DexFinder {
     }
 
     private void resolveSnsUploadMethods() {
+        if (snsVideoLocatorResolved
+                && !isSnsAddVideoMethod(snsUploadPackHelperClass, snsAddVideoMethod)) {
+            snsVideoLocatorResolved = false;
+        }
         if (snsUploadPackHelperClass != null) {
             if (snsSetContentMethod == null) {
                 snsSetContentMethod = findSnsHelperChainMethod("setContentDes");
@@ -3433,8 +3485,22 @@ public class DexFinder {
             if (snsAddImageMethod == null) {
                 snsAddImageMethod = findSnsAddImageMethod(snsUploadPackHelperClass);
             }
-            if (snsAddVideoMethod == null) {
-                snsAddVideoMethod = findSnsAddVideoMethod(snsUploadPackHelperClass);
+            if (!snsVideoLocatorResolved) {
+                Method found = findSnsAddVideoMethod(snsUploadPackHelperClass);
+                if (found != null) {
+                    snsAddVideoMethod = found;
+                    if (resolvedAll && cachePrefs != null && runtimeCacheKey.length() > 0
+                            && DexCacheIdentity.sameRuntime(runtimeCacheKey,
+                                    cachePrefs.getString(CACHE_KEY, ""))) {
+                        SharedPreferences.Editor videoLocatorEditor = cachePrefs.edit();
+                        putMethod(videoLocatorEditor, "snsAddVideoMethod", found);
+                        videoLocatorEditor.putString(
+                                SNS_VIDEO_LOCATOR_VERSION_KEY, SNS_VIDEO_LOCATOR_VERSION);
+                        if (!videoLocatorEditor.commit()) {
+                            logDetail("朋友圈视频定位缓存写入失败");
+                        }
+                    }
+                }
             }
             if (snsCommitMethod == null) {
                 snsCommitMethod = findSnsCommitMethod(snsUploadPackHelperClass);
@@ -3551,10 +3617,12 @@ public class DexFinder {
     }
 
     // ============ DexKit 结果缓存 ============
-    private boolean ensureSnapshotLoaded() {
+    private synchronized boolean ensureSnapshotLoaded() {
         if (resolvedAll) return true;
         if (cacheLoadAttempted) return false;
-        return loadCache();
+        if (!loadCache()) return false;
+        resolvedAll = true;
+        return true;
     }
     /**
      * 缓存快照是否至少包含一个可用定位结果。
@@ -3585,6 +3653,7 @@ public class DexFinder {
             }
             if (!CACHE_SNAPSHOT_VERSION.equals(
                     cachePrefs.getString(CACHE_SNAPSHOT_VERSION_KEY, ""))) return false;
+            if (!cachePrefs.getBoolean(CACHE_COMPLETE, false)) return false;
 
             addMsgClasses = loadClassList("addMsgClasses");
             receiveLuckyMoneyClass = loadClass("receiveLuckyMoneyClass");
@@ -3607,8 +3676,6 @@ public class DexFinder {
                     cachePrefs.getString(NETWORK_QUEUE_LOCATOR_VERSION_KEY, ""))
                     && netQueueClass != null;
             packetBaseClasses = loadClassList("packetBaseClasses");
-            packetQueueClasses = loadClassList("packetQueueClasses");
-            fakePacketClasses = loadClassList("fakePacketClasses");
             protobufBaseClass = loadClass("protobufBaseClass");
             protobufRawReqClass = loadClass("protobufRawReqClass");
             protobufGenericRespClass = loadClass("protobufGenericRespClass");
@@ -3621,12 +3688,10 @@ public class DexFinder {
             protobufNetSceneBaseClass = loadClass("protobufNetSceneBaseClass");
             protobufStaticDispatchMethod = loadMethod("protobufStaticDispatchMethod");
             protobufSceneEndMethods = loadMethodList("protobufSceneEndMethods");
-            wishWxHbClass = loadClass("wishWxHbClass");
             ecsGiftTaskClass = loadClass("ecsGiftTaskClass");
             ecsGiftServiceClass = loadClass("ecsGiftServiceClass");
             ecsGiftMsgClass = loadClass("ecsGiftMsgClass");
             msgDescTextMethods = loadMethodList("msgDescTextMethods");
-            wishLocatorResolved = cachePrefs.getBoolean(LOCATOR_WISH_COMPLETE, false);
             packetCompatLocatorResolved = cachePrefs.getBoolean(LOCATOR_PACKET_COMPLETE, false);
             ecsGiftLocatorResolved = cachePrefs.getBoolean(LOCATOR_ECS_COMPLETE, false);
             msgDescLocatorResolved = cachePrefs.getBoolean(LOCATOR_MSG_DESC_COMPLETE, false);
@@ -3739,11 +3804,9 @@ public class DexFinder {
             openCtor8 = findCtorByArgCount(openLuckyMoneyClass, 8);
             unionOpenCtor10 = findCtorByArgCount(openLuckyMoneyUnionClass, 10);
             unionOpenCtor9 = findCtorByArgCount(openLuckyMoneyUnionClass, 9);
-            wishWxHbCtor = findCtorByArgCount(wishWxHbClass, 4);
-            sendTextMsgCtorLong = findCtorByExactTypes(
-                    sendTextMsgClass, String.class, String.class, int.class, int.class, long.class);
-            sendTextMsgCtorObject = findCtorByExactTypes(
-                    sendTextMsgClass, String.class, String.class, int.class, int.class, Object.class);
+            sendTextMsgCtorLong = findSendTextConstructor(sendTextMsgClass, long.class);
+            sendTextMsgCtorObject = findSendTextConstructor(sendTextMsgClass, Object.class);
+            restoreSendTextLocatorCacheState();
             if (localMessageClass == null && localMessageInsertMethod != null
                     && localMessageInsertMethod.getParameterTypes().length == 1) {
                 localMessageClass = localMessageInsertMethod.getParameterTypes()[0];
@@ -3779,7 +3842,30 @@ public class DexFinder {
             snsSetSdkIdMethod = loadMethod("snsSetSdkIdMethod");
             snsSetSdkAppNameMethod = loadMethod("snsSetSdkAppNameMethod");
             snsAddImageMethod = loadMethod("snsAddImageMethod");
+            // A bad optional video descriptor must not invalidate unrelated cached APIs.
+            boolean cacheInvalidBeforeSnsVideo = cacheDescriptorInvalid;
             snsAddVideoMethod = loadMethod("snsAddVideoMethod");
+            cacheDescriptorInvalid = cacheInvalidBeforeSnsVideo;
+            boolean snsVideoLocatorVersionCurrent = SNS_VIDEO_LOCATOR_VERSION.equals(
+                    cachePrefs.getString(SNS_VIDEO_LOCATOR_VERSION_KEY, ""));
+            if (snsAddVideoMethod != null
+                    && !isSnsAddVideoMethod(snsUploadPackHelperClass, snsAddVideoMethod)) {
+                snsAddVideoMethod = null;
+            }
+            snsVideoLocatorResolved = snsVideoLocatorVersionCurrent && snsAddVideoMethod != null;
+            if (!snsVideoLocatorResolved && snsUploadPackHelperClass != null) {
+                Method found = findSnsAddVideoMethod(snsUploadPackHelperClass);
+                if (found != null) {
+                    snsAddVideoMethod = found;
+                    SharedPreferences.Editor videoLocatorEditor = cachePrefs.edit();
+                    putMethod(videoLocatorEditor, "snsAddVideoMethod", found);
+                    videoLocatorEditor.putString(
+                            SNS_VIDEO_LOCATOR_VERSION_KEY, SNS_VIDEO_LOCATOR_VERSION);
+                    if (!videoLocatorEditor.commit()) {
+                        logDetail("朋友圈视频定位缓存写入失败");
+                    }
+                }
+            }
             snsCommitMethod = loadMethod("snsCommitMethod");
             snsShareAppMsgMethod = loadMethod("snsShareAppMsgMethod");
             snsUploadCheckMethod = loadMethod("snsUploadCheckMethod");
@@ -4645,46 +4731,42 @@ public class DexFinder {
     }
 
     private Method findSnsAddVideoMethod(Class<?> helperClass) {
+        snsVideoLocatorResolved = false;
         if (helperClass == null) return null;
-        try {
-            List<MethodData> methods = dexKit.findMethod(
-                    mkMethodUsingStrings("addSightObjectByPath"));
-            for (MethodData methodData : methods) {
-                try {
-                    Method method = methodData.getMethodInstance(classLoader);
-                    if (method.getDeclaringClass() != helperClass) continue;
-                    if (method.getReturnType() != boolean.class) continue;
-                    Class<?>[] params = method.getParameterTypes();
-                    if (params.length == 4
-                            && params[0] == String.class
-                            && params[1] == String.class
-                            && params[2] == String.class
-                            && params[3] == String.class) {
-                        return KavaReflector.accessible(method);
+        LinkedHashSet<Method> candidates = new LinkedHashSet<>();
+        boolean anchorsComplete = true;
+        for (String anchor : new String[]{"addSightObjectByPath", "produceSightByPath"}) {
+            try {
+                List<MethodData> methods = dexKit.findMethod(mkMethodUsingStrings(anchor));
+                if (methods == null) {
+                    anchorsComplete = false;
+                    continue;
+                }
+                for (MethodData data : methods) {
+                    try {
+                        Method method = data.getMethodInstance(classLoader);
+                        if (isSnsAddVideoMethod(helperClass, method)) candidates.add(method);
+                    } catch (Throwable ignored) {
+                        anchorsComplete = false;
                     }
-                } catch (Throwable ignored) {}
+                }
+            } catch (Throwable ignored) {
+                anchorsComplete = false;
             }
-        } catch (Throwable ignored) {}
-        try {
-            List<MethodData> methods = dexKit.findMethod(
-                    mkMethodUsingStrings("produceSightByPath"));
-            for (MethodData methodData : methods) {
-                try {
-                    Method method = methodData.getMethodInstance(classLoader);
-                    if (method.getDeclaringClass() != helperClass) continue;
-                    if (method.getReturnType() != boolean.class) continue;
-                    Class<?>[] params = method.getParameterTypes();
-                    if (params.length == 4
-                            && params[0] == String.class
-                            && params[1] == String.class
-                            && params[2] == String.class
-                            && params[3] == String.class) {
-                        return KavaReflector.accessible(method);
-                    }
-                } catch (Throwable ignored) {}
-            }
-        } catch (Throwable ignored) {}
-        return null;
+        }
+        if (!anchorsComplete || candidates.size() != 1) {
+            logDetail("朋友圈视频helper定位拒绝: anchorsComplete=" + anchorsComplete
+                    + " uniqueAnchoredCandidates=" + candidates.size());
+            return null;
+        }
+        Method found = KavaReflector.accessible(candidates.iterator().next());
+        snsVideoLocatorResolved = isSnsAddVideoMethod(helperClass, found);
+        return snsVideoLocatorResolved ? found : null;
+    }
+
+    private boolean isSnsAddVideoMethod(Class<?> helperClass, Method method) {
+        return com.aeonlab.toolkit.hooks.api.sns.SnsVideoRequestArguments
+                .isCompatibleMethod(helperClass, method);
     }
 
     private Method findSnsCommitMethod(Class<?> helperClass) {
@@ -4837,7 +4919,8 @@ public class DexFinder {
     }
 
     private void saveCache() {
-        if (cachePrefs == null || runtimeCacheKey.length() == 0) return;
+        // 局部防崩定位不能把尚未执行的公共 API 定位写成完整快照。
+        if (!resolvedAll || cachePrefs == null || runtimeCacheKey.length() == 0) return;
         try {
             SharedPreferences.Editor editor = cachePrefs.edit().clear();
             editor.putString(CACHE_KEY, runtimeCacheKey);
@@ -4857,8 +4940,6 @@ public class DexFinder {
             putClass(editor, "netQueueClass", netQueueClass);
             editor.putString("netQueueCandidateClasses", joinClassNames(netQueueCandidateClasses));
             editor.putString("packetBaseClasses", joinClassNames(packetBaseClasses));
-            editor.putString("packetQueueClasses", joinClassNames(packetQueueClasses));
-            editor.putString("fakePacketClasses", joinClassNames(fakePacketClasses));
             putClass(editor, "protobufBaseClass", protobufBaseClass);
             putClass(editor, "protobufRawReqClass", protobufRawReqClass);
             putClass(editor, "protobufGenericRespClass", protobufGenericRespClass);
@@ -4871,12 +4952,12 @@ public class DexFinder {
             putClass(editor, "protobufNetSceneBaseClass", protobufNetSceneBaseClass);
             putMethod(editor, "protobufStaticDispatchMethod", protobufStaticDispatchMethod);
             putMethodList(editor, "protobufSceneEndMethods", protobufSceneEndMethods);
-            putClass(editor, "wishWxHbClass", wishWxHbClass);
             putClass(editor, "ecsGiftTaskClass", ecsGiftTaskClass);
             putClass(editor, "ecsGiftServiceClass", ecsGiftServiceClass);
             putClass(editor, "ecsGiftMsgClass", ecsGiftMsgClass);
             putMethodList(editor, "msgDescTextMethods", msgDescTextMethods);
             putClass(editor, "sendTextMsgClass", sendTextMsgClass);
+            saveSendTextLocatorCache(editor);
             putMethod(editor, "serviceGetterMethod", serviceGetterMethod);
             putMethodList(editor, "getContactAddMethods", getContactAddMethods);
             putMethodList(editor, "getContactServiceGetters", getContactServiceGetters);
@@ -4988,6 +5069,9 @@ public class DexFinder {
             putMethod(editor, "snsSetSdkAppNameMethod", snsSetSdkAppNameMethod);
             putMethod(editor, "snsAddImageMethod", snsAddImageMethod);
             putMethod(editor, "snsAddVideoMethod", snsAddVideoMethod);
+            editor.putString(SNS_VIDEO_LOCATOR_VERSION_KEY,
+                    snsVideoLocatorResolved && isSnsAddVideoMethod(snsUploadPackHelperClass, snsAddVideoMethod)
+                            ? SNS_VIDEO_LOCATOR_VERSION : "");
             putMethod(editor, "snsCommitMethod", snsCommitMethod);
             putMethod(editor, "snsShareAppMsgMethod", snsShareAppMsgMethod);
             putMethod(editor, "snsUploadCheckMethod", snsUploadCheckMethod);
@@ -4995,7 +5079,6 @@ public class DexFinder {
             putMethod(editor, "chatPageFragmentEnterMethod", chatPageFragmentEnterMethod);
             putMethod(editor, "chatPageFragmentExitMethod", chatPageFragmentExitMethod);
             putMethod(editor, "chatFooterSendClickMethod", chatFooterSendClickMethod);
-            editor.putBoolean(LOCATOR_WISH_COMPLETE, wishLocatorResolved);
             editor.putBoolean(LOCATOR_PACKET_COMPLETE, packetCompatLocatorResolved);
             editor.putBoolean(LOCATOR_ECS_COMPLETE, ecsGiftLocatorResolved);
             editor.putBoolean(LOCATOR_MSG_DESC_COMPLETE, msgDescLocatorResolved);
@@ -5177,28 +5260,16 @@ public class DexFinder {
         return key.length() <= 80 ? key : key.substring(0, 80) + "...";
     }
 
-    // ============ 伪造/分裂红包与网络包兼容 ============
+    // ============ 网络包基类兼容 ============
     private void resolvePacketCompatClasses() {
         if (packetCompatLocatorResolved) return;
         try {
             packetBaseClasses.clear();
-            packetQueueClasses.clear();
-            fakePacketClasses.clear();
 
             collectClassCandidates(packetBaseClasses, 10,
                     new String[][]{{"MicroMsg.NetSceneBase"}});
-            collectClassCandidates(packetQueueClasses, 10,
-                    new String[][]{{"doSceneImp mmcgi"}});
-            collectClassCandidates(fakePacketClasses, 10,
-                    new String[][]{
-                            {"/cgi-bin/mmpay-bin/requestwxhb"},
-                            {"NetScenePrepareLuckyMoney"},
-                            {"sendMsgXml"}
-                    });
 
-            logDetail("包兼容类: base=" + packetBaseClasses.size()
-                    + " queue=" + packetQueueClasses.size()
-                    + " fake=" + fakePacketClasses.size());
+            logDetail("包兼容类: base=" + packetBaseClasses.size());
             packetCompatLocatorResolved = true;
         } catch (Throwable e) {
             com.aeonlab.toolkit.utils.HLog.e(TAG + " resolvePacketCompat 失败: " + e.getMessage(), e);

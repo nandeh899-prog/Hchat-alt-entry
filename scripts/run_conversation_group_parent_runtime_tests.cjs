@@ -12,17 +12,18 @@ function jar(group, name, version) {
     }
     throw new Error('Missing dependency: ' + directory);
 }
-const stdlib = jar('org.jetbrains.kotlin', 'kotlin-stdlib', '2.4.0');
+const stdlib = jar('org.jetbrains.kotlin', 'kotlin-stdlib', '2.4.20');
 const json = process.env.JSON_JAR || jar('org.json', 'json', '20240303');
 const compiler = [
-    jar('org.jetbrains.kotlin', 'kotlin-compiler-embeddable', '2.4.0'), stdlib,
-    jar('org.jetbrains.kotlin', 'kotlin-reflect', '2.3.20'),
-    jar('org.jetbrains.kotlin', 'kotlin-script-runtime', '2.4.0'),
+    jar('org.jetbrains.kotlin', 'kotlin-compiler-embeddable', '2.4.20'), stdlib,
+    jar('org.jetbrains.kotlin', 'kotlin-reflect', '2.4.0'),
+    jar('org.jetbrains.kotlin', 'kotlin-script-runtime', '2.4.20'),
     jar('org.jetbrains.kotlinx', 'kotlinx-coroutines-core-jvm', '1.8.0'),
     jar('org.jetbrains', 'annotations', '13.0')
 ];
 const root = path.resolve(__dirname, '..');
 const output = fs.mkdtempSync(path.join(os.tmpdir(), 'hchat-conversation-parent-runtime-tests-'));
+process.on('exit', () => fs.rmSync(output, {recursive: true, force: true}));
 const artifact = path.join(output, 'parent-runtime.jar');
 const java = process.env.JAVA || 'java';
 const production = 'app/src/main/java/com/aeonlab/toolkit/hooks/items/conversationgroup/';
@@ -38,7 +39,7 @@ fs.writeFileSync(extracted, `package com.aeonlab.toolkit.hooks.items.conversatio
 import android.content.SharedPreferences
 import com.aeonlab.toolkit.utils.HLog
 import org.json.JSONObject
-import java.util.concurrent.ConcurrentHashMap
+import java.util.LinkedHashMap
 internal object ParentRuntimeUnderTest {
     private const val TAG = "ConversationGroupTest"
     private const val KEY_ORIGINAL_PARENT_REFS = "original_parent_refs"
@@ -48,6 +49,8 @@ internal object ParentRuntimeUnderTest {
     private fun updateParentRefs(database: com.aeonlab.toolkit.hooks.api.runtime.WeChatDatabaseApi,
         talkers: List<String>, parent: String): Boolean = database.updateParents(talkers, parent)
 ` + sourceBetween('    private fun applyParentPlan(', '    private fun syncDatabase(') +
+    sourceBetween('    private fun syncDatabase(', '        var groups = ConversationGroupStore.load(context)') + '    }\n' +
+    sourceBetween('    private fun cleanupVirtualRows(', '    private fun updateParentRefs(') +
     sourceBetween('    private fun loadOriginalParentRefs(', '    private fun locateQueryMethod(') + '}\n');
 function run(args) {
     const result = spawnSync(java, args, {cwd: root, encoding: 'utf8', timeout: 60000});

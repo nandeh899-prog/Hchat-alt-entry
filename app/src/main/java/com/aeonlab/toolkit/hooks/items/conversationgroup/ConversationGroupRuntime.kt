@@ -2421,7 +2421,6 @@ object ConversationGroupRuntime {
         val database = WeChatApis.database() ?: return
         val prefs = AeonLabStorage.preferences(context, ConversationGroupStore.PREFS_NAME)
         val originals = loadOriginalParentRefs(prefs, account)
-        var groups = ConversationGroupStore.load(context)
         val enabled = ConversationGroupStore.isEnabled(context)
         if (!enabled) {
             synchronized(lifecycleLock) {
@@ -2467,6 +2466,7 @@ object ConversationGroupRuntime {
             ConversationGroupHomeProjection.refresh()
             return
         }
+        var groups = ConversationGroupStore.load(context)
         val automaticResolution = if (enabled) {
             ConversationGroupAutomaticResolver.resolveForSync(context, groups)
         } else null
@@ -2920,7 +2920,7 @@ object ConversationGroupRuntime {
                 "SELECT username FROM $table WHERE username LIKE ?",
                 arrayOf("$VIRTUAL_PREFIX%")
             ).forEach { row ->
-                value(row, "username").takeIf(String::isNotBlank)?.let(existing::add)
+                value(row, "username").takeIf(::isVirtualTalker)?.let(existing::add)
             }
         }
         (existing - desiredTalkers).forEach { talker ->

@@ -106,6 +106,8 @@ kotlin {
 dependencies {
     compileOnly("de.robv.android.xposed:api:82")
     compileOnly("io.github.libxposed:api:102.0.0")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.17")
     implementation("io.github.billywei01:fastkv:3.0.1")
     implementation("org.luckypray:dexkit:2.3.0")
     implementation("com.google.flatbuffers:flatbuffers-java:23.5.26")

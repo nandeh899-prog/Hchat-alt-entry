@@ -17,6 +17,7 @@ import com.aeonlab.toolkit.hooks.items.musicorder.NativeMusicTool
 import com.aeonlab.toolkit.utils.HLog
 import me.yun.silk.AacCodec
 import me.yun.silk.SilkCodec
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -68,6 +69,24 @@ object AutoReplyRuntime {
         .build()
     private val replyCounts = ConcurrentHashMap<String, Int>()
     private val lastReplyTimes = ConcurrentHashMap<String, Long>()
+    private val aiHistories = ConcurrentHashMap<String, MutableList<AiMessage>>()
+    private val zhiliaContext = AutoReplyContextEpoch()
+    private val hermesContext = AutoReplyContextEpoch()
+    private val xiaozhiContext = AutoReplyContextEpoch()
+    private val hermesHistories = ConcurrentHashMap<String, MutableList<AiMessage>>()
+    private val hermesHttpClient = httpClient.newBuilder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.MINUTES)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        .callTimeout(10, TimeUnit.MINUTES)
+        .retryOnConnectionFailure(false)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
+    private fun aiHttpClient(config: AutoReplyAiConfig): OkHttpClient =
+        if (config.hermesGateway) hermesHttpClient else httpClient
+    private val workGeneration = AtomicLong()
+    private val workGuard = AutoReplyWorkGuard()
     private val xiaozhiSessions = ConcurrentHashMap<String, String>()
     private val xiaozhiSockets = ConcurrentHashMap<String, XiaozhiSocketSession>()
     private val xiaozhiMcpBridgeRef = AtomicReference<XiaozhiMcpBridge?>()
@@ -89,13 +108,34 @@ object AutoReplyRuntime {
         value
     }
 
-    fun clearAiHistories() {
-        musicGeneration.incrementAndGet()
-        xiaozhiMcpBridgeRef.getAndSet(null)?.close("context cleared")
-        AiReplyService.clear()
+    fun clearZhiliaHistories() = zhiliaContext.clear { aiHistories.clear() }
+
+    fun clearHermesHistories() = hermesContext.clear { hermesHistories.clear() }
+
+    fun clearXiaozhiHistories() = xiaozhiContext.clear {
         xiaozhiSessions.clear()
         xiaozhiSockets.values.forEach { it.close("context cleared") }
         xiaozhiSockets.clear()
+        xiaozhiMcpToolCallTimes.clear()
+        xiaozhiMcpBridgeRef.getAndSet(null)?.close("context cleared")
+    }
+
+    /** Only global lifecycle teardown may clear all backends together. */
+    private fun clearAllAiHistories() {
+        clearZhiliaHistories()
+        clearHermesHistories()
+        clearXiaozhiHistories()
+    }
+
+    /**
+     * Releases transient process-scoped state when the feature generation is torn down.
+     * Executors remain reusable if the feature is enabled again in the same host process.
+     */
+    fun releaseTransientState() {
+        workGeneration.incrementAndGet()
+        clearAllAiHistories()
+        replyCounts.clear()
+        lastReplyTimes.clear()
     }
 
     fun xiaozhiDeviceUuid(context: Context): String {
@@ -196,21 +236,49 @@ object AutoReplyRuntime {
         return emptyList()
     }
 
-    fun testAiConnectivity(config: AutoReplyAiConfig): String = AiReplyService.testAiConnectivity(config)
+    fun testAiConnectivity(config: AutoReplyAiConfig): String {
+        if (config.apiKey.isBlank() || config.apiBaseUrl.isBlank() || config.model.isBlank()) {
+            return "请先填写 API Key、API 地址和模型"
+        }
+        val history = listOf(
+            AiMessage("system", config.systemPrompt.ifBlank { AutoReplySettings.DEFAULT_AI_SYSTEM_PROMPT }),
+            AiMessage("user", "请只回复 OK")
+        )
+        if (config.hermesGateway) {
+            // Use a disposable synthetic scope: never touch a real conversation during a test.
+            val testScope = UUID.randomUUID().toString()
+            val identity = AutoReplyGatewayPolicy.identity("connection-test", testScope, 1L, testScope, finalAiUrl(config))
+            val answer = if (config.stream) callAiStream(config, history, identity) else callAiOnce(config, history, identity)
+            return if (answer.isNullOrBlank()) "Hermes Gateway 连通失败" else "Hermes Gateway 当前请求模式可用"
+        }
+        val nonStreamOk = callAiOnce(config.copy(stream = false), history).orEmpty().isNotBlank()
+        val streamOk = callAiStream(config.copy(stream = true), history).orEmpty().isNotBlank()
+        return when {
+            nonStreamOk && streamOk -> "流式、非流式都可用"
+            nonStreamOk -> "非流式可用，流式不可用"
+            streamOk -> "流式可用，非流式不可用"
+            else -> "流式、非流式都不可用"
+        }
+    }
 
     fun handleMessage(context: Context, message: WeChatMessageObserveApi.ObservedMessage) {
         val settings = AutoReplySettings(context)
-        if (!settings.isEnabled()) return
-        if (shouldSkipMessage(message)) return
+        if (!settings.shouldHandleMessages() || shouldSkipMessage(message)) return
+        val account = WeChatApis.contact().account()?.selfWxId().orEmpty()
         val talker = message.talker.ifBlank { message.getTalker() }
-        if (settings.shouldExcludeTalker(talker)) return
+        if (account.isBlank() || talker.isBlank() || settings.shouldExcludeTalker(talker)) return
+        val generation = workGeneration.get()
         executor.execute {
             runCatching {
-                handleFriendAccepted(context, settings, message)
-                handleAutoReply(context, settings, message)
-            }.onFailure {
-                HLog.e("$TAG 处理消息失败: ${it.message}", it)
-            }
+                workGuard.withCondition({
+                    generation == workGeneration.get() && WeChatApis.contact().account()?.selfWxId() == account &&
+                        settings.shouldHandleMessages() && !settings.shouldExcludeTalker(talker)
+                }) {
+                    if (!workGuard.isCurrent()) return@withCondition
+                    handleFriendAccepted(context, settings, message)
+                    if (settings.isEnabled() && workGuard.isCurrent()) handleAutoReply(context, settings, message)
+                }
+            }.onFailure { HLog.e("$TAG 处理消息失败: ${it.javaClass.simpleName}", it) }
         }
     }
 
@@ -254,7 +322,10 @@ object AutoReplyRuntime {
         applyFriendLabels(settings, talker, greetAcceptedAutomationKeys)
         applyFriendRemark(settings, talker, greetAcceptedAutomationKeys)
         val delay = settings.getLong(AutoReplySettings.KEY_GREET_ACCEPTED_DELAY_MS, 2000L).coerceAtLeast(0L)
-        executeSteps(context, talker, settings.greetAcceptedSteps(), MessageContext(talker = talker, sender = talker, content = content), delay)
+        executeSteps(context, talker, settings.greetAcceptedSteps(), MessageContext(
+            talker = talker, sender = talker, content = content,
+            msgId = message.getMsgId(), msgSvrId = message.message?.msgSvrId ?: 0L
+        ), delay, stillEnabled = { settings.getBoolean(AutoReplySettings.KEY_GREET_ACCEPTED_ENABLE, false) })
     }
 
     private fun handleAutoReply(
@@ -262,9 +333,10 @@ object AutoReplyRuntime {
         settings: AutoReplySettings,
         message: WeChatMessageObserveApi.ObservedMessage
     ) {
+        val generation = workGeneration.get()
         val talker = message.talker.ifBlank { message.getTalker() }
         if (talker.isBlank()) return
-        val group = message.group || message.isGroupChat() || talker.endsWith("@chatroom") || talker.endsWith("@im.chatroom")
+        val group = isGroupMessage(message, talker)
         val sender = resolveSender(message, talker, group)
         val content = plainContent(message)
         val isPat = message.isPat()
@@ -277,21 +349,30 @@ object AutoReplyRuntime {
             sender = sender,
             content = content,
             msgId = message.getMsgId(),
+            msgSvrId = message.message?.msgSvrId ?: 0L,
             group = group,
-            atMe = message.isAtMe(),
-            atAll = message.isNotifyAll(),
+            atMe = isAtMeMessage(message),
+            atAll = isAtAllMessage(message),
             patMe = isPat && message.getPatMsg()?.pattedUser == WeChatApis.contact().account()?.selfWxId()
         )
         for (rule in settings.rules()) {
+            if (!workGuard.isCurrent() || !settings.isEnabled()) return
             if (!rule.enabled || rule.steps.isEmpty()) continue
             if (!inTimeRange(rule.startTime, rule.endTime)) continue
             if (!targetMatches(rule, ctx, message)) continue
             if (!triggerMatches(rule, ctx, isPat)) continue
             if (!keywordMatches(rule, content, isText, isPat)) continue
-            if (isReplyCoolingDown(rule, ctx.talker)) continue
-            if (!countAndCheck(rule, ctx)) continue
-            if (executeSteps(context, talker, rule.steps, ctx, 0L, rule.replyAsQuote)) {
-                markReplyCooldown(rule, ctx.talker)
+            if (isReplyCoolingDown(rule, ctx.talker, ctx.account)) continue
+            if (!canReplyWithinLimit(rule, ctx)) continue
+            val sent = executeSteps(context, talker, rule.steps, ctx, 0L, rule.replyAsQuote,
+                stillEnabled = {
+                    settings.isEnabled() && settings.rules().any { current ->
+                        current.id == rule.id && current.enabled && targetMatches(current, ctx, message)
+                    }
+                })
+            if (sent && generation == workGeneration.get()) {
+                recordSuccessfulReply(rule, ctx)
+                markReplyCooldown(rule, ctx.talker, ctx.account)
             }
         }
     }
@@ -302,18 +383,21 @@ object AutoReplyRuntime {
         steps: List<AutoReplyStep>,
         message: MessageContext,
         initialDelayMs: Long = 0L,
-        replyAsQuote: Boolean = false
-    ): Boolean {
-        if (steps.isEmpty()) return false
+        replyAsQuote: Boolean = false,
+        stillEnabled: () -> Boolean = { true }
+    ): Boolean = workGuard.withCondition(stillEnabled) {
+        if (steps.isEmpty() || !workGuard.isCurrent()) return@withCondition false
         if (initialDelayMs > 0) sleep(initialDelayMs)
         var sent = false
         for ((index, step) in steps.withIndex()) {
+            if (!workGuard.isCurrent()) break
             val delay = step.delayMs + if (step.randomDelay) Random.nextLong(0L, 2001L) else 0L
             if (delay > 0) sleep(delay)
+            if (!workGuard.isCurrent()) break
             sent = sendStep(context, target, step, message, replyAsQuote) || sent
             if (index < steps.lastIndex && step.delayMs <= 0L) sleep(300L)
         }
-        return sent
+        sent
     }
 
     private fun sendStep(
@@ -323,6 +407,7 @@ object AutoReplyRuntime {
         message: MessageContext,
         replyAsQuote: Boolean
     ): Boolean {
+        if (!workGuard.isCurrent()) return false
         val content = format(step.content, message)
         val messageApi = WeChatApis.message().sender()
         val mediaApi = WeChatApis.media()
@@ -332,8 +417,9 @@ object AutoReplyRuntime {
                     val parts = splitReplies(content)
                     var sent = false
                     parts.forEachIndexed { index, text ->
-                        val currentSent = if (replyAsQuote && message.msgId > 0 && !text.contains("[AtWx=")) {
-                            messageApi?.sendQuote(target, message.msgId, text) == true
+                        if (!workGuard.isCurrent()) return@forEachIndexed
+                        val currentSent = if (replyAsQuote && !text.contains("[AtWx=")) {
+                            submitReply { sendObservedQuote(target, message, text) }
                         } else {
                             sendText(target, text)
                         }
@@ -346,7 +432,7 @@ object AutoReplyRuntime {
                 AutoReplySettings.REPLY_VOICE -> sendPaths(content) { mediaApi?.sendVoice(target, it) == true }
                 AutoReplySettings.REPLY_VOICE_RANDOM_FOLDER -> {
                     val file = randomAudioFile(content) ?: return@runCatching false
-                    mediaApi?.sendVoice(target, file) == true
+                    submitReply { mediaApi?.sendVoice(target, file) == true }
                 }
                 AutoReplySettings.REPLY_EMOJI -> sendPaths(content) { mediaApi?.sendEmoji(target, it) == true }
                 AutoReplySettings.REPLY_VIDEO -> sendPaths(content) { mediaApi?.videos()?.send(target, it) == true }
@@ -356,13 +442,16 @@ object AutoReplyRuntime {
                 AutoReplySettings.REPLY_FAVORITE -> sendFavorites(content) {
                     mediaApi?.favorites()?.send(target, it) == true
                 }
-                AutoReplySettings.REPLY_CARD -> splitMulti(content).any { messageApi?.sendShareCard(target, it) == true }
+                AutoReplySettings.REPLY_CARD -> sendFavorites(content) {
+                    messageApi?.sendShareCard(target, it) == true
+                }
                 AutoReplySettings.REPLY_INVITE_GROUP -> {
                     val member = if (message.group) message.sender else target
-                    splitMulti(content).any { WeChatApis.contact().chatrooms()?.inviteChatroomMember(it, member) == true }
+                    sendFavorites(content) { WeChatApis.contact().chatrooms()?.inviteChatroomMember(it, member) == true }
                 }
-                AutoReplySettings.REPLY_XML -> messageApi?.sendXml(target, ensureXml(content)) == true
+                AutoReplySettings.REPLY_XML -> submitReply { messageApi?.sendXml(target, ensureXml(content)) == true }
                 AutoReplySettings.REPLY_ZHILIA_AI -> sendZhiliaAiReply(context, target, message, replyAsQuote)
+                AutoReplySettings.REPLY_HERMES_AGENT -> sendZhiliaAiReply(context, target, message, replyAsQuote, hermes = true)
                 AutoReplySettings.REPLY_XIAOZHI_AI -> sendXiaozhiAiReply(context, target, message, replyAsQuote)
                 AutoReplySettings.REPLY_XIAOZHI_VOICE -> sendXiaozhiVoiceReply(context, target, message)
                 else -> false
@@ -376,22 +465,38 @@ object AutoReplyRuntime {
         context: Context,
         target: String,
         message: MessageContext,
-        replyAsQuote: Boolean
+        replyAsQuote: Boolean,
+        hermes: Boolean = false
     ): Boolean {
-        val config = AutoReplySettings(context).aiConfig()
+        if (!workGuard.isCurrent()) return false
+        val contextEpoch = if (hermes) hermesContext else zhiliaContext
+        val cycle = contextEpoch.current()
+        val config = if (hermes) AutoReplyHermesSettings(context).config().toAiConfig() else AutoReplySettings(context).aiConfig()
+        if (config.hermesGateway != hermes || !contextEpoch.isCurrent(cycle)) return false
+        val account = WeChatApis.contact().account()?.selfWxId().orEmpty()
+        if (account.isBlank()) return false
         if (config.apiKey.isBlank()) {
             showToast(context, "请先配置自动回复 AI Key")
             return false
         }
+        if (config.model.isBlank() || config.apiBaseUrl.isBlank()) {
+            showToast(context, "请先配置自动回复 AI 地址和模型")
+            return false
+        }
         val question = aiQuestion(message)
         if (question.isBlank()) return false
-        val answer = requestAi(target, config, question)
-        if (answer.isBlank()) return false
-        val sender = WeChatApis.message().sender() ?: return false
-        return if (replyAsQuote && message.msgId > 0L) {
-            sender.sendQuote(target, message.msgId, answer)
-        } else {
-            sendText(target, answer)
+        val startedAt = SystemClock.elapsedRealtime()
+        val answer = requestAi(account, target, config, question, message.msgId, message.msgSvrId, cycle)
+        val requestMs = SystemClock.elapsedRealtime() - startedAt
+        val provider = if (hermes) "hermes" else "zhilia"
+        if (answer.isBlank()) {
+            HLog.e("$TAG AI回复耗时 provider=$provider requestMs=$requestMs result=no_completed_reply")
+            return false
+        }
+        return contextEpoch.ifCurrent(cycle, false, { WeChatApis.contact().account()?.selfWxId() == account }) {
+            submitReply {
+                if (replyAsQuote) sendObservedQuote(target, message, answer) else sendText(target, answer)
+            }
         }
     }
 
@@ -401,10 +506,14 @@ object AutoReplyRuntime {
         message: MessageContext,
         replyAsQuote: Boolean
     ): Boolean {
+        if (!workGuard.isCurrent()) return false
+        val cycle = xiaozhiContext.current()
+        val account = WeChatApis.contact().account()?.selfWxId().orEmpty()
+        if (account.isBlank()) return false
+        fun current() = workGuard.isCurrent() && xiaozhiContext.isCurrent(cycle) && WeChatApis.contact().account()?.selfWxId() == account
         val question = aiQuestion(message)
         if (question.isBlank()) return false
-        val reply = requestXiaozhiReply(context, target, question)
-        if (reply.musicHandled) return true
+        val reply = requestXiaozhiReply(context, target, question, cycle = cycle, account = account)
         val answer = reply.text
         if (!reply.mergeVoiceSegments && reply.voiceSegments.isNotEmpty()) {
             val media = WeChatApis.media()
@@ -413,7 +522,9 @@ object AutoReplyRuntime {
                 reply.voiceSegments.forEachIndexed { index, segment ->
                     val path = segment.file.absolutePath
                     if (isXiaozhiVoiceSendable(path) || path.endsWith(".silk", ignoreCase = true)) {
-                        val sent = media?.sendVoice(target, path, segment.durationMs.coerceAtLeast(1000)) == true
+                        val sent = xiaozhiContext.ifCurrent(cycle, false, { current() }) {
+                            submitReply { media?.sendVoice(target, path, segment.durationMs.coerceAtLeast(1000)) == true }
+                        }
                         if (sent) sentAny = true
                         if (index < reply.voiceSegments.lastIndex) sleep(300L)
                     }
@@ -425,7 +536,9 @@ object AutoReplyRuntime {
         }
         if (reply.voicePath.isNotBlank()) {
             if (isXiaozhiVoiceSendable(reply.voicePath) || reply.voicePath.endsWith(".silk", ignoreCase = true)) {
-                val sent = WeChatApis.media()?.sendVoice(target, reply.voicePath, reply.durationMs.coerceAtLeast(1000)) == true
+                val sent = xiaozhiContext.ifCurrent(cycle, false, { current() }) {
+                    submitReply { WeChatApis.media()?.sendVoice(target, reply.voicePath, reply.durationMs.coerceAtLeast(1000)) == true }
+                }
                 runCatching { File(reply.voicePath).delete() }
                 if (sent) return true
             }
@@ -433,11 +546,10 @@ object AutoReplyRuntime {
         if (answer.isBlank()) {
             return false
         }
-        val sender = WeChatApis.message().sender() ?: return false
-        return if (replyAsQuote && message.msgId > 0L) {
-            sender.sendQuote(target, message.msgId, answer)
-        } else {
-            sendText(target, answer)
+        return xiaozhiContext.ifCurrent(cycle, false, { current() }) {
+            submitReply {
+                if (replyAsQuote) sendObservedQuote(target, message, answer) else sendText(target, answer)
+            }
         }
     }
 
@@ -446,15 +558,19 @@ object AutoReplyRuntime {
         target: String,
         message: MessageContext
     ): Boolean {
+        if (!workGuard.isCurrent()) return false
+        val cycle = xiaozhiContext.current()
+        val account = WeChatApis.contact().account()?.selfWxId().orEmpty()
+        if (account.isBlank()) return false
+        fun current() = workGuard.isCurrent() && xiaozhiContext.isCurrent(cycle) && WeChatApis.contact().account()?.selfWxId() == account
         val question = aiQuestion(message)
         if (question.isBlank()) return false
-        val reply = requestXiaozhiReply(context, target, question, forceVoice = true)
-        if (reply.musicHandled) return true
+        val reply = requestXiaozhiReply(context, target, question, forceVoice = true, cycle = cycle, account = account)
         val voiceSegments = reply.voiceSegments.ifEmpty {
             if (reply.voicePath.isNotBlank()) {
                 listOf(XiaozhiVoiceSegment(File(reply.voicePath), reply.durationMs.coerceAtLeast(1000)))
             } else {
-                synthesizeXiaozhiReplyVoice(context, reply.text)?.let { listOf(it) }.orEmpty()
+                if (current()) synthesizeXiaozhiReplyVoice(context, reply.text)?.let { listOf(it) }.orEmpty() else emptyList()
             }
         }
         if (voiceSegments.isEmpty()) return false
@@ -462,7 +578,9 @@ object AutoReplyRuntime {
         return try {
             val media = WeChatApis.media() ?: return false
             voiceSegments.forEachIndexed { index, segment ->
-                if (media.sendVoice(target, segment.file.absolutePath, segment.durationMs.coerceAtLeast(1000))) {
+                if (xiaozhiContext.ifCurrent(cycle, false, { current() }) {
+                    submitReply { media.sendVoice(target, segment.file.absolutePath, segment.durationMs.coerceAtLeast(1000)) }
+                }) {
                     sent = true
                 }
                 if (index < voiceSegments.lastIndex) sleep(300L)
@@ -493,8 +611,45 @@ object AutoReplyRuntime {
         }
     }
 
-    private fun requestAi(talker: String, config: AutoReplyAiConfig, question: String): String =
-        AiReplyService.request(WeChatApis.contact().account()?.selfWxId().orEmpty(), "auto_reply", talker, config, question)
+    private fun requestAi(account: String, talker: String, config: AutoReplyAiConfig, question: String, msgId: Long, msgSvrId: Long, cycle: String): String {
+        if (account.isBlank()) return ""
+        val contextEpoch = if (config.hermesGateway) hermesContext else zhiliaContext
+        val histories = if (config.hermesGateway) hermesHistories else aiHistories
+        val backend = "${finalAiUrl(config)}|${config.model}|${config.hermesGateway}"
+        val identity = if (config.hermesGateway) {
+            AutoReplyGatewayPolicy.identity(account, talker, msgId, cycle, backend, serverMessageId = msgSvrId) ?: return ""
+        } else null
+        val historyKey = AutoReplyGatewayPolicy.scope(account, talker, "$backend|$cycle")
+        val history = histories.getOrPut(historyKey) {
+            mutableListOf<AiMessage>().also {
+                if (config.systemPrompt.isNotBlank()) it += AiMessage("system", config.systemPrompt)
+            }
+        }
+        synchronized(history) {
+            if (!contextEpoch.isCurrent(cycle)) return ""
+            if (history.firstOrNull()?.role == "system" && history.first().content != config.systemPrompt) {
+                if (config.systemPrompt.isBlank()) history.removeAt(0) else history[0] = AiMessage("system", config.systemPrompt)
+            } else if (history.none { it.role == "system" } && config.systemPrompt.isNotBlank()) {
+                history.add(0, AiMessage("system", config.systemPrompt))
+            }
+            history += AiMessage("user", question)
+            trimHistory(history, config.contextLimit)
+            val answer = (if (config.hermesGateway) {
+                if (config.stream) callAiStream(config, history, identity)
+                else callAiOnce(config, history, identity)
+            } else if (config.stream) {
+                callAiStream(config, history) ?: callAiOnce(config, history)
+            } else {
+                callAiOnce(config, history) ?: callAiStream(config, history)
+            }).orEmpty().cleanAiText()
+            if (!contextEpoch.isCurrent(cycle)) return ""
+            if (answer.isNotBlank()) {
+                history += AiMessage("assistant", answer)
+                trimHistory(history, config.contextLimit)
+            }
+            return answer
+        }
+    }
 
     /** 关键词机器人复用小智配置；仅返回文本，本地音乐发送仍由关键词 Dispatcher 统一处理。 */
     internal fun requestKeywordXiaozhiText(context: Context, talker: String, purpose: String,
@@ -509,14 +664,12 @@ object AutoReplyRuntime {
         talker: String,
         question: String,
         forceVoice: Boolean = false,
-        valid: () -> Boolean = { true },
-        keywordScope: String = "",
-        questionAudio: ((String, () -> Boolean) -> File?)? = null
+        cycle: String,
+        account: String
     ): XiaozhiReply {
-        if (!valid()) return XiaozhiReply()
-        val stored = AutoReplySettings(context).xiaozhiConfig()
-        val config = if (keywordScope.isBlank()) stored else stored.copy(
-            mcpKugouEnabled = false, mcpBridgeEnabled = false, musicMcpEnabled = false)
+        fun current() = xiaozhiContext.isCurrent(cycle) && WeChatApis.contact().account()?.selfWxId() == account
+        if (!current()) return XiaozhiReply()
+        val config = AutoReplySettings(context).xiaozhiConfig()
         val collectVoice = forceVoice
         val serveUrl = config.serveUrl.trim()
         if (serveUrl.isBlank()) {
@@ -537,13 +690,15 @@ object AutoReplyRuntime {
             }
         }
         val requestStartAt = System.currentTimeMillis()
-        val sessionKey = xiaozhiSessionKey(config, if (keywordScope.isBlank()) talker else "$keywordScope:$talker")
+        val sessionKey = "$account|$cycle|${xiaozhiSessionKey(config, talker)}"
         val sessionId = xiaozhiSessionId(sessionKey, talker)
         val actualQuestion = if (keywordScope.isBlank()) xiaozhiToolAwareQuestion(question, config) else question
         val mergeVoiceSegments = shouldMergeXiaozhiVoiceSegments(question, config)
         val mcpEnabledForRequest = config.mcpBridgeEnabled
         val mcpBridgeForRequest = if (mcpEnabledForRequest) {
-            ensureXiaozhiMcpBridge(config, sessionId, talker, musicTool, musicAccount, musicEntered, com.aeonlab.toolkit.hooks.items.musicorder.MusicKeyword.wantsVoice(question))?.also {
+            xiaozhiContext.ifCurrent(cycle, null as XiaozhiMcpBridge?, { current() }) {
+                ensureXiaozhiMcpBridge(config, sessionId, talker)
+            }?.also {
                 it.waitReady(config.mcpReadySeconds.coerceIn(1, 30) * 1000L)
             }
         } else {
@@ -615,7 +770,7 @@ object AutoReplyRuntime {
         }
         socketRequest = XiaozhiSocketRequest(
             onReady = ready@ { webSocket, audio ->
-                if (!valid()) { finish(closeSocket = true); return@ready }
+                if (!current()) return@ready
                 mcpBridgeForRequest?.touch()
                 applyAudioParams(audio)
                 sendXiaozhiQuestionInput(
@@ -633,7 +788,7 @@ object AutoReplyRuntime {
                 )
             },
             onText = text@ { webSocket, obj ->
-                if (!valid()) { finish(closeSocket = true); return@text }
+                if (!current()) return@text
                 mcpBridgeForRequest?.touch()
                 if (obj.optString("type") == "alert") {
                     finish(closeSocket = true)
@@ -731,18 +886,19 @@ object AutoReplyRuntime {
         )
         requestRef.set(socketRequest)
         return runCatching {
-            if (!valid()) return@runCatching XiaozhiReply()
-            val socketSession = xiaozhiSocketSession(context, sessionKey, serveUrl, config, mcpEnabledForRequest)
-            socketSessionRef.set(socketSession)
-            socketSession.submit(socketRequest)
-            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60)
-            while (valid() && System.nanoTime() < deadline && !latch.await(200, TimeUnit.MILLISECONDS)) { /* bounded cancellation check */ }
-            if (keywordScope.isNotBlank()) HLog.i("$TAG 小智文本完成 elapsedMs=${System.currentTimeMillis() - requestStartAt} chars=${answerRef.get().length} timeout=${latch.count > 0}")
-            if (!valid() || latch.count > 0) finish(closeSocket = true)
-            if (!valid()) return@runCatching XiaozhiReply()
+            val socketSession = xiaozhiContext.ifCurrent(cycle, null as XiaozhiSocketSession?, { current() }) {
+                xiaozhiSocketSession(context, sessionKey, serveUrl, config, mcpEnabledForRequest).also {
+                    socketSessionRef.set(it)
+                    it.submit(socketRequest)
+                }
+            } ?: return@runCatching XiaozhiReply()
+            if (!latch.await(60, TimeUnit.SECONDS)) {
+                finish(closeSocket = true)
+            }
             if (!textCompletedEarly.get()) {
                 socketSession.complete(socketRequest)
             }
+            if (!current()) return@runCatching XiaozhiReply()
             val rawSegments = if (collectVoice) currentAudioSegments() else emptyList()
             var segmentConvertFailed = false
             val voiceSegments = rawSegments.mapNotNull { frames ->
@@ -767,13 +923,8 @@ object AutoReplyRuntime {
                 voiceSegments.forEach { segment -> runCatching { segment.file.delete() } }
             }
             val durationMs = fallbackFrames.size * frameDurationMs
-            val musicHandled = maybeFallbackKugouTool(config, talker, question, requestStartAt, musicTool)
-            val placeholder = com.aeonlab.toolkit.hooks.items.musicorder.MusicKeyword.isPlaceholder(answerRef.get())
-            if (musicHandled || placeholder) {
-                voiceSegments.forEach { runCatching { it.file.delete() } }
-                file?.let { runCatching { it.delete() } }
-                return@runCatching XiaozhiReply(musicHandled = musicHandled,
-                    text = if (musicHandled) "" else "这次未获得有效的歌曲结果，请告诉我具体歌名。")
+            xiaozhiContext.ifCurrent(cycle, Unit, { current() }) {
+                maybeFallbackKugouTool(config, talker, question, requestStartAt)
             }
             XiaozhiReply(
                 text = answerRef.get(),
@@ -1981,6 +2132,133 @@ object AutoReplyRuntime {
         }
     }
 
+    private fun callAiOnce(config: AutoReplyAiConfig, history: List<AiMessage>, identity: AutoReplyGatewayPolicy.Identity? = null): String? {
+        if (config.hermesGateway && identity == null) return null
+        return runCatching {
+            val body = aiRequestBody(config, history, false)
+            val client = aiHttpClient(config)
+            val response = client.newCall(
+                Request.Builder()
+                    .url(finalAiUrl(config))
+                    .addHeader("Content-Type", "application/json")
+                    .addHeader("Authorization", "Bearer ${config.apiKey}")
+                    .apply { addHermesHeaders(this, identity) }
+                    .post(body.toString().toRequestBody("application/json".toMediaType()))
+                    .build()
+            ).execute()
+            response.use {
+                val text = it.body?.string().orEmpty()
+                if (!it.isSuccessful || text.isBlank()) {
+                    HLog.e("$TAG AI HTTP 请求未成功: status=${it.code}")
+                    return@runCatching null
+                }
+                val obj = JSONObject(text)
+                val choice = obj.optJSONArray("choices")?.optJSONObject(0)
+                val hermes = obj.optJSONObject("hermes")
+                if (config.hermesGateway && (it.header("X-Hermes-Completed") == "false" ||
+                        obj.has("error") || !AutoReplyGatewayPolicy.acceptsCompletion(
+                            choice?.optString("finish_reason"),
+                            hermes?.takeIf { it.has("completed") }?.optBoolean("completed"),
+                            hermes?.optBoolean("partial", false) == true,
+                            hermes?.optBoolean("failed", false) == true
+                        ))) return@runCatching null
+                (choice?.optJSONObject("message")?.opt("content") as? String)
+                    ?.takeIf { value -> value.isNotBlank() }
+            }
+        }.onFailure { HLog.e("$TAG AI HTTP 请求失败: ${it.javaClass.simpleName}") }.getOrNull()
+    }
+
+    private fun callAiStream(config: AutoReplyAiConfig, history: List<AiMessage>, identity: AutoReplyGatewayPolicy.Identity? = null): String? {
+        if (config.hermesGateway && identity == null) return null
+        return runCatching {
+            val body = aiRequestBody(config, history, true)
+            val client = aiHttpClient(config)
+            val response = client.newCall(
+                Request.Builder()
+                    .url(finalAiUrl(config))
+                    .addHeader("Content-Type", "application/json")
+                    .addHeader("Authorization", "Bearer ${config.apiKey}")
+                    .apply { addHermesHeaders(this, identity) }
+                    .post(body.toString().toRequestBody("application/json".toMediaType()))
+                    .build()
+            ).execute()
+            response.use {
+                if (!it.isSuccessful) {
+                    HLog.e("$TAG AI SSE 请求未成功: status=${it.code}")
+                    return@runCatching null
+                }
+                val reader = it.body?.byteStream()?.bufferedReader(Charsets.UTF_8) ?: return@runCatching null
+                val streamReply = AutoReplyGatewayPolicy.StreamReply(config.hermesGateway)
+                reader.useLines { lines ->
+                    for (line in lines) {
+                        if (!line.startsWith("data:")) continue
+                        val data = line.removePrefix("data:").trim()
+                        if (data == "[DONE]") {
+                            streamReply.finish()
+                            break
+                        }
+                        if (data.isBlank()) continue
+                        val obj = runCatching { JSONObject(data) }.getOrNull()
+                        if (obj == null) {
+                            streamReply.malformed()
+                            continue
+                        }
+                        val hermes = obj.optJSONObject("hermes")
+                        val completed = hermes?.takeIf { it.has("completed") }?.optBoolean("completed")
+                        val partial = hermes?.optBoolean("partial", false) == true
+                        val error = obj.has("error") || hermes?.optBoolean("failed", false) == true
+                        val choice = obj.optJSONArray("choices")?.optJSONObject(0)
+                        if (choice == null) {
+                            streamReply.append(null, null, completed, partial, error)
+                            continue
+                        }
+                        val reason = choice.optString("finish_reason")
+                        val delta = choice.optJSONObject("delta")
+                        val piece = delta?.opt("content") as? String
+                        streamReply.append(piece, reason, completed, partial, error)
+                    }
+                }
+                streamReply.result()
+            }
+        }.onFailure { HLog.e("$TAG AI SSE 请求失败: ${it.javaClass.simpleName}") }.getOrNull()
+    }
+
+    private fun addHermesHeaders(builder: Request.Builder, identity: AutoReplyGatewayPolicy.Identity?) {
+        identity ?: return
+        builder.addHeader("X-Hermes-Session-Key", identity.sessionKey)
+        builder.addHeader("X-Hermes-Session-Id", identity.sessionId)
+        builder.addHeader("Idempotency-Key", identity.idempotencyKey)
+    }
+
+    private fun aiRequestBody(config: AutoReplyAiConfig, history: List<AiMessage>, stream: Boolean): JSONObject {
+        return JSONObject().apply {
+            put("model", config.model)
+            put("temperature", 0.7)
+            put("stream", stream)
+            put("messages", JSONArray().apply {
+                history.forEach { msg ->
+                    put(JSONObject().apply {
+                        put("role", msg.role)
+                        put("content", msg.content)
+                    })
+                }
+            })
+        }
+    }
+
+    private fun finalAiUrl(config: AutoReplyAiConfig): String {
+        if (config.hermesGateway) {
+            val gateway = AutoReplyHermesModelClient.normalizedGatewayBase(config.apiBaseUrl)
+            val path = config.apiPath.trim().ifBlank { AutoReplySettings.DEFAULT_AI_API_PATH }
+                .trim('/').ifBlank { "chat/completions" }
+            require(path == "chat/completions") { "Hermes Gateway 仅支持 /chat/completions 请求路径" }
+            return "$gateway/chat/completions"
+        }
+        val base = config.apiBaseUrl.trim().trimEnd('/')
+        val path = config.apiPath.trim().ifBlank { AutoReplySettings.DEFAULT_AI_API_PATH }
+        return base + if (path.startsWith("/")) path else "/$path"
+    }
+
     private fun candidateModelUrls(apiBaseUrl: String): List<String> {
         val base = apiBaseUrl.trim().trimEnd('/')
         if (base.isBlank()) return emptyList()
@@ -2018,11 +2296,21 @@ object AutoReplyRuntime {
         }.getOrDefault(emptyList())
     }
 
+    private fun trimHistory(history: MutableList<AiMessage>, contextLimit: Int) {
+        AutoReplyGatewayPolicy.trim(history, contextLimit) { it.role }
+    }
+
     private fun targetMatches(
         rule: AutoReplyRule,
         ctx: MessageContext,
         message: WeChatMessageObserveApi.ObservedMessage
     ): Boolean {
+        when (rule.chatScope) {
+            AutoReplySettings.TARGET_GROUP -> if (!ctx.group) return false
+            AutoReplySettings.TARGET_PRIVATE -> if (ctx.group) return false
+            AutoReplySettings.TARGET_ALL -> Unit
+            else -> return false
+        }
         if (rule.excludedIds.contains(ctx.talker) ||
             rule.excludedIds.contains(ctx.sender) ||
             (ctx.group && rule.excludedIds.contains("${ctx.talker}/${ctx.sender}"))
@@ -2054,11 +2342,12 @@ object AutoReplyRuntime {
     }
 
     private fun shouldSkipMessage(message: WeChatMessageObserveApi.ObservedMessage): Boolean {
-        if (message.isSend()) return true
         val selfWxId = WeChatApis.contact().account()?.selfWxId().orEmpty()
-        if (selfWxId.isBlank()) return message.source != "message_db"
-        return message.sender.equals(selfWxId, ignoreCase = true) ||
-            message.getSendTalker().equals(selfWxId, ignoreCase = true)
+        return AutoReplyGatewayPolicy.shouldSkip(
+            message.isSend(), selfWxId.isNotBlank(),
+            selfWxId.isNotBlank() && (message.sender.equals(selfWxId, ignoreCase = true) ||
+                message.getSendTalker().equals(selfWxId, ignoreCase = true))
+        )
     }
 
     private fun includedTargetMatches(rule: AutoReplyRule, ctx: MessageContext): Boolean {
@@ -2079,12 +2368,8 @@ object AutoReplyRuntime {
     }
 
     private fun triggerMatches(rule: AutoReplyRule, ctx: MessageContext, isPat: Boolean): Boolean {
-        if (ctx.group) {
-            if (rule.atTrigger == AutoReplySettings.AT_ME && !ctx.atMe) return false
-            if (rule.atTrigger == AutoReplySettings.AT_ALL && !ctx.atAll) return false
-        } else if (rule.atTrigger != AutoReplySettings.AT_NONE) {
-            return false
-        }
+        if (ctx.group && rule.atTrigger == AutoReplySettings.AT_ME && !ctx.atMe) return false
+        if (ctx.group && rule.atTrigger == AutoReplySettings.AT_ALL && !ctx.atAll) return false
         if (rule.patTrigger == AutoReplySettings.PAT_ME && !ctx.patMe) return false
         return rule.patTrigger != AutoReplySettings.PAT_ME || isPat
     }
@@ -2095,11 +2380,11 @@ object AutoReplyRuntime {
         isText: Boolean,
         isPat: Boolean
     ): Boolean {
+        if (isText && splitKeywords(rule.excludedKeywords).any { content.contains(it) }) return false
         if (isPat && rule.patTrigger == AutoReplySettings.PAT_ME) return true
         val keyword = rule.keyword
         return when (rule.matchType) {
-            AutoReplySettings.MATCH_ANY -> !isText ||
-                splitKeywords(rule.excludedKeywords).none { content.contains(it) }
+            AutoReplySettings.MATCH_ANY -> true
             AutoReplySettings.MATCH_EXACT -> isText && splitKeywords(keyword).any { content == it }
             AutoReplySettings.MATCH_REGEX -> isText &&
                 runCatching { Pattern.compile(keyword).matcher(content).find() }.getOrDefault(false)
@@ -2107,18 +2392,28 @@ object AutoReplyRuntime {
         }
     }
 
-    private fun countAndCheck(rule: AutoReplyRule, ctx: MessageContext): Boolean {
+    // 检查、执行与记账位于同一会话队列任务内；网络/发送失败不消耗成功回复配额。
+    private fun canReplyWithinLimit(rule: AutoReplyRule, ctx: MessageContext): Boolean {
         if (rule.maxReplyCount <= 0) return true
-        val key = "${rule.id}|${ctx.talker}|${ctx.sender}"
-        val current = replyCounts[key] ?: 0
-        if (current >= rule.maxReplyCount) return false
-        replyCounts[key] = current + 1
-        return true
+        return (replyCounts[replyCountKey(rule, ctx)] ?: 0) < rule.maxReplyCount
     }
 
-    private fun isReplyCoolingDown(rule: AutoReplyRule, talker: String): Boolean {
+    private fun recordSuccessfulReply(rule: AutoReplyRule, ctx: MessageContext) {
+        if (rule.maxReplyCount <= 0) return
+        replyCounts.merge(replyCountKey(rule, ctx), 1) { current, _ ->
+            if (current < Int.MAX_VALUE) current + 1 else current
+        }
+    }
+
+    private fun replyCountKey(rule: AutoReplyRule, ctx: MessageContext): String =
+        "${ctx.account}|${rule.id}|${ctx.talker}|${ctx.sender}"
+
+    private fun isReplyCoolingDown(
+        rule: AutoReplyRule, talker: String,
+        account: String = WeChatApis.contact().account()?.selfWxId().orEmpty()
+    ): Boolean {
         if (rule.cooldownSeconds <= 0L) return false
-        val key = replyCooldownKey(rule, talker)
+        val key = replyCooldownKey(rule, talker, account)
         val lastReplyAt = lastReplyTimes[key] ?: return false
         val now = SystemClock.elapsedRealtime()
         if (now >= lastReplyAt && now - lastReplyAt < replyCooldownMillis(rule)) return true
@@ -2126,29 +2421,62 @@ object AutoReplyRuntime {
         return false
     }
 
-    private fun markReplyCooldown(rule: AutoReplyRule, talker: String) {
+    private fun markReplyCooldown(
+        rule: AutoReplyRule, talker: String,
+        account: String = WeChatApis.contact().account()?.selfWxId().orEmpty()
+    ) {
         if (rule.cooldownSeconds <= 0L) return
-        lastReplyTimes[replyCooldownKey(rule, talker)] = SystemClock.elapsedRealtime()
+        lastReplyTimes[replyCooldownKey(rule, talker, account)] = SystemClock.elapsedRealtime()
     }
 
-    private fun replyCooldownKey(rule: AutoReplyRule, talker: String): String =
-        "${rule.id}|$talker"
+    private fun replyCooldownKey(rule: AutoReplyRule, talker: String, account: String): String =
+        "$account|${rule.id}|$talker"
 
     private fun replyCooldownMillis(rule: AutoReplyRule): Long =
         rule.cooldownSeconds.coerceAtMost(Long.MAX_VALUE / 1000L) * 1000L
 
     private fun plainContent(message: WeChatMessageObserveApi.ObservedMessage): String {
-        val raw = message.content.ifBlank { message.getContent() }.ifBlank { message.xml }
-        val groupPrefix = Regex("""^[^\s:]{3,80}:\n""")
+        val raw = message.getContent().ifBlank { message.content }.ifBlank { message.xml }
+        val groupPrefix = Regex("""^[^\s:]{2,128}:\r?\n""")
         return raw.replace(groupPrefix, "").trim()
+    }
+
+    private fun isGroupMessage(
+        message: WeChatMessageObserveApi.ObservedMessage,
+        talker: String
+    ): Boolean {
+        return message.group || message.isGroupChat() || message.isChatroom() || message.isImChatroom() ||
+            message.isOpenIM() ||
+            talker.endsWith("@chatroom", ignoreCase = true) ||
+            talker.endsWith("@im.chatroom", ignoreCase = true) ||
+            talker.endsWith("@openim", ignoreCase = true)
+    }
+
+    private fun isAtMeMessage(message: WeChatMessageObserveApi.ObservedMessage): Boolean {
+        val self = WeChatApis.contact().account()?.selfWxId().orEmpty()
+        if (self.isBlank()) return false
+        // Use the current account and preserve the classifier's announcement/all precedence.
+        return com.aeonlab.toolkit.hooks.api.model.WeChatMessage.classifyAtMention(
+            message.getMsgSource().ifBlank { message.xml },
+            message.getContent().ifBlank { message.content },
+            self
+        ) == com.aeonlab.toolkit.hooks.api.model.WeChatMessage.AtMentionType.AT_ME
+    }
+
+    private fun isAtAllMessage(message: WeChatMessageObserveApi.ObservedMessage): Boolean {
+        return com.aeonlab.toolkit.hooks.api.model.WeChatMessage.classifyAtMention(
+            message.getMsgSource().ifBlank { message.xml },
+            message.getContent().ifBlank { message.content },
+            WeChatApis.contact().account()?.selfWxId().orEmpty()
+        ) == com.aeonlab.toolkit.hooks.api.model.WeChatMessage.AtMentionType.AT_ALL
     }
 
     private fun resolveSender(message: WeChatMessageObserveApi.ObservedMessage, talker: String, group: Boolean): String {
         val direct = message.sender.ifBlank { message.getSendTalker() }
         if (direct.isNotBlank()) return direct
         if (!group) return talker
-        return Regex("""^([^\s:]{3,80}):\n""")
-            .find(message.content.ifBlank { message.getContent() })
+        return Regex("""^([^\s:]{2,128}):\r?\n""")
+            .find(message.getContent().ifBlank { message.content })
             ?.groupValues
             ?.getOrNull(1)
             .orEmpty()
@@ -2173,6 +2501,23 @@ object AutoReplyRuntime {
             .replace("%atAll%", if (ctx.group) "[AtWx=$AT_ALL_WXID]" else "@所有人")
     }
 
+    // Upstream's quote API accepts a local ID. Resolve fast AddMsg events within the same chat first.
+    private fun sendObservedQuote(target: String, message: MessageContext, text: String): Boolean {
+        val store = WeChatApis.message().store() ?: return false
+        val local = if (message.msgId > 0L) store.getMessageById(message.msgId) else null
+        val source = local?.takeIf {
+            it.talker == target && (message.msgSvrId <= 0L || it.msgSvrId == message.msgSvrId)
+        } ?: if (message.msgSvrId > 0L) store.getMessageBySvrId(target, message.msgSvrId) else null
+        if (source == null || source.talker != target || source.msgId <= 0L || !workGuard.isCurrent()) return false
+        return WeChatApis.message().sender()?.sendQuote(target, source.msgId, text) == true
+    }
+
+    private fun submitReply(action: () -> Boolean): Boolean = runCatching {
+        workGuard.send(action)
+    }.onFailure {
+        HLog.e("$TAG 提交回复失败: ${it.javaClass.simpleName}", it)
+    }.getOrDefault(false)
+
     private fun sendText(talker: String, content: String): Boolean {
         if (talker.isBlank() || content.isBlank()) return false
         val sender = WeChatApis.message().sender() ?: return false
@@ -2190,24 +2535,30 @@ object AutoReplyRuntime {
             }
             "@$name\u2005"
         }
-        return if (atList.isEmpty()) sender.sendText(talker, text) else sender.sendTextWithAtList(talker, text, atList)
+        return submitReply {
+            if (atList.isEmpty()) sender.sendText(talker, text) else sender.sendTextWithAtList(talker, text, atList)
+        }
     }
 
     private fun sendPaths(value: String, sender: (String) -> Boolean): Boolean {
         var ok = false
-        for (path in splitMulti(value)) {
+        val paths = splitMulti(value)
+        for ((index, path) in paths.withIndex()) {
+            if (!workGuard.isCurrent()) break
             val file = File(path)
-            if (file.isFile && sender(path)) ok = true
-            sleep(300L)
+            if (file.isFile && submitReply { sender(path) }) ok = true
+            if (index < paths.lastIndex) sleep(300L)
         }
         return ok
     }
 
     private fun sendFavorites(value: String, sender: (String) -> Boolean): Boolean {
         var ok = false
-        for (localId in splitMulti(value)) {
-            if (sender(localId)) ok = true
-            sleep(300L)
+        val ids = splitMulti(value)
+        for ((index, localId) in ids.withIndex()) {
+            if (!workGuard.isCurrent()) break
+            if (submitReply { sender(localId) }) ok = true
+            if (index < ids.lastIndex) sleep(300L)
         }
         return ok
     }
@@ -2355,8 +2706,10 @@ object AutoReplyRuntime {
     private data class MessageContext(
         val talker: String,
         val sender: String,
+        val account: String = WeChatApis.contact().account()?.selfWxId().orEmpty(),
         val content: String = "",
         val msgId: Long = 0L,
+        val msgSvrId: Long = 0L,
         val group: Boolean = false,
         val atMe: Boolean = false,
         val atAll: Boolean = false,
