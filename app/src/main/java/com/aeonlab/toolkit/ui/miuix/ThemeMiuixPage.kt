@@ -129,21 +129,6 @@ internal fun ThemeMiuixPage(
                 bottom = padding.calculateBottomPadding() + 84.dp
             )
         ) {
-            item { SmallTitle(text = "聊天与文字外观") }
-            item { SettingsCard {
-                ActionRow(MessageBubbleSettingsProvider().title(), "设置随主题一起导出导入") { child = MessageBubbleSettingsProvider() }
-                InsetDivider()
-                ActionRow(MessageTextColorSettingsProvider().title(), "设置随主题一起导出导入") { child = MessageTextColorSettingsProvider() }
-                InsetDivider()
-                ActionRow(HomeTextColorSettingsProvider().title(), "设置随主题一起导出导入") { child = HomeTextColorSettingsProvider() }
-                InsetDivider()
-                ActionRow(ChatTimeStyleSettingsProvider().title(), "设置随主题一起导出导入") { child = ChatTimeStyleSettingsProvider() }
-                InsetDivider()
-                ActionRow(HideChatAvatarSettingsProvider().title(), "设置随主题一起导出导入") { child = HideChatAvatarSettingsProvider() }
-                InsetDivider()
-                ActionRow("圆形头像 / 圆角头像", "圆形或自定义圆角，随主题导出导入") { child = RoundAvatarSettingsProvider() }
-                InsetDivider()
-            } }
             item { SmallTitle(text = "主题") }
             item {
                 SettingsCard {
@@ -250,6 +235,22 @@ internal fun ThemeMiuixPage(
                     }
                 }
             }
+
+            item { SmallTitle(text = "聊天与文字外观") }
+            item { SettingsCard {
+                ActionRow(MessageBubbleSettingsProvider().title(), "消息气泡设置") { child = MessageBubbleSettingsProvider() }
+                InsetDivider()
+                ActionRow(MessageTextColorSettingsProvider().title(), "消息文本颜色") { child = MessageTextColorSettingsProvider() }
+                InsetDivider()
+                ActionRow(HomeTextColorSettingsProvider().title(), "首页文字颜色") { child = HomeTextColorSettingsProvider() }
+                InsetDivider()
+                ActionRow(ChatTimeStyleSettingsProvider().title(), "会话时间样式") { child = ChatTimeStyleSettingsProvider() }
+                InsetDivider()
+                ActionRow(HideChatAvatarSettingsProvider().title(), "隐藏头像") { child = HideChatAvatarSettingsProvider() }
+                InsetDivider()
+                ActionRow("圆形头像", "圆形头像设置") { child = RoundAvatarSettingsProvider() }
+                InsetDivider()
+            } }
 
             if (snapshot.enabled) {
                 item { SmallTitle(modifier = Modifier.padding(top = 10.dp), text = "行遮罩") }
