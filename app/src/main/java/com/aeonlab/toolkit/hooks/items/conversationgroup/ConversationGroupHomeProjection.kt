@@ -334,7 +334,8 @@ internal object ConversationGroupHomeProjection {
                 if (param.hasThrowable()) return
                 val argument = param.args.firstOrNull() ?: return
                 if (!types[0].isInstance(argument)) return
-                captureRefresh(installation, param.thisObject, Refresh(update, WeakReference(argument)))
+                val captured: Any = argument as Any
+                captureRefresh(installation, param.thisObject, Refresh(update, WeakReference(captured)))
             }
         }, installation)
     }
