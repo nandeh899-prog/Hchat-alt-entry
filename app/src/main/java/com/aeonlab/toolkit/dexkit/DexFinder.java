@@ -3599,9 +3599,7 @@ public class DexFinder {
         if (sendTextMsgClass != null || chatFooterSendClickMethod != null) return true;
         if (netQueueClass != null || marsCdnManagerClass != null) return true;
         if (protobufBaseClass != null || protobufOnGYNetEndClass != null) return true;
-        if (fakePacketClasses != null && !fakePacketClasses.isEmpty()) return true;
         if (packetBaseClasses != null && !packetBaseClasses.isEmpty()) return true;
-        if (packetQueueClasses != null && !packetQueueClasses.isEmpty()) return true;
         return false;
     }
 
