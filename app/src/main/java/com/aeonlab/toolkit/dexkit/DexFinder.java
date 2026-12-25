@@ -636,42 +636,6 @@ public class DexFinder {
         }
     }
 
-    // ============ 祝福语 =====    private void resolveWishWxHb() {
-        if (wishLocatorResolved) return;
-        if (wishWxHbClass != null) {
-            wishLocatorResolved = true;
-            return;
-        }
-        try {
-            String[][] anchors = {
-                    {"/cgi-bin/mmpay-bin/wishwxhb"},
-                    {"wishwxhb"},
-                    {"NetSceneWishWxHb"}
-            };
-            for (String[] anchor : anchors) {
-                List<ClassData> classes = dexKit.findClass(mkClassUsingStrings(anchor));
-                for (ClassData cd : classes) {
-                    try {
-                        Class<?> cl = KavaReflector.loadClass(cd.getName(), classLoader);
-                        Constructor<?> ctor = findCtorByArgCount(cl, 4);
-                        if (ctor != null) {
-                            wishWxHbClass = cl;
-                            wishWxHbCtor = ctor;
-                            break;
-                        }
-                    } catch (Throwable ignored) {}
-                }
-                if (wishWxHbClass != null) break;
-            }
-            logDetail("祝福语类: " +
-                    (wishWxHbClass != null ? wishWxHbClass.getName() : "null"));
-            wishLocatorResolved = true;
-        } catch (Throwable e) {
-            com.aeonlab.toolkit.utils.HLog.e(TAG + " resolveWish 失败: " + e.getMessage(), e);
-        }
-    }
-
-=======
     // ============ 文本消息发送 ============
     public void resolveServiceManagerApi() {
         if (ensureSnapshotLoaded()) return;
