@@ -43,7 +43,7 @@ import com.aeonlab.toolkit.R
 import com.aeonlab.toolkit.crash.CrashReportRuntime
 import com.aeonlab.toolkit.crash.CrashReportSettings
 import com.aeonlab.toolkit.crash.CrashReportSettingsProvider
-import com.aeonlab.toolkit.hooks.api.ui.HchatAgentIconDrawable
+import com.aeonlab.toolkit.hooks.api.ui.AeonLabAgentIconDrawable
 import com.aeonlab.toolkit.hooks.items.floatingshortcut.FloatingShortcutFeature
 import com.aeonlab.toolkit.hooks.items.script.market.PluginMarketClient
 import com.aeonlab.toolkit.hooks.items.script.market.PluginMarketSettings
@@ -486,11 +486,11 @@ import com.aeonlab.toolkit.hooks.items.typingreport.TypingReportBlockFeature
 import com.aeonlab.toolkit.hooks.items.typingreport.TypingReportBlockSettings
 import com.aeonlab.toolkit.hooks.items.voiceforward.VoiceForwardFeature
 import com.aeonlab.toolkit.hooks.items.voiceforward.VoiceForwardSettings
-import com.aeonlab.toolkit.hooks.items.hchatextra.GroupMemberHistorySettingsProvider
-import com.aeonlab.toolkit.hooks.items.hchatextra.MessageDetailsSettingsProvider
-import com.aeonlab.toolkit.hooks.items.hchatextra.RedPacketDetailsSettingsProvider
-import com.aeonlab.toolkit.hooks.items.hchatextra.SkipWebRiskSettingsProvider
-import com.aeonlab.toolkit.hooks.items.hchatextra.AeonLabExtraSettings
+import com.aeonlab.toolkit.hooks.items.aeonlabextra.GroupMemberHistorySettingsProvider
+import com.aeonlab.toolkit.hooks.items.aeonlabextra.MessageDetailsSettingsProvider
+import com.aeonlab.toolkit.hooks.items.aeonlabextra.RedPacketDetailsSettingsProvider
+import com.aeonlab.toolkit.hooks.items.aeonlabextra.SkipWebRiskSettingsProvider
+import com.aeonlab.toolkit.hooks.items.aeonlabextra.AeonLabExtraSettings
 import com.aeonlab.toolkit.hooks.items.voicepreview.VoicePreviewFeature
 import com.aeonlab.toolkit.hooks.items.voicepreview.VoicePreviewSettings
 import com.aeonlab.toolkit.media.AudioTransformBridge
@@ -500,8 +500,8 @@ import com.aeonlab.toolkit.ui.FeatureSettingsProvider
 import com.aeonlab.toolkit.ui.UIRegistry
 import com.aeonlab.toolkit.utils.KavaReflector
 import com.aeonlab.toolkit.utils.KeywordReplacementRule
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import com.aeonlab.toolkit.xposed.compat.XC_MethodHook
+import com.aeonlab.toolkit.xposed.compat.XposedBridge
 import org.json.JSONArray
 import org.json.JSONObject
 import top.yukonga.miuix.kmp.basic.BreadcrumbBar
@@ -8583,80 +8583,6 @@ internal fun updateGroupToggle(
     return disabled
 }
 
-internal sealed class TextVoiceRoute {
-    object Main : TextVoiceRoute()
-    object VoicePicker : TextVoiceRoute()
-}
-
-@Composable
-internal fun TextVoiceMiuixPage(
-    context: Context,
-    provider: FeatureSettingsProvider,
-    onBack: () -> Unit
-) {
-    val sp = remember { AeonLabStorage.preferences(context, TextVoiceSettings.PREFS_NAME) }
-    var route by remember { mutableStateOf<TextVoiceRoute>(TextVoiceRoute.Main) }
-    var selectedVoice by remember {
-        mutableStateOf(TextVoiceSettings.selectedVoiceKey(context))
-    }
-    var selectedEngine by remember {
-        mutableStateOf(TextVoiceSettings.selectedEngine(context))
-    }
-    var selectedTtsVoice by remember {
-        mutableStateOf(
-            sp.getString(TextVoiceSettings.KEY_TTS_VOICE, TextVoiceSettings.DEFAULT_TTS_VOICE)
-                ?: TextVoiceSettings.DEFAULT_TTS_VOICE
-        )
-    }
-    SettingsRouteTransition(
-        targetState = route,
-        label = "TextVoiceRoute",
-        depthOf = { if (it is TextVoiceRoute.Main) 0 else 1 }
-    ) { currentRoute ->
-        when (currentRoute) {
-            TextVoiceRoute.Main -> TextVoiceMainPage(
-                provider = provider,
-                sp = sp,
-                selectedVoice = selectedVoice,
-                selectedEngine = selectedEngine,
-                selectedTtsVoice = selectedTtsVoice,
-                onBack = onBack,
-                onPickVoice = { route = TextVoiceRoute.VoicePicker },
-                onEngineChanged = { value ->
-                    selectedEngine = value
-                    selectedTtsVoice = TextVoiceSettings.DEFAULT_TTS_VOICE
-                    sp.edit()
-                        .putString(TextVoiceSettings.KEY_ENGINE, value)
-                        .putString(TextVoiceSettings.KEY_TTS_VOICE, TextVoiceSettings.DEFAULT_TTS_VOICE)
-                        .apply()
-                },
-                onTtsVoiceChanged = { value ->
-                    selectedTtsVoice = value
-                    sp.edit().putString(TextVoiceSettings.KEY_TTS_VOICE, value).apply()
-                }
-            )
-            TextVoiceRoute.VoicePicker -> OptionPickerPage(
-                request = OptionPickerRequest(
-                    title = "选择在线语音",
-                    options = TextVoiceSettings.voiceOptions.mapIndexed { index, option ->
-                        OptionItem(option.label, index, option.voiceId)
-                    },
-                    currentValue = TextVoiceSettings.voiceOptions
-                        .indexOfFirst { it.key == selectedVoice }
-                        .coerceAtLeast(0),
-                    onSelected = {}
-                ),
-                onBack = { route = TextVoiceRoute.Main },
-                onSelected = { item ->
-                    val option = TextVoiceSettings.voiceOptions.getOrNull(item.value)
-                        ?: return@OptionPickerPage
-                    selectedVoice = option.key
-                    sp.edit().putString(TextVoiceSettings.KEY_VOICE, option.key).apply()
-                }
-            )
-        }
-    }
-}
 
 @Composable
 internal fun TextVoiceMainPage(

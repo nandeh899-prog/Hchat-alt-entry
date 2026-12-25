@@ -13,7 +13,7 @@ import com.aeonlab.toolkit.hooks.api.model.WeChatMessage
 import com.aeonlab.toolkit.dexkit.DexMethodCache
 import com.aeonlab.toolkit.utils.KavaReflector
 import com.aeonlab.toolkit.utils.HLog
-import de.robv.android.xposed.XC_MethodHook
+import com.aeonlab.toolkit.xposed.compat.XC_MethodHook
 import com.aeonlab.toolkit.preferences.AeonLabStorage
 import java.io.File
 import java.lang.reflect.Method

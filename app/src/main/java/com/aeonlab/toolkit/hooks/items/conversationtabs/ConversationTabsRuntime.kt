@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.LruCache
 import android.view.View
+import android.widget.TextView
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.widget.AbsListView
@@ -22,7 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
-import de.robv.android.xposed.XC_MethodHook
+import com.aeonlab.toolkit.xposed.compat.XC_MethodHook
 import com.aeonlab.toolkit.hooks.api.core.WeChatApis
 import com.aeonlab.toolkit.hooks.api.runtime.WeChatDatabaseListenerApi
 import com.aeonlab.toolkit.hooks.core.DexInstallScheduler
@@ -287,7 +288,9 @@ internal object ConversationTabsRuntime {
             composeView = composeView,
             composeOwner = composeOwner,
             barState = mutableStateOf(ConversationTabsBarState()),
-            actionBarId = actionBarId
+            actionBarId = actionBarId,
+            countHeaderId = root.resources.getIdentifier("wk", "id", "com.tencent.mm"),
+            headerTitleId = root.resources.getIdentifier("text1", "id", "android")
         )
         strip.setTag(HOST_TAG_ID, host)
         host.attachListener = object : View.OnAttachStateChangeListener {
@@ -378,6 +381,26 @@ internal object ConversationTabsRuntime {
         }
     }
 
+    private fun restoreHeaderTitle(host: Host) {
+        val original = host.headerTitleVisibility ?: return
+        host.headerTitle?.let { if (it.visibility == View.INVISIBLE) it.visibility = original }
+        host.headerTitleVisibility = null
+    }
+
+    private fun restoreListClip(host: Host) {
+        val list = host.list ?: return
+        if (host.appliedClip != null && list.clipBounds == host.appliedClip) {
+            list.clipBounds = host.baseClip?.let { Rect(it) }
+        }
+        host.appliedClip = null
+    }
+
+    private fun restoreListTranslation(host: Host) {
+        val list = host.list ?: return
+        if (list.translationY == host.appliedTranslationY) list.translationY = host.baseTranslationY
+        host.appliedTranslationY = null
+    }
+
     private fun observeGeometry(host: Host) {
         if (!host.enabled || !host.root.isAttachedToWindow) return
         val observer = host.root.viewTreeObserver
@@ -451,7 +474,7 @@ internal object ConversationTabsRuntime {
         if (host.strip.alpha != actionBar.alpha) host.strip.alpha = actionBar.alpha
         host.strip.visibility = if (actionBar.alpha > 0.02f &&
             visibleTop >= 0 &&
-            visibleTop + stripHeight <= host.fixedParent.height) {
+            visibleTop + host.strip.measuredHeight <= host.fixedParent.height) {
             View.VISIBLE
         } else {
             View.INVISIBLE

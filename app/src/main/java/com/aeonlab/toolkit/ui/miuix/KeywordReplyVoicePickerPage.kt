@@ -68,14 +68,14 @@ internal fun KeywordReplyVoicePickerPage(model: KeywordReplySettingsModel, engin
                 SettingsCard {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) {
-                            ActionRow((if (model.rawString(field) == voice.id) "已选 · " else "") + voice.name, voice.id, showArrow = false) {
+                            ActionRow((if (model.rawString(field) == voice.id) "已选 · " else "") + voice.name, voice.id) {
                                 model.setRaw(field, voice.id)
                                 model.setRaw(field + "_label", voice.name)
                                 onChanged()
                             }
                         }
                         Box(Modifier.width(88.dp)) {
-                            ActionRow("试听", "", showArrow = false) {
+                            ActionRow("试听", "") {
                                 val config = java.util.Properties().apply {
                                     model.raw.keys().forEach { setProperty(it, model.raw.getString(it)) }
                                     setProperty(field, voice.id)

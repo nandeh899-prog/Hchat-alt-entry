@@ -664,12 +664,17 @@ object AutoReplyRuntime {
         talker: String,
         question: String,
         forceVoice: Boolean = false,
-        cycle: String,
-        account: String
+        cycle: String = "",
+        account: String = "",
+        valid: () -> Boolean = { true },
+        keywordScope: String = "",
+        questionAudio: ((String, () -> Boolean) -> File?)? = null
     ): XiaozhiReply {
-        fun current() = xiaozhiContext.isCurrent(cycle) && WeChatApis.contact().account()?.selfWxId() == account
+        fun current() = (cycle.isBlank() || xiaozhiContext.isCurrent(cycle)) && (account.isBlank() || WeChatApis.contact().account()?.selfWxId() == account) && valid()
         if (!current()) return XiaozhiReply()
-        val config = AutoReplySettings(context).xiaozhiConfig()
+        val stored = AutoReplySettings(context).xiaozhiConfig()
+        val config = if (keywordScope.isBlank()) stored else stored.copy(
+            mcpKugouEnabled = false, mcpBridgeEnabled = false, musicMcpEnabled = false)
         val collectVoice = forceVoice
         val serveUrl = config.serveUrl.trim()
         if (serveUrl.isBlank()) {
@@ -2715,6 +2720,7 @@ object AutoReplyRuntime {
         val atAll: Boolean = false,
         val patMe: Boolean = false
     )
+    private data class AiMessage(val role: String, val content: String)
 
     private data class XiaozhiReply(
         val text: String = "",

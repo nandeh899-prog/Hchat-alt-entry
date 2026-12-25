@@ -3,7 +3,7 @@ package com.aeonlab.toolkit.hooks.items.articleads
 import android.content.SharedPreferences
 import android.view.View
 import android.webkit.ValueCallback
-import de.robv.android.xposed.XC_MethodHook
+import com.aeonlab.toolkit.xposed.compat.XC_MethodHook
 import com.aeonlab.toolkit.hooks.core.BaseFeature
 import com.aeonlab.toolkit.hooks.core.FeatureContext
 import com.aeonlab.toolkit.hooks.core.HookRegistry

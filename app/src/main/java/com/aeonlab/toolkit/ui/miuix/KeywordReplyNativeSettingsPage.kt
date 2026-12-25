@@ -1,6 +1,7 @@
 package com.aeonlab.toolkit.ui.miuix
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
 import com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyNativeSettings
@@ -153,4 +154,193 @@ internal fun KeywordReplyNativeSettingsPage(
             })
         }
     }
+}
+private const val FAVORITE_BACKGROUND_BATCH_DELAY_MS = 40L
+
+
+@Composable
+internal fun ScheduledEmojiSearchDialog(onDismiss: () -> Unit, onSelected: (String) -> Unit) {
+    var keyword by remember { mutableStateOf("") }
+    var request by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    var retry by remember { mutableStateOf(0) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<com.aeonlab.toolkit.hooks.items.scheduledtask.ScheduledEmojiResult>>(emptyList()) }
+    var hasNext by remember { mutableStateOf(false) }
+    var selectedUrl by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(request, retry) {
+        val current = request ?: return@LaunchedEffect
+        loading = true
+        results = emptyList()
+        selectedUrl = null
+        error = ""
+        hasNext = false
+        try {
+            val page = withContext(Dispatchers.IO) {
+                com.aeonlab.toolkit.hooks.items.scheduledtask.ScheduledEmojiSource.search(current.first, current.second) { !isActive }
+            }
+            results = page.items
+            hasNext = page.hasNext
+            if (page.items.isEmpty()) error = "没有找到表情，请换关键词"
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = "搜索失败：${e.message ?: "网络异常"}"
+        } finally {
+            loading = false
+        }
+    }
+    WindowDialog(
+        show = true, title = "搜索表情 · 斗图啦", onDismissRequest = onDismiss,
+        content = {
+            Column(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+                    Text("关键词", color = MiuixTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
+                    Text("输入 1—40 字，例如：开心", color = MiuixTheme.colorScheme.onSurfaceVariantSummary, fontSize = 12.sp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        BasicTextField(
+                            value = keyword, onValueChange = { keyword = it.take(40) }, singleLine = true,
+                            textStyle = TextStyle(color = MiuixTheme.colorScheme.onSurface, fontSize = 14.sp),
+                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
+                                .background(MiuixTheme.colorScheme.secondaryVariant)
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        )
+                        TextButton(text = if (loading) "重新搜索" else "搜索", onClick = {
+                            if (keyword.isNotBlank()) { request = keyword.trim() to 1; retry++ }
+                        })
+                    }
+                }
+                if (loading) Text("正在搜索…")
+                if (error.isNotBlank()) {
+                    Text(error)
+                    TextButton(text = "重试", onClick = { retry++ })
+                }
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    gridItems(results, key = { it.url }) { result ->
+                        ScheduledEmojiPreviewCell(result.title, result.url, selectedUrl == result.url) { selectedUrl = result.url }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (!loading && (request?.second ?: 1) > 1) {
+                        TextButton(text = "上一页", onClick = {
+                            request = request?.let { it.first to (it.second - 1) }
+                        }, modifier = Modifier.weight(1f))
+                    }
+                    if (!loading && hasNext) {
+                        TextButton(text = "下一页", onClick = {
+                            request = request?.let { it.first to (it.second + 1) }
+                        }, modifier = Modifier.weight(1f))
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
+                    TextButton(text = "选择", enabled = !loading && selectedUrl != null,
+                        onClick = { selectedUrl?.let(onSelected) }, modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.textButtonColorsPrimary())
+                }
+            }
+        }
+    )
+}
+
+
+@Composable
+private fun ScheduledEmojiPreviewCell(title: String, url: String, selected: Boolean, onSelected: () -> Unit) {
+    var bitmap by remember(url) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    var failed by remember(url) { mutableStateOf(false) }
+    LaunchedEffect(url) {
+        try {
+            bitmap = withContext(Dispatchers.IO) {
+                val bytes = com.aeonlab.toolkit.hooks.items.scheduledtask.ScheduledEmojiSource.thumbnail(url) { !isActive }
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                require(bounds.outWidth > 0 && bounds.outHeight > 0) { "不是有效图片" }
+                val options = BitmapFactory.Options().apply { inSampleSize = 1 }
+                while (bounds.outWidth / options.inSampleSize > 256 || bounds.outHeight / options.inSampleSize > 256) {
+                    options.inSampleSize *= 2
+                }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
+            }
+            failed = bitmap == null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            failed = true
+        }
+    }
+    // 九宫格单元格：整格可点，方形预览区完整显示图片，标题单行省略。
+    Column(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+            .background(MiuixTheme.colorScheme.surfaceVariant)
+            .border(2.dp, if (selected) MiuixTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(10.dp))
+            .clickable(onClick = onSelected).padding(6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier.fillMaxWidth().aspectRatio(1f)
+                .clip(RoundedCornerShape(8.dp))
+                .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.06f)),
+            contentAlignment = Alignment.Center
+        ) {
+            val image = bitmap
+            if (image != null) {
+                Image(
+                    bitmap = image,
+                    contentDescription = title,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Fit
+                )
+            } else {
+                Text(
+                    text = if (failed) "预览失败" else "加载中",
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    fontSize = 11.sp
+                )
+            }
+        }
+        Text(
+            text = title,
+            color = MiuixTheme.colorScheme.onSurface,
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+        )
+    }
+}
+
+/** 复用模块统一选择器；确认写入草稿后保留本页，用户手动返回。 */
+@Composable
+internal fun KeywordReplyContactPicker(
+    context: Context, title: String, groups: Boolean, multiple: Boolean, value: String,
+    onBack: () -> Unit, onPicked: (String) -> Unit
+) {
+    val callback by rememberUpdatedState(onPicked)
+    val initialValue = remember { value.replace(",", "|").replace(";;;", "|") }
+    val request = remember(title, groups, multiple) {
+        ContactPickerRequest(title, if (groups) ContactPickerMode.GROUPS else ContactPickerMode.FRIENDS,
+            multiple, initialValue, {}, enableLabels = !groups, singleConfirmText = "确认")
+    }
+    ContactPickerPage(context, request, onBack) { selected -> callback(selected.joinToString(if (multiple) "," else ";;;") { it.id }) }
+}
+
+@Composable
+internal fun KeywordReplyFavoritePicker(value: String, onBack: () -> Unit, onPicked: (String) -> Unit) {
+    val callback by rememberUpdatedState(onPicked)
+    val initialValue = remember { value }
+    val request = remember { FavoritePickerRequest("选择收藏", initialValue, { callback(it) }, multiSelect = false) }
+    FavoritePickerPage(request, onBack)
 }
