@@ -333,7 +333,8 @@ internal object ConversationGroupHomeProjection {
             override fun afterHookedMethod(param: MethodHookParam) {
                 if (param.hasThrowable()) return
                 val argument = param.args.firstOrNull()?.takeIf(types[0]::isInstance) ?: return
-                captureRefresh(installation, param.thisObject, Refresh(update, WeakReference(argument)))
+                val captured: Any = argument
+                captureRefresh(installation, param.thisObject, Refresh(update, WeakReference(captured)))
             }
         }, installation)
     }

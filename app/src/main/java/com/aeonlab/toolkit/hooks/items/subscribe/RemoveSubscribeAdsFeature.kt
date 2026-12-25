@@ -467,8 +467,8 @@ class RemoveSubscribeAdsFeature : BaseFeature() {
                                     "挂载：$mountSummary"
                             )
                             AdFeatureLog.boot(
-                                "$TAG Fj($type) 调用方（${param.method.declaringClass.name}#${param.method.name}）" +
-                                    "：${callerTrace(param.method)}"
+                                "$TAG Fj($type) 调用方（${param.method?.declaringClass?.name}#${param.method?.name}）" +
+                                    "：${param.method?.let { callerTrace(it) } ?: "unknown"}"
                             )
                         } else {
                             AdFeatureLog.event("$TAG 丢弃广告卡片列表 cardType=$type")

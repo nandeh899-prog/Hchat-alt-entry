@@ -929,7 +929,7 @@ object AutoReplyRuntime {
             }
             val durationMs = fallbackFrames.size * frameDurationMs
             xiaozhiContext.ifCurrent(cycle, Unit, { current() }) {
-                maybeFallbackKugouTool(config, talker, question, requestStartAt)
+                maybeFallbackKugouTool(config, talker, question, requestStartAt, musicTool)
             }
             XiaozhiReply(
                 text = answerRef.get(),

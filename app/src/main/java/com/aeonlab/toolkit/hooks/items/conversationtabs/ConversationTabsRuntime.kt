@@ -449,7 +449,7 @@ internal object ConversationTabsRuntime {
                 host.barState.value = current.copy(backdropSource = source, pageBgColor = pageBg)
             }
         }
-        val actionBar = host.actionBar
+        val actionBar = host.actionBar ?: return true
         val list = host.list ?: return true
         // 当前 APK 的 onLayout 使用 k() 输出 isHeaderOpen；节点 isShown 不代表面板已展开。
         val miniPanelOpen = try {
