@@ -18,6 +18,17 @@ import top.yukonga.miuix.kmp.window.WindowDialog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.isActive
 import android.graphics.BitmapFactory
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.TextStyle
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
 import com.aeonlab.toolkit.hooks.items.keywordreply.KeywordReplyNativeSettings

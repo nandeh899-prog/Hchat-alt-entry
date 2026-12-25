@@ -332,9 +332,9 @@ internal object ConversationGroupHomeProjection {
         hook(bindings.single(), object : XC_MethodHook() {
             override fun afterHookedMethod(param: MethodHookParam) {
                 if (param.hasThrowable()) return
-                val argument = param.args.firstOrNull()?.takeIf(types[0]::isInstance) ?: return
-                val captured: Any = argument
-                captureRefresh(installation, param.thisObject, Refresh(update, WeakReference(captured)))
+                val argument = param.args.firstOrNull() ?: return
+                if (!types[0].isInstance(argument)) return
+                captureRefresh(installation, param.thisObject, Refresh(update, WeakReference(argument)))
             }
         }, installation)
     }

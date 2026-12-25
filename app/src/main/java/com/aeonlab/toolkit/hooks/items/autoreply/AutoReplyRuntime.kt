@@ -702,7 +702,8 @@ object AutoReplyRuntime {
         val mcpEnabledForRequest = config.mcpBridgeEnabled
         val mcpBridgeForRequest = if (mcpEnabledForRequest) {
             xiaozhiContext.ifCurrent(cycle, null as XiaozhiMcpBridge?, { current() }) {
-                ensureXiaozhiMcpBridge(config, sessionId, talker)
+                ensureXiaozhiMcpBridge(config, sessionId, talker, musicTool, musicAccount, musicEntered,
+                    com.aeonlab.toolkit.hooks.items.musicorder.MusicKeyword.wantsVoice(question))
             }?.also {
                 it.waitReady(config.mcpReadySeconds.coerceIn(1, 30) * 1000L)
             }
