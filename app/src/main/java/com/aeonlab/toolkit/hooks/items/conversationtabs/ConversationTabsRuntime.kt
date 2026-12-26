@@ -83,6 +83,11 @@ internal object ConversationTabsRuntime {
         var actionBar: View? = null,
         var pinnedBottom: Int? = null,
         var settleUntil: Long = 0L,
+        var tailBase: Int = 0,
+        var tailApplied: Int? = null,
+        var tailCount: Int = 0,
+        var tailHeight: Int = 0,
+        var traceGeometry: Boolean = false,
         var alignAttempts: Int = 0,
         var alignPending: Boolean = false,
         var barAppliedY: Float? = null,
@@ -328,6 +333,7 @@ internal object ConversationTabsRuntime {
     }
 
     private fun stopObservingGeometry(host: Host) {
+        restoreTail(host)
         releaseBar(host)
         host.observer?.takeIf { it.isAlive }?.let { observer ->
             host.layoutListener?.let(observer::removeOnGlobalLayoutListener)
@@ -338,16 +344,24 @@ internal object ConversationTabsRuntime {
         host.drawListener = null
     }
 
+    private fun restoreTail(host: Host) {
+        val applied = host.tailApplied ?: return
+        host.tailApplied = null
+        val list = host.list as? android.widget.ListView ?: return
+        if (list.paddingBottom == applied) list.setPadding(list.paddingLeft, list.paddingTop, list.paddingRight, host.tailBase)
+    }
     // 只在公众号切入/切出后的刷新窗口检查原生列表头，不改变正常滚动位置。
     private fun alignFirstRow(host: Host, view: View, target: Int) {
         val list = view as? android.widget.ListView ?: return
+        if (host.tailApplied != null && (list.count != host.tailCount || list.height != host.tailHeight ||
+                list.paddingBottom != host.tailApplied)) restoreTail(host)
         if (host.alignPending || host.alignAttempts >= 3 || android.os.SystemClock.uptimeMillis() > host.settleUntil) return
         val first = list.headerViewsCount
         if (list.firstVisiblePosition > first || list.count <= first || list.isPressed) return
         val row = list.getChildAt(first - list.firstVisiblePosition) ?: return
         val initialTop = row.top
         val gap = initialTop - target
-        if (gap < host.strip.height / 2 || gap > list.height / 2) return
+        if (gap < maxOf(1, host.strip.height / 2) || gap > list.height / 2) return
         host.alignPending = true
         val deadline = host.settleUntil
         list.postOnAnimation {
@@ -357,6 +371,20 @@ internal object ConversationTabsRuntime {
                 list.headerViewsCount != first || list.count <= first || list.firstVisiblePosition > first ||
                 list.getChildAt(first - list.firstVisiblePosition) !== row) return@postOnAnimation
             if (row.top != initialTop || list.isInLayout) { host.settleUntil = 0L; return@postOnAnimation }
+            // ListView 到达末项时可能将整组子项下推以填满底部。只在首尾同时可见时
+            // 给短列表留出缺少的滚动距离，不插入会话、不修改适配器或原生 header。
+            if (host.tailApplied == null && list.childCount > 0 && list.firstVisiblePosition + list.childCount == list.count) {
+                val last = list.getChildAt(list.childCount - 1) ?: return@postOnAnimation
+                val reserve = list.height - list.paddingBottom - last.top - last.height + gap
+                if (reserve in 1..(list.height - list.paddingBottom - target - row.height).coerceAtLeast(0)) {
+                    host.tailBase = list.paddingBottom
+                    host.tailCount = list.count
+                    host.tailHeight = list.height
+                    host.tailApplied = list.paddingBottom + reserve
+                    list.setPadding(list.paddingLeft, list.paddingTop, list.paddingRight, list.paddingBottom + reserve)
+                }
+            }
+            HLog.e("$TAG tabAlign gap=$gap target=$target tail=${host.tailApplied} attempt=${host.alignAttempts}")
             host.alignAttempts++
             list.setSelectionFromTop(first, target - list.paddingTop)
         }
@@ -410,6 +438,11 @@ internal object ConversationTabsRuntime {
             if (!host.panelStateFailed) HLog.e("$TAG 读取原生小程序展开状态失败: ${list.javaClass.name}#k()Z", error)
             host.panelStateFailed = true
             true
+        }
+        if (host.traceGeometry && android.os.SystemClock.uptimeMillis() >= host.settleUntil - 1250L) {
+            host.traceGeometry = false
+            val lv = list as? android.widget.ListView
+            HLog.e("$TAG tabGeometry type=${list.javaClass.simpleName} panel=$miniPanelOpen h=${list.height} first=${lv?.firstVisiblePosition} headers=${lv?.headerViewsCount} tail=${host.tailApplied} bar=${actionBar?.translationY}")
         }
         val stripHeight = host.strip.measuredHeight
         val listParams = list.layoutParams as? RelativeLayout.LayoutParams ?: run {
@@ -526,6 +559,7 @@ internal object ConversationTabsRuntime {
     }
 
     private fun restoreListGeometry(host: Host) {
+        restoreTail(host)
         restoreListClip(host)
         restoreListTranslation(host)
         restoreHeaderTitle(host)
@@ -648,7 +682,9 @@ internal object ConversationTabsRuntime {
         val official = config.tabs.any { it.id == id && it.kind == ConversationTabKind.OFFICIAL }
         val leaving = config.tabs.any { it.id == selectedId && it.kind == ConversationTabKind.OFFICIAL }
         liveHosts().forEach { host ->
+            restoreTail(host)
             if (official || leaving || host.pinnedBottom != null) {
+                host.traceGeometry = true
                 host.settleUntil = android.os.SystemClock.uptimeMillis() + 1600L
                 host.alignAttempts = 0
             }

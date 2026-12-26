@@ -43,6 +43,10 @@ class ListView : ViewGroup() {
     var isPressed = false
     var isInLayout = false
     var paddingTop = 0
+    var paddingBottom = 0
+    var paddingLeft = 0
+    var paddingRight = 0
+    fun setPadding(l: Int, t: Int, r: Int, b: Int) { paddingLeft=l; paddingTop=t; paddingRight=r; paddingBottom=b }
     var selection: Pair<Int, Int>? = null
     fun postOnAnimation(task: Runnable) = task.run()
     fun setSelectionFromTop(index: Int, offset: Int) { selection = index to offset }

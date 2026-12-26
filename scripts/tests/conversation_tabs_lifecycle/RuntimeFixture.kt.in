@@ -64,6 +64,13 @@ internal object ConversationTabsRuntime {
         setHostEnabled(host, context != null && fixtureEnabled)
     }
     fun setEnabled(enabled: Boolean) { fixtureEnabled = enabled; liveHosts().forEach(::render) }
+    fun alignTest(owner: Any, list: android.widget.ListView, block: () -> Unit) {
+        val host = requireNotNull(hosts[owner]?.get())
+        val original = host.list
+        host.list = list
+        host.settleUntil = android.os.SystemClock.uptimeMillis() + 1600L
+        try { alignFirstRow(host, list, 60); block() } finally { restoreTail(host); host.list = original }
+    }
     fun hostCount() = liveHosts().size
     fun root(owner: Any) = hosts[owner]?.get()?.root
     fun strip(owner: Any): HorizontalScrollView? = hosts[owner]?.get()?.strip

@@ -76,6 +76,25 @@ private fun MainUI.expectBelowTitle(message: String) {
 }
 
 fun main() {
+    scenario("short official list with 224px gap reserves only missing space and restores padding") {
+        val owner = ready()
+        val list = android.widget.ListView().apply {
+            count = 2; paddingBottom = 16; paddingTop = 8
+            measureAndLayout(top = 0, height = 1000)
+            for (y in listOf(284, 634)) addView(View().apply { measureAndLayout(top = y, height = 350) }, ViewGroup.LayoutParams(400, 350))
+            dispatchAttachedToWindow()
+        }
+        list.isPressed = true
+        ConversationTabsRuntime.alignTest(owner, list) { expect(list.selection == null, "do not move pressed list") }
+        list.isPressed = false
+        ConversationTabsRuntime.alignTest(owner, list) {
+            expect(list.paddingBottom == 240, "reserve exactly 224px")
+            expect(list.selection == (0 to 52), "subtract existing top padding")
+        }
+        expect(list.paddingBottom == 16, "restore native padding on exit")
+        list.count = 30
+        ConversationTabsRuntime.alignTest(owner, list) { expect(list.paddingBottom == 16, "no reservation for long list") }
+    }
     scenario("conversation scene hides duplicate title and restores native state outside it") {
         val owner = ready()
         val list = owner.nativeRoot!!.list

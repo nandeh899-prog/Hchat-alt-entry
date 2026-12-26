@@ -670,6 +670,12 @@ internal object ConversationGlobalMenu {
             x = anchorLocation[0] - hostLocation[0] + anchor.width + (size / 4)
             y = anchorLocation[1] - hostLocation[1] + (anchor.height - size) / 2
         }
+        // 首页锚点可能仍挂在聊天页下方，不能让独立覆盖层跟到消息区。
+        val statusTop = (host.rootWindowInsets?.systemWindowInsetTop ?: 0).coerceAtLeast(0)
+        val headerHeight = containerHeight.coerceAtMost((64 * density).toInt())
+        if (y > statusTop + headerHeight) {
+            y = (statusTop - hostLocation[1]).coerceAtLeast(0) + (headerHeight - size).coerceAtLeast(0) / 2
+        }
         if (x < 0 || x + size > screenWidth) {
             if (entry.visibility != View.INVISIBLE) entry.visibility = View.INVISIBLE
             return
@@ -694,7 +700,7 @@ internal object ConversationGlobalMenu {
     /** 覆盖层入口的定位锚点：标题栏右侧「更多功能按钮」，退化时用「搜索」。 */
     private fun resolveOverlayAnchor(host: ViewGroup): View? {
         val cached = overlayAnchor?.get()
-        if (cached != null && cached.isAttachedToWindow && cached.isShown) return cached
+        if (cached != null && cached.rootView === host.rootView && cached.isAttachedToWindow && cached.isShown) return cached
         val found = findViewByDesc(host, "更多功能按钮") ?: findViewByDesc(host, "搜索")
         if (found != null) overlayAnchor = java.lang.ref.WeakReference(found)
         return found
