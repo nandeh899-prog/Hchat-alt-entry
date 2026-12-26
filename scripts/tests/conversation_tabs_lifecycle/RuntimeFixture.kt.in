@@ -65,6 +65,7 @@ internal object ConversationTabsRuntime {
     }
     fun setEnabled(enabled: Boolean) { fixtureEnabled = enabled; liveHosts().forEach(::render) }
     fun backdropTest(list: View, offset: Int) = syncBackdrop(list, offset)
+    fun shiftTest(owner: Any, list: android.widget.ListView?, lift: Int) = shiftRows(requireNotNull(hosts[owner]?.get()), list, lift)
     fun gapTest(list: android.widget.ListView, target: Int) = officialGap(list, target, 96)
     fun alignTest(owner: Any, list: android.widget.ListView, block: () -> Unit) {
         val host = requireNotNull(hosts[owner]?.get())

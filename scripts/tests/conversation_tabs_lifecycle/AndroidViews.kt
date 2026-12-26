@@ -115,6 +115,7 @@ open class ViewGroup(context: Context = Context()) : View(context) {
     var additions = 0
         private set
     val childCount get() = children.size
+    fun indexOfChild(view: View) = children.indexOf(view)
     fun getChildAt(index: Int): View { childReads++; return children[index] }
     fun addView(view: View, params: LayoutParams) = addView(view, children.size, params)
     fun addView(view: View, index: Int, params: LayoutParams) {

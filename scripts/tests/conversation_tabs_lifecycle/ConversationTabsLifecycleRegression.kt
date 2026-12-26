@@ -76,6 +76,24 @@ private fun MainUI.expectBelowTitle(message: String) {
 }
 
 fun main() {
+    scenario("official rows move without shifting wallpaper, header or footer") {
+        val owner = ready()
+        val list = android.widget.ListView().apply {
+            headerViewsCount = 1; footerViewsCount = 1; count = 4
+            measureAndLayout(top = 0, height = 2772)
+            repeat(4) { addView(View(), ViewGroup.LayoutParams(400, 150)) }
+        }
+        val row = list.getChildAt(1); row.translationY = 5f
+        repeat(120) { ConversationTabsRuntime.shiftTest(owner, list, 303) }
+        expect(list.translationY == 0f && list.height == 2772 && list.getTag(ConversationTabsRuntime.WALLPAPER_Y_TAG) == null, "full wallpaper bounds")
+        expect(list.getChildAt(0).translationY == 0f && list.getChildAt(3).translationY == 0f, "skip headers and footers")
+        expect(row.translationY == -298f && list.getChildAt(2).translationY == -303f, "no accumulated lift")
+        list.removeView(row); list.count--
+        ConversationTabsRuntime.shiftTest(owner, list, 303)
+        expect(row.translationY == 5f, "recycled row restored")
+        ConversationTabsRuntime.shiftTest(owner, null, 0)
+        expect(list.getChildAt(1).translationY == 0f, "restore on panel open or tab exit")
+    }
     scenario("wallpaper follows only stable list correction and resets on exit") {
         val list = android.widget.ListView().apply { headerViewsCount = 1; dispatchAttachedToWindow() }
         val header = View(); val row = View()

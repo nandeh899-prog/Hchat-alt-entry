@@ -37,6 +37,7 @@ open class RelativeLayout(context: Context = Context()) : ViewGroup(context) {
 class TextView(context: Context = Context()) : View(context)
 
 class ListView : ViewGroup() {
+    var footerViewsCount = 0
     var headerViewsCount = 0
     var firstVisiblePosition = 0
     var count = 0

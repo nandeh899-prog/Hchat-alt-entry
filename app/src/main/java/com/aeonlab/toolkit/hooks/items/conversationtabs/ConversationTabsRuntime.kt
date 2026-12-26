@@ -85,6 +85,7 @@ internal object ConversationTabsRuntime {
         var pinnedBottom: Int? = null,
         var settleUntil: Long = 0L,
         var officialLift: Int = 0,
+        val shiftedRows: MutableMap<View, RowShift> = WeakHashMap(),
         var tailBase: Int = 0,
         var tailApplied: Int? = null,
         var tailCount: Int = 0,
@@ -347,6 +348,34 @@ internal object ConversationTabsRuntime {
     }
 
     // 只处理首尾均可见、原生页头仍在顶部的短列表。按未补偿的起点量取，避免帧间累加。
+    private class RowShift(val base: Float, var applied: Float)
+    // 只平移会话行。页头、列表的窗口矩形、背景和原生滚动坐标不动。
+    private fun shiftRows(host: Host, list: android.widget.ListView?, lift: Int) {
+        val first = if (list == null || lift <= 0) 0 else list.headerViewsCount
+        val end = if (list == null || lift <= 0 || list.firstVisiblePosition != 0) 0
+            else minOf(list.childCount, list.count - list.footerViewsCount)
+        val rows = host.shiftedRows
+        if (rows.isNotEmpty()) {
+            val it = rows.entries.iterator()
+            while (it.hasNext()) {
+                val (row, state) = it.next()
+                if (list != null && row.parent === list && list.indexOfChild(row) in first until end) continue
+                if (row.translationY == state.applied) row.translationY = state.base
+                it.remove()
+            }
+        }
+        host.officialLift = if (first < end) lift else 0
+        if (list == null) return
+        for (index in first until end) {
+            val row = list.getChildAt(index) ?: continue
+            val y = row.translationY
+            val previous = rows[row]
+            val state = if (previous != null && previous.applied == y) previous
+                else RowShift(y, y).also { rows[row] = it }
+            state.applied = state.base - lift
+            if (state.applied != y) row.translationY = state.applied
+        }
+    }
     private fun officialGap(list: android.widget.ListView, target: Int, stripHeight: Int): Int {
         val first = list.headerViewsCount
         if (list.firstVisiblePosition != 0 || list.count <= first || list.childCount != list.count ||
@@ -481,11 +510,11 @@ internal object ConversationTabsRuntime {
         if (host.appliedTranslationY != list.translationY) host.baseTranslationY = list.translationY
         val officialList = if (visibleScene && list is android.widget.ListView &&
             config.tabs.any { it.id == selectedId && it.kind == ConversationTabKind.OFFICIAL }) list else null
-        if (officialList == null) host.officialLift = 0
-        val translation = host.baseTranslationY - if (miniPanelOpen) stripHeight.toFloat() else host.officialLift.toFloat()
+        if (officialList == null && host.officialLift != 0) shiftRows(host, null, 0)
+        val translation = host.baseTranslationY - if (miniPanelOpen) stripHeight.toFloat() else 0f
         if (list.translationY != translation) list.translationY = translation
         host.appliedTranslationY = translation
-        syncBackdrop(list, if (miniPanelOpen) -stripHeight else -host.officialLift)
+        syncBackdrop(list, if (miniPanelOpen) -stripHeight else 0)
         if (desired != current || desiredBottom != currentBottom) {
             listParams.bottomMargin = desiredBottom
             host.appliedBottomMargin = desiredBottom
@@ -545,18 +574,15 @@ internal object ConversationTabsRuntime {
         }
         // 仅会话场景裁剪滚动绘制；展开面板前已撤销占位与裁剪，不裁掉“最近 / 搜索”。
         list.getLocationInWindow(host.listLocation)
-        val rawTop = host.parentLocation[1] + visibleTop + stripHeight - host.listLocation[1] - host.officialLift
+        val rawTop = host.parentLocation[1] + visibleTop + stripHeight - host.listLocation[1]
         if (officialList != null) {
             val lift = if (officialList.isPressed) host.officialLift else officialGap(officialList, rawTop, stripHeight)
             if (lift != host.officialLift) {
                 if (host.traceGeometry) HLog.e("$TAG officialLift=$lift target=$rawTop")
-                host.officialLift = lift
-                list.translationY = host.baseTranslationY - lift
-                host.appliedTranslationY = list.translationY
-                syncBackdrop(list, -lift)
             }
+            shiftRows(host, officialList, lift)
         }
-        val clipTop = (rawTop + host.officialLift).coerceIn(0, list.height)
+        val clipTop = rawTop.coerceIn(0, list.height)
         if (officialList == null) alignFirstRow(host, list, clipTop)
         val original = host.baseClip
         val clip = Rect(original?.left ?: 0, maxOf(original?.top ?: 0, clipTop),
@@ -611,7 +637,7 @@ internal object ConversationTabsRuntime {
         }, 480L)
     }
     private fun restoreListTranslation(host: Host) {
-        host.officialLift = 0
+        shiftRows(host, null, 0)
         val list = host.list ?: return
         syncBackdrop(list, 0)
         if (list.translationY == host.appliedTranslationY) list.translationY = host.baseTranslationY
