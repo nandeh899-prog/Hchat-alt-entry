@@ -50,9 +50,9 @@ class MainUIView : RelativeLayout() {
     var list: View = ConversationListView()
         private set
     val mask = View()
-    val background = View().apply { visibility = View.GONE }
+    val backgroundView = View().apply { visibility = View.GONE }
     init {
-        addView(background, LayoutParams(400, 1000))
+        addView(backgroundView, LayoutParams(400, 1000))
         addView(list, LayoutParams(400, 1000).apply {
             topMargin = 20
             addRule(ALIGN_PARENT_TOP)

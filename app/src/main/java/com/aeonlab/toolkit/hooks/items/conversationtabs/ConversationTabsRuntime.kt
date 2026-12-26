@@ -39,6 +39,7 @@ import java.util.concurrent.atomic.AtomicLong
 internal object ConversationTabsRuntime {
     private const val TAG = "[AeonLab:ConversationTabs]"
     private const val ROOT_TAG = "aeonlab:conversation-tabs-root"
+    internal const val WALLPAPER_Y_TAG = 0x48435402
     private const val HOST_TAG_ID = 0x48435401
     private const val MAIN_VIEW_CLASS = "com.tencent.mm.ui.conversation.MainUIView"
     private const val CONTENT_ID_NAME = "jlt"
@@ -484,6 +485,7 @@ internal object ConversationTabsRuntime {
         val translation = host.baseTranslationY - if (miniPanelOpen) stripHeight.toFloat() else host.officialLift.toFloat()
         if (list.translationY != translation) list.translationY = translation
         host.appliedTranslationY = translation
+        syncBackdrop(list, if (miniPanelOpen) -stripHeight else -host.officialLift)
         if (desired != current || desiredBottom != currentBottom) {
             listParams.bottomMargin = desiredBottom
             host.appliedBottomMargin = desiredBottom
@@ -551,6 +553,7 @@ internal object ConversationTabsRuntime {
                 host.officialLift = lift
                 list.translationY = host.baseTranslationY - lift
                 host.appliedTranslationY = list.translationY
+                syncBackdrop(list, -lift)
             }
         }
         val clipTop = (rawTop + host.officialLift).coerceIn(0, list.height)
@@ -578,9 +581,39 @@ internal object ConversationTabsRuntime {
         host.appliedClip = null
     }
 
+    // 仅登记标签补偿量。宿主下拉、回弹等临时动画不能参与静态壁纸取样。
+    private fun syncBackdrop(list: View, offset: Int) {
+        val key = WALLPAPER_Y_TAG
+        if ((list.getTag(key) as? Int ?: 0) == offset) return
+        list.setTag(key, offset.takeIf { it != 0 })
+        list.invalidate()
+        val group = list as? android.widget.ListView ?: return
+        // 只刷新列表页头和桌面容器，普通会话行不遍历。开合动画结束后再刷新一次。
+        fun refreshHeaders() {
+            var remaining = 360
+            fun redraw(v: View, depth: Int) {
+                if (--remaining < 0 || depth > 12 || v.visibility == View.GONE) return
+                if (v.background != null || depth == 0) v.invalidate()
+                if (v is ViewGroup) for (i in 0 until v.childCount) {
+                    if (remaining <= 0) break
+                    redraw(v.getChildAt(i), depth + 1)
+                }
+            }
+            val n = (group.headerViewsCount - group.firstVisiblePosition).coerceIn(0, group.childCount)
+            for (i in 0 until n) redraw(group.getChildAt(i), 0)
+        }
+        refreshHeaders()
+        if (list.isAttachedToWindow) list.postDelayed({
+            if (list.isAttachedToWindow && (list.getTag(key) as? Int ?: 0) == offset) {
+                list.invalidate()
+                refreshHeaders()
+            }
+        }, 480L)
+    }
     private fun restoreListTranslation(host: Host) {
         host.officialLift = 0
         val list = host.list ?: return
+        syncBackdrop(list, 0)
         if (list.translationY == host.appliedTranslationY) list.translationY = host.baseTranslationY
         host.appliedTranslationY = null
     }

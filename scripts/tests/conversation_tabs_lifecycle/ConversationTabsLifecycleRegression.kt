@@ -76,6 +76,21 @@ private fun MainUI.expectBelowTitle(message: String) {
 }
 
 fun main() {
+    scenario("wallpaper follows only stable list correction and resets on exit") {
+        val list = android.widget.ListView().apply { headerViewsCount = 1; dispatchAttachedToWindow() }
+        val header = View(); val row = View()
+        for (child in listOf(header, row)) list.addView(child, ViewGroup.LayoutParams(400, 120))
+        val key = ConversationTabsRuntime.WALLPAPER_Y_TAG
+        ConversationTabsRuntime.backdropTest(list, -303)
+        expect(list.getTag(key) == -303, "wallpaper takes the same 303px correction as content")
+        val reads = list.childReads
+        repeat(120) { ConversationTabsRuntime.backdropTest(list, -303) }
+        expect(list.childReads == reads, "stationary frames skip traversal")
+        ConversationTabsRuntime.backdropTest(list, -96)
+        expect(list.getTag(key) == -96 && header.redrawCount > 0 && row.redrawCount == 0, "panel replaces rather than adds offset; only header refreshed")
+        ConversationTabsRuntime.backdropTest(list, 0)
+        expect(list.getTag(key) == null, "no offset retained")
+    }
     scenario("official list: delayed 303px gap with 14 headers does not accumulate") {
         val list = android.widget.ListView().apply {
             count = 16; headerViewsCount = 14
@@ -468,7 +483,7 @@ fun main() {
         val listParams = root.listParams()
         val maskParams = root.mask.layoutParams as RelativeLayout.LayoutParams
         val maskRequests = root.mask.layoutRequests
-        val backgroundParams = root.background.layoutParams
+        val backgroundParams = root.backgroundView.layoutParams
         ConversationTabsRuntime.initialize(FeatureContext())
         ConversationTabsRuntime.setEnabled(false)
         owner.resume()
@@ -491,7 +506,7 @@ fun main() {
             "Do not reassign status-mask layout params")
         expect(maskParams.getRule(RelativeLayout.ALIGN_PARENT_TOP) == -1 && maskParams.getRule(RelativeLayout.BELOW) == 0,
             "Do not re-anchor the native status mask")
-        expect(root.background.layoutParams === backgroundParams && root.childCount == 3,
+        expect(root.backgroundView.layoutParams === backgroundParams && root.childCount == 3,
             "Preserve all native direct children")
         expect(root.list.top == 68 && owner.strip().height == 48,
             "The native list's laid-out origin moves by the measured tag height")

@@ -75,6 +75,8 @@ class ScreenAnchoredBitmapDrawable(
         while (guard++ < 32) {
             x += cur.left
             y += cur.top
+            // 列表的固定补偿由标签模块显式登记，不能把手势中的全部 translationY 烙进背景。
+            y += (cur.getTag(com.aeonlab.toolkit.hooks.items.conversationtabs.ConversationTabsRuntime.WALLPAPER_Y_TAG) as? Int ?: 0)
             val p = cur.parent as? View ?: break
             x -= p.scrollX
             y -= p.scrollY

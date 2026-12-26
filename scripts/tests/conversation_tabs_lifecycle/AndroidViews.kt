@@ -49,6 +49,10 @@ open class View(val context: Context = Context()) {
     var childReads = 0
     var idLookups = 0
 
+    var background: Any? = null
+    var redrawCount = 0
+    fun invalidate() { redrawCount++ }
+    fun postDelayed(task: Runnable, delay: Long): Boolean { task.run(); return true }
     fun requestLayout() { layoutRequests++ }
     fun setTag(key: Int, value: Any?) {
         if (value == null) keyedTags.remove(key) else keyedTags[key] = value
