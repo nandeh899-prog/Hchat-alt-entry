@@ -64,6 +64,7 @@ internal object ConversationTabsRuntime {
         setHostEnabled(host, context != null && fixtureEnabled)
     }
     fun setEnabled(enabled: Boolean) { fixtureEnabled = enabled; liveHosts().forEach(::render) }
+    fun gapTest(list: android.widget.ListView, target: Int) = officialGap(list, target, 96)
     fun alignTest(owner: Any, list: android.widget.ListView, block: () -> Unit) {
         val host = requireNotNull(hosts[owner]?.get())
         val original = host.list

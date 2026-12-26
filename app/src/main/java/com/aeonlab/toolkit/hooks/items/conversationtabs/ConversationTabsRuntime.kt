@@ -83,6 +83,7 @@ internal object ConversationTabsRuntime {
         var actionBar: View? = null,
         var pinnedBottom: Int? = null,
         var settleUntil: Long = 0L,
+        var officialLift: Int = 0,
         var tailBase: Int = 0,
         var tailApplied: Int? = null,
         var tailCount: Int = 0,
@@ -344,6 +345,19 @@ internal object ConversationTabsRuntime {
         host.drawListener = null
     }
 
+    // 只处理首尾均可见、原生页头仍在顶部的短列表。按未补偿的起点量取，避免帧间累加。
+    private fun officialGap(list: android.widget.ListView, target: Int, stripHeight: Int): Int {
+        val first = list.headerViewsCount
+        if (list.firstVisiblePosition != 0 || list.count <= first || list.childCount != list.count ||
+            list.isPressed || stripHeight <= 0) return 0
+        val row = list.getChildAt(first) ?: return 0
+        val last = list.getChildAt(list.childCount - 1) ?: return 0
+        val gap = row.top - target
+        if (gap !in maxOf(1, stripHeight / 2)..(list.height / 2)) return 0
+        // 末行超出可用高度时不能把可滚动的长列表当作短列表。
+        if (last.top + last.height > list.height - list.paddingBottom + 2) return 0
+        return gap
+    }
     private fun restoreTail(host: Host) {
         val applied = host.tailApplied ?: return
         host.tailApplied = null
@@ -464,7 +478,10 @@ internal object ConversationTabsRuntime {
         if (host.appliedBottomMargin != currentBottom) host.baseBottomMargin = currentBottom
         val desiredBottom = (host.baseBottomMargin ?: currentBottom) - stripHeight
         if (host.appliedTranslationY != list.translationY) host.baseTranslationY = list.translationY
-        val translation = host.baseTranslationY - if (miniPanelOpen) stripHeight.toFloat() else 0f
+        val officialList = if (visibleScene && list is android.widget.ListView &&
+            config.tabs.any { it.id == selectedId && it.kind == ConversationTabKind.OFFICIAL }) list else null
+        if (officialList == null) host.officialLift = 0
+        val translation = host.baseTranslationY - if (miniPanelOpen) stripHeight.toFloat() else host.officialLift.toFloat()
         if (list.translationY != translation) list.translationY = translation
         host.appliedTranslationY = translation
         if (desired != current || desiredBottom != currentBottom) {
@@ -526,9 +543,18 @@ internal object ConversationTabsRuntime {
         }
         // 仅会话场景裁剪滚动绘制；展开面板前已撤销占位与裁剪，不裁掉“最近 / 搜索”。
         list.getLocationInWindow(host.listLocation)
-        val clipTop = (host.parentLocation[1] + visibleTop + stripHeight - host.listLocation[1])
-            .coerceIn(0, list.height)
-        alignFirstRow(host, list, clipTop)
+        val rawTop = host.parentLocation[1] + visibleTop + stripHeight - host.listLocation[1] - host.officialLift
+        if (officialList != null) {
+            val lift = if (officialList.isPressed) host.officialLift else officialGap(officialList, rawTop, stripHeight)
+            if (lift != host.officialLift) {
+                if (host.traceGeometry) HLog.e("$TAG officialLift=$lift target=$rawTop")
+                host.officialLift = lift
+                list.translationY = host.baseTranslationY - lift
+                host.appliedTranslationY = list.translationY
+            }
+        }
+        val clipTop = (rawTop + host.officialLift).coerceIn(0, list.height)
+        if (officialList == null) alignFirstRow(host, list, clipTop)
         val original = host.baseClip
         val clip = Rect(original?.left ?: 0, maxOf(original?.top ?: 0, clipTop),
             original?.right ?: list.width, original?.bottom ?: list.height)
@@ -553,6 +579,7 @@ internal object ConversationTabsRuntime {
     }
 
     private fun restoreListTranslation(host: Host) {
+        host.officialLift = 0
         val list = host.list ?: return
         if (list.translationY == host.appliedTranslationY) list.translationY = host.baseTranslationY
         host.appliedTranslationY = null
@@ -682,6 +709,7 @@ internal object ConversationTabsRuntime {
         val official = config.tabs.any { it.id == id && it.kind == ConversationTabKind.OFFICIAL }
         val leaving = config.tabs.any { it.id == selectedId && it.kind == ConversationTabKind.OFFICIAL }
         liveHosts().forEach { host ->
+            if (host.officialLift != 0) restoreListTranslation(host)
             restoreTail(host)
             if (official || leaving || host.pinnedBottom != null) {
                 host.traceGeometry = true

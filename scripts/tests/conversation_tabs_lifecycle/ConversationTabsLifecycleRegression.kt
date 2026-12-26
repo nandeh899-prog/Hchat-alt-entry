@@ -76,6 +76,27 @@ private fun MainUI.expectBelowTitle(message: String) {
 }
 
 fun main() {
+    scenario("official list: delayed 303px gap with 14 headers does not accumulate") {
+        val list = android.widget.ListView().apply {
+            count = 16; headerViewsCount = 14
+            measureAndLayout(top = 0, height = 2772)
+            repeat(14) { addView(View(), ViewGroup.LayoutParams(400, 1)) }
+            for (y in listOf(288, 1772)) addView(View().apply { measureAndLayout(top = y, height = 1000) }, ViewGroup.LayoutParams(400, 1000))
+        }
+        expect(ConversationTabsRuntime.gapTest(list, 288) == 0, "no gap at first draw")
+        list.getChildAt(14).layout(top = 591)
+        var lift = 0
+        repeat(120) {
+            val screenY = -lift
+            lift = ConversationTabsRuntime.gapTest(list, 288 - screenY - lift)
+            check(lift == 303)
+        }
+        expect(lift == 303, "stable offset over 120 frames")
+        list.count = 40
+        expect(ConversationTabsRuntime.gapTest(list, 288) == 0, "leave long lists alone")
+        list.count = 16; list.getChildAt(14).layout(top = 288)
+        expect(ConversationTabsRuntime.gapTest(list, 288) == 0, "release on native recovery")
+    }
     scenario("short official list with 224px gap reserves only missing space and restores padding") {
         val owner = ready()
         val list = android.widget.ListView().apply {
