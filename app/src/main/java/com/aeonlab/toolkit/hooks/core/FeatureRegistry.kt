@@ -90,6 +90,9 @@ import com.aeonlab.toolkit.hooks.items.textvoice.TextVoiceFeature
 import com.aeonlab.toolkit.hooks.items.typingreport.TypingReportBlockFeature
 import com.aeonlab.toolkit.hooks.items.voiceforward.VoiceForwardFeature
 import com.aeonlab.toolkit.hooks.items.aeonlabextra.AeonLabExtraFeature
+import com.aeonlab.toolkit.hooks.items.voicecountdown.VoiceCountdownFeature
+import com.aeonlab.toolkit.hooks.items.chatmenulayout.ChatMenuLayoutFeature
+import com.aeonlab.toolkit.hooks.items.videotovoice.VideoToVoiceFeature
 import com.aeonlab.toolkit.hooks.items.voicepreview.VoicePreviewFeature
 import com.aeonlab.toolkit.hooks.items.zombiecheck.ZombieCheckFeature
 
@@ -181,6 +184,9 @@ object FeatureRegistry {
             .register(RemoveMomentsAdsFeature())
             .register(EditMessageFeature())
             .register(EmojiSaveFeature())
+            .register(VoiceCountdownFeature())
+            .register(ChatMenuLayoutFeature())
+            .register(VideoToVoiceFeature())
             .register(VoicePreviewFeature())
             .register(VoiceForwardFeature())
             .register(SelectedMessagesFeature())
