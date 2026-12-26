@@ -153,10 +153,14 @@ class ScreenAnchoredBitmapDrawable(
         matrix.reset()
         if (anchorWidth <= 0 || anchorHeight <= 0) return
         if (bitmap.width <= 0 || bitmap.height <= 0) return
-        val scale = maxOf(
-            anchorWidth.toFloat() / bitmap.width.toFloat(),
-            anchorHeight.toFloat() / bitmap.height.toFloat()
-        )
+        val sx = anchorWidth.toFloat() / bitmap.width
+        val sy = anchorHeight.toFloat() / bitmap.height
+        val scale = maxOf(sx, sy)
+        // 近屏比例完整显示四边；明显不同的图片仍等比覆盖，避免大幅变形。
+        if (scale <= minOf(sx, sy) * 1.04f) {
+            matrix.setScale(sx, sy)
+            return
+        }
         val dx = (anchorWidth - bitmap.width * scale) / 2f
         val dy = (anchorHeight - bitmap.height * scale) / 2f
         matrix.setScale(scale, scale)
@@ -310,7 +314,19 @@ class ScreenAnchoredBitmapDrawable(
             val probeMsg = "锚定绘制604: host=${host.javaClass.simpleName} anchor=${anchorWidth}x$anchorHeight static=(${staticLocation[0]},${staticLocation[1]}) loc=(${location[0]},${location[1]}) hw=${canvas.isHardwareAccelerated} bmp=${bitmap.width}x${bitmap.height} seq=$drawSeq"
             runCatching { com.aeonlab.toolkit.xposed.compat.XposedBridge.log("[AeonLab:Theme] $probeMsg") }
         }
-        val save = canvas.save()
+        drawWindowBitmap(canvas, staticLocation, paint)
+    }
+
+    internal fun drawListSlice(view: View, canvas: Canvas, brush: Paint): Boolean {
+        if (anchorWidth <= 0 || anchorHeight <= 0 || bitmap.isRecycled) return false
+        val offset = IntArray(2)
+        staticLocInWindow(view, offset)
+        drawWindowBitmap(canvas, offset, brush)
+        return true
+    }
+
+    // 不改变 Canvas 状态；列表和底衬共享矩阵，越界部分由窗口裁剪而非拉伸。
+    private fun drawWindowBitmap(canvas: Canvas, staticLocation: IntArray, brush: Paint) {
         // 595：画布可能带祖先变换（面板开合动画缩放、下拉回弹）。getLocationInWindow 已含
         // 祖先变换，再叠加 translate 会双重计入 → 动画帧错位且不再重绘，留在屏上直到触摸
         // （594 截图接缝 + 触碰复原的机制）。改为：位图→窗口 cover 矩阵先串上画布矩阵的逆，
@@ -318,7 +334,7 @@ class ScreenAnchoredBitmapDrawable(
         val cm = android.graphics.Matrix()
         canvas.getMatrix(cm)
         val inv = android.graphics.Matrix()
-        if (!cm.invert(inv)) { canvas.restoreToCount(save); return }
+        if (!cm.invert(inv)) return
         val total = android.graphics.Matrix()
         if (canvas.isHardwareAccelerated) {
             // 597：硬件加速下画布矩阵不含宿主 View 的窗口偏移——RenderNode 用 left/top 定位，
@@ -339,8 +355,7 @@ class ScreenAnchoredBitmapDrawable(
         } else {
             total.setConcat(inv, matrix)
         }
-        canvas.drawBitmap(bitmap, total, paint)
-        canvas.restoreToCount(save)
+        canvas.drawBitmap(bitmap, total, brush)
     }
 
     override fun setAlpha(alpha: Int) {

@@ -9089,45 +9089,17 @@ private class ThemeRuntime(private val context: FeatureContext) {
         val r = (dx + w).coerceIn(0, pw)
         val b = (dy + h).coerceIn(0, ph)
         if (r <= l || b <= t) return
-        // 5.5.104：锚定层按窗口 cover 映射切片，回铺也必须用同一套像素，否则又出现接缝/重影。
-        val anchoredBg = (v.background as? ScreenAnchoredBitmapDrawable)
-            ?: runCatching { v.rootView.background as? ScreenAnchoredBitmapDrawable }.getOrNull()
-        if (anchoredBg != null && anchoredBg.sourceBitmap() === bmp) {
-            val aW = anchoredBg.anchorDims()[0].coerceAtLeast(1)
-            val aH = anchoredBg.anchorDims()[1].coerceAtLeast(1)
-            val scale = maxOf(aW.toFloat() / bmp.width, aH.toFloat() / bmp.height)
-            val adx = (aW - bmp.width * scale) / 2f
-            val ady = (aH - bmp.height * scale) / 2f
-            fun srcRow(windowY: Float): Int =
-                (((windowY - ady) / scale).toInt()).coerceIn(0, bmp.height)
-            var absTop = 0
-            runCatching {
-                var cur: View = v
-                var g = 0
-                while (g++ < 24) {
-                    val par = cur.parent as? View ?: break
-                    absTop += cur.top
-                    cur = par
-                }
-            }
-            val sx0 = ((-adx / scale).toInt()).coerceIn(0, bmp.width)
-            val sx1 = (((aW - adx) / scale).toInt()).coerceIn(sx0, bmp.width)
-            val wTop = absTop.coerceAtLeast(0).toFloat()
-            val wBottom = (absTop + h).coerceAtLeast(0).toFloat()
-            canvas.drawBitmap(
-                bmp,
-                android.graphics.Rect(sx0, srcRow(wTop), sx1, srcRow(wBottom)),
-                android.graphics.Rect(0, 0, w, h),
-                coverPaint
-            )
-        } else {
+        val anchoredBg = (v.background as? ScreenAnchoredBitmapDrawable)?.takeIf { it.holds(bmp) }
+            ?: homeImageDrawables[page]?.takeIf { it.holds(bmp) }
+            ?: (v.rootView.background as? ScreenAnchoredBitmapDrawable)?.takeIf { it.holds(bmp) }
+        if (anchoredBg?.drawListSlice(v, canvas, coverPaint) != true) {
             val src = android.graphics.Rect(
                 l * bmp.width / pw,
                 t * bmp.height / ph,
                 r * bmp.width / pw,
                 b * bmp.height / ph
             )
-            canvas.drawBitmap(bmp, src, android.graphics.Rect(0, 0, w, h), coverPaint)
+            canvas.drawBitmap(bmp, src, android.graphics.Rect(l - dx, t - dy, r - dx, b - dy), coverPaint)
         }
         coverDrawCount++
         val now = SystemClock.elapsedRealtime()
