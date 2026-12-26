@@ -2,6 +2,13 @@
     "channel": "stable",
     "versions": [
         {
+            "versionName": "5.5.103.1174-theme",
+            "versionCode": 1174,
+            "runId": 51956698077,
+            "size": 6607852,
+            "releaseNotes": "公众号标签页背景尺寸与底部覆盖修正，回切黑点与页头闪现修复，公众号短列表恢复标题栏原生＋号菜单点击。"
+        },
+        {
             "versionName": "5.5.103.1146-theme",
             "versionCode": 1146,
             "runId": 51502418194,
