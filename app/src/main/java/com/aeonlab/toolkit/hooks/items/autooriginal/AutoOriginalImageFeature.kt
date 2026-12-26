@@ -49,7 +49,7 @@ private class AutoOriginalImageRuntime(
     private val hookedMethods = ConcurrentHashMap.newKeySet<Method>()
 
     fun install(): Boolean {
-        var installed = 0
+        var installed = installPickerArgumentHook()
         TARGET_CLASSES.forEach { className ->
             val clazz = KavaReflector.loadClass(className, context.hostClassLoader()) ?: return@forEach
             val method = KavaReflector.findDeclaredMethod(clazz, "onCreate", Bundle::class.java)
@@ -66,6 +66,28 @@ private class AutoOriginalImageRuntime(
         return installed > 0
     }
 
+    private fun installPickerArgumentHook(): Int {
+        val clazz = KavaReflector.loadClass("com.tencent.mm.plugin.picker.scene.chatting.ChattingLocalMediaPickerFeatureArguments", context.hostClassLoader()) ?: return 0
+        val getter = KavaReflector.declaredMethods(clazz).firstOrNull { method ->
+            method.returnType == java.lang.Boolean.TYPE && method.name == "getInitialSendOriginal" && method.parameterTypes.isEmpty()
+        } ?: return 0
+        if (Modifier.isAbstract(getter.modifiers) || getter.declaringClass.isInterface) return 0
+        if (hookedMethods.contains(getter)) return 1
+        return runCatching {
+            HookRegistry.get().hook(getter, object : XC_MethodHook() {
+                override fun beforeHookedMethod(param: MethodHookParam) {
+                    if (prefs.getBoolean(AutoOriginalImageSettings.KEY_ENABLE, AutoOriginalImageSettings.DEFAULT_ENABLE)) {
+                        param.setResult(true)
+                    }
+                }
+            })
+            hookedMethods.add(getter)
+            1
+        }.getOrElse {
+            HLog.e("$TAG 安装新 picker 原图 Hook 失败", it)
+            0
+        }
+    }
     private fun hookMethod(method: Method): Boolean {
         if (Modifier.isAbstract(method.modifiers) || method.declaringClass.isInterface) {
             return false

@@ -283,7 +283,7 @@ public class ModuleEntry {
                         }
                         NativeLibraryLoader nativeLibraryLoader = new NativeLibraryLoader();
                         nativeLibraryLoader.loadDexKit(context, ModuleEntry.this.getClass().getClassLoader());
-                        DexKitBridge dexKit = createDexKitBridge(hostClassLoader, lpparam.appInfo.sourceDir);
+                        DexKitBridge dexKit = createDexKitBridge(context, hostClassLoader, lpparam.appInfo.sourceDir);
                         DisableHotUpdateFeature.install(context, hostClassLoader, dexKit);
                     } catch (Throwable e) {
                         HLog.e(TAG + " 热更新后置安装失败: " + e.getMessage(), e);
@@ -378,13 +378,13 @@ public class ModuleEntry {
                     if (!DisableHotUpdateFeature.isEnabled(context)) return;
                     NativeLibraryLoader nativeLibraryLoader = new NativeLibraryLoader();
                     nativeLibraryLoader.loadDexKit(context, ModuleEntry.this.getClass().getClassLoader());
-                    DexKitBridge dexKit = createDexKitBridge(lpparam.classLoader, lpparam.appInfo.sourceDir);
+                    DexKitBridge dexKit = createDexKitBridge(context, lpparam.classLoader, lpparam.appInfo.sourceDir);
                     WeChatTabletFeature.install(context, lpparam.classLoader, dexKit);
                     return;
                 }
                 NativeLibraryLoader nativeLibraryLoader = new NativeLibraryLoader();
                 nativeLibraryLoader.loadDexKit(context, ModuleEntry.this.getClass().getClassLoader());
-                DexKitBridge dexKit = createDexKitBridge(hostClassLoader, lpparam.appInfo.sourceDir);
+                DexKitBridge dexKit = createDexKitBridge(context, hostClassLoader, lpparam.appInfo.sourceDir);
                 WeChatTabletFeature.install(context, hostClassLoader, dexKit);
             });
         } catch (SecurityException e) {
@@ -420,7 +420,7 @@ public class ModuleEntry {
                 // 3. 初始化 DexKit。优先使用 Tinker 之后的运行时 ClassLoader。
                 String apkPath = lpparam.appInfo.sourceDir;
                 ClassLoader hostClassLoader = resolveHostClassLoader(hostContext, lpparam);
-                DexKitBridge dexKit = createDexKitBridge(hostClassLoader, apkPath);
+                DexKitBridge dexKit = createDexKitBridge(hostContext, hostClassLoader, apkPath);
                 DexFinder finder = new DexFinder(dexKit, hostClassLoader, hostContext);
                 WeChatImageApi.installMarsCdnManagerHook(
                         finder.marsCdnManagerClass,
@@ -535,13 +535,22 @@ public class ModuleEntry {
         return lpClassLoader;
     }
 
-    private DexKitBridge createDexKitBridge(ClassLoader classLoader, String apkPath) {
+    private DexKitBridge createDexKitBridge(Context context, ClassLoader classLoader, String apkPath) {
         synchronized (DEXKIT_CREATE_LOCK) {
-            String key = apkPath != null ? apkPath : "";
+            String path = apkPath;
+            try {
+                if (context != null && apkPath != null && isTinkerClassLoader(classLoader) &&
+                        "8.0.81".equals(context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName)) {
+                    path = new RuntimeDexArchive().resolve(context.getCacheDir(), new java.io.File(context.getApplicationInfo().dataDir), classLoader, apkPath);
+                }
+            } catch (Exception e) {
+                HLog.e(TAG + " 补丁索引失败，回退基础包", e);
+            }
+            String key = path != null ? path : "";
             DexKitBridge cached = DEXKIT_BRIDGES.get(key);
             if (cached != null) return cached;
             // 仅缓存轻量入口；实际查询才加载，连续空闲 30 秒后释放 native 分析资源。
-            DexKitBridge bridge = DexKitBridge.create(apkPath);
+            DexKitBridge bridge = DexKitBridge.create(path);
             DEXKIT_BRIDGES.put(key, bridge);
             return bridge;
         }
