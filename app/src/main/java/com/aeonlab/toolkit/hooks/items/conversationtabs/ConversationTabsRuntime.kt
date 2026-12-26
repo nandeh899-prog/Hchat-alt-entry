@@ -82,6 +82,9 @@ internal object ConversationTabsRuntime {
         val actionBarId: Int,
         var actionBar: View? = null,
         var pinnedBottom: Int? = null,
+        var settleUntil: Long = 0L,
+        var alignAttempts: Int = 0,
+        var alignPending: Boolean = false,
         var barAppliedY: Float? = null,
         var barBaseY: Float = 0f,
         var pinnedWidth: Int = 0,
@@ -335,6 +338,29 @@ internal object ConversationTabsRuntime {
         host.drawListener = null
     }
 
+    // 只在公众号切入/切出后的刷新窗口检查原生列表头，不改变正常滚动位置。
+    private fun alignFirstRow(host: Host, view: View, target: Int) {
+        val list = view as? android.widget.ListView ?: return
+        if (host.alignPending || host.alignAttempts >= 3 || android.os.SystemClock.uptimeMillis() > host.settleUntil) return
+        val first = list.headerViewsCount
+        if (list.firstVisiblePosition > first || list.count <= first || list.isPressed) return
+        val row = list.getChildAt(first - list.firstVisiblePosition) ?: return
+        val initialTop = row.top
+        val gap = initialTop - target
+        if (gap < host.strip.height / 2 || gap > list.height / 2) return
+        host.alignPending = true
+        val deadline = host.settleUntil
+        list.postOnAnimation {
+            host.alignPending = false
+            if (host.settleUntil != deadline || android.os.SystemClock.uptimeMillis() > deadline ||
+                !host.enabled || host.list !== list || !list.isShown || !host.strip.isShown || list.isPressed ||
+                list.headerViewsCount != first || list.count <= first || list.firstVisiblePosition > first ||
+                list.getChildAt(first - list.firstVisiblePosition) !== row) return@postOnAnimation
+            if (row.top != initialTop || list.isInLayout) { host.settleUntil = 0L; return@postOnAnimation }
+            host.alignAttempts++
+            list.setSelectionFromTop(first, target - list.paddingTop)
+        }
+    }
     private fun releaseBar(host: Host) {
         val bar = host.actionBar
         if (bar != null && host.barAppliedY == bar.translationY) bar.translationY = host.barBaseY
@@ -440,6 +466,9 @@ internal object ConversationTabsRuntime {
         if (host.barAppliedY != y) host.barBaseY = y
         val bottom = host.titleLocation[1] + actionBar.height
         val nativeBottom = bottom - (y - host.barBaseY).toInt()
+        if (nativeBottom <= (host.pinnedBottom ?: Int.MIN_VALUE) &&
+            android.os.SystemClock.uptimeMillis() > host.settleUntil &&
+            config.tabs.none { it.id == selectedId && it.kind == ConversationTabKind.OFFICIAL }) host.pinnedBottom = null
         val targetBottom = minOf(nativeBottom, host.pinnedBottom ?: nativeBottom)
         val corrected = host.barBaseY + (targetBottom - nativeBottom)
         if (corrected != y) actionBar.translationY = corrected
@@ -466,6 +495,7 @@ internal object ConversationTabsRuntime {
         list.getLocationInWindow(host.listLocation)
         val clipTop = (host.parentLocation[1] + visibleTop + stripHeight - host.listLocation[1])
             .coerceIn(0, list.height)
+        alignFirstRow(host, list, clipTop)
         val original = host.baseClip
         val clip = Rect(original?.left ?: 0, maxOf(original?.top ?: 0, clipTop),
             original?.right ?: list.width, original?.bottom ?: list.height)
@@ -616,12 +646,14 @@ internal object ConversationTabsRuntime {
     private fun select(id: String) {
         if (id == selectedId || config.tabs.none { it.id == id }) return
         val official = config.tabs.any { it.id == id && it.kind == ConversationTabKind.OFFICIAL }
+        val leaving = config.tabs.any { it.id == selectedId && it.kind == ConversationTabKind.OFFICIAL }
         liveHosts().forEach { host ->
-            if (!official) {
-                releaseBar(host)
-                host.pinnedBottom = null
+            if (official || leaving || host.pinnedBottom != null) {
+                host.settleUntil = android.os.SystemClock.uptimeMillis() + 1600L
+                host.alignAttempts = 0
             }
-            else host.actionBar?.takeIf { it.isShown && it.height > 0 }?.let { bar ->
+            // 退出公众号不能直接丢掉旧基准，否则原生下移会在下一帧重新暴露。
+            if (official && host.pinnedBottom == null) host.actionBar?.takeIf { it.isShown && it.height > 0 }?.let { bar ->
                 bar.getLocationInWindow(host.titleLocation)
                 host.pinnedBottom = host.titleLocation[1] + bar.height
                 host.pinnedWidth = host.root.rootView.width

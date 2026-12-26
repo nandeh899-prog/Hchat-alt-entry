@@ -42,11 +42,14 @@ class VoicePreviewFeature : BaseFeature() {
 
     override fun onFeatureInstall(context: FeatureContext) {
         runtime = VoicePreviewRuntime(context, ::logFeatureError)
+        val current = runtime ?: return
+        VoicePreviewOverflow.onPreview = { message -> current.openOverflow(message) }
         scheduleInstall()
         subscribe(Events.DexReady::class.java) { scheduleInstall() }
     }
 
     override fun onFeatureDestroy(context: FeatureContext) {
+        VoicePreviewOverflow.reset()
         runtime?.destroy()
         runtime = null
     }
@@ -156,6 +159,7 @@ private class VoicePreviewRuntime(
         val type = readNumber(native, "getType", "field_type", "type")?.toInt()
         if (type == null) { traceMiss("no_type"); return }
         if (!WeChatMessageTypes.isVoice(type)) return
+        VoicePreviewOverflow.offer(view, native)
         val item = addMenuItem(menu, view) ?: run { traceMiss("add_failed"); return }
         clearMenuMessageBinding()
         val binding = MenuMessageBinding(messageId(native), native)
@@ -186,6 +190,11 @@ private class VoicePreviewRuntime(
         }
     }
 
+    fun openOverflow(message: Any) {
+        if (!enabled() || messageId(message) <= 0L) return
+        val activity = WeChatApis.currentActivity()?.currentActivity() ?: return
+        if (!activity.isFinishing && !activity.isDestroyed) showPreview(activity, message)
+    }
     private fun showPreview(activity: Activity, message: Any) {
         val snapshot = SelectedMessageSnapshot.fromNative(message)
         if (snapshot == null || !WeChatMessageTypes.isVoice(snapshot.type)) {
@@ -414,8 +423,41 @@ private class VoicePreviewRuntime(
 
     private companion object {
         const val MENU_ITEM_ID = 0x48435650
-        const val MENU_TITLE = "预览语音[H]"
+        const val MENU_TITLE = "预览语音[A]"
         const val CACHE_PREFIX = "aeonlab_voice_preview_"
         const val FILE_TYPE_MP3 = 2
+    }
+}
+
+// 只供当前语音弹窗一次性消费。避免从上次菜单或其他窗口借用消息。
+internal object VoicePreviewOverflow {
+    @Volatile var onPreview: ((Any) -> Unit)? = null
+    private class Pending(view: View, message: Any) {
+        val anchor = java.lang.ref.WeakReference(view)
+        val data = java.lang.ref.WeakReference(message)
+        val tag = java.lang.ref.WeakReference(view.tag)
+        val time = android.os.SystemClock.uptimeMillis()
+    }
+    private var pending: Pending? = null
+    fun reset() { pending = null; onPreview = null }
+    fun offer(view: View, message: Any) {
+        if (onPreview == null || !previewEnabled(view)) return
+        pending = Pending(view, message)
+    }
+    private fun previewEnabled(view: View): Boolean =
+        AeonLabStorage.preferences(view.context, VoicePreviewSettings.PREFS_NAME)
+            .getBoolean(VoicePreviewSettings.KEY_ENABLE, VoicePreviewSettings.DEFAULT_ENABLE)
+    fun take(root: View): (() -> Unit)? {
+        val entry = pending ?: return null
+        pending = null
+        val anchor = entry.anchor.get() ?: return null
+        val message = entry.data.get() ?: return null
+        val callback = onPreview ?: return null
+        if (android.os.SystemClock.uptimeMillis() - entry.time > 900 || !anchor.isShown ||
+            anchor.tag !== entry.tag.get() || anchor.applicationWindowToken == null ||
+            anchor.applicationWindowToken != root.applicationWindowToken) return null
+        return {
+            if (onPreview === callback && anchor.isShown && anchor.tag === entry.tag.get()) callback(message)
+        }
     }
 }

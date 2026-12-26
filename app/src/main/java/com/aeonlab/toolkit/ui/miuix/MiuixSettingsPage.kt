@@ -4853,7 +4853,7 @@ private fun SelectedMessagesMainPage(
                         sp,
                         SelectedMessagesSettings.KEY_ENABLE,
                         "群发助手",
-                        "在多选消息菜单中显示群发助手[H]和定时转发[H]",
+                        "在多选消息菜单中显示群发助手[A]和定时转发[A]",
                         SelectedMessagesSettings.DEFAULT_ENABLE
                     )
                     SwitchRow(
@@ -5059,7 +5059,7 @@ private fun MessageForwardMiuixPage(
                         sp,
                         MessageForwardSettings.KEY_ENABLE,
                         "转发菜单",
-                        "在消息长按菜单中显示转发[H]",
+                        "在消息长按菜单中显示转发[A]",
                         MessageForwardSettings.DEFAULT_ENABLE
                     )
                     InsetDivider()
@@ -5067,7 +5067,7 @@ private fun MessageForwardMiuixPage(
                         sp,
                         MessageForwardSettings.KEY_MULTI_MOMENTS_ENABLE,
                         "多选转发到朋友圈",
-                        "在多选消息菜单中显示转发到朋友圈[H]",
+                        "在多选消息菜单中显示转发到朋友圈[A]",
                         MessageForwardSettings.DEFAULT_ENABLE
                     )
                 }
@@ -5079,7 +5079,7 @@ private fun MessageForwardMiuixPage(
                         sp,
                         MessageForwardSettings.KEY_FAVORITE_FORWARD_ENABLE,
                         "转发收藏",
-                        "长按收藏后显示转发[H]",
+                        "长按收藏后显示转发[A]",
                         MessageForwardSettings.DEFAULT_ENABLE
                     )
                 }
@@ -5091,7 +5091,7 @@ private fun MessageForwardMiuixPage(
                         sp,
                         MessageForwardSettings.KEY_SNS_FORWARD_ENABLE,
                         "朋友圈转发",
-                        "在发现页或好友个人主页长按朋友圈后显示转发[H]",
+                        "在发现页或好友个人主页长按朋友圈后显示转发[A]",
                         MessageForwardSettings.DEFAULT_ENABLE
                     )
                 }
@@ -44201,7 +44201,9 @@ private fun AboutCard(context: Context) {
         InsetDivider()
         InfoRow(label = "宿主", value = hostVersion)
         InsetDivider()
-        InfoRow(label = "作者", value = "。。")
+        InfoRow(label = "原作者", value = "。。")
+        InsetDivider()
+        InfoRow(label = "现维护作者", value = "HT")
         InsetDivider()
         InfoRow(label = "历史版本", value = "查看稳定版本与构建记录", onClick = openHistory)
         if (updateError.isNotBlank()) {

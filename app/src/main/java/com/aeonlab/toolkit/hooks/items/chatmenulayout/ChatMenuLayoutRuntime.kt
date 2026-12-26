@@ -38,7 +38,7 @@ internal class ChatMenuLayoutRuntime(
                             val content = popup.contentView ?: return
                             content.postDelayed({
                                 runCatching {
-                                    if (isChatMenu(content)) applyLayout(popup, content)
+                                    if (popup.isShowing && popup.contentView === content && isChatMenu(content)) applyLayout(popup, content)
                                 }.onFailure { logger("应用菜单布局失败", it) }
                             }, 60L)
                         }
@@ -91,6 +91,21 @@ internal class ChatMenuLayoutRuntime(
         if (items.size < 2) {
             HLog.e("[Hchat:ChatMenuLayout] abort: items=" + items.size)
             return
+        }
+        val labels = items.mapNotNull { itemText(it)?.filterNot(Char::isWhitespace) }
+        val needsPreview = items.size >= 10 && labels.none { it.contains("预览语音") } &&
+            labels.any { it == "听筒播放" || it == "扬声器播放" || it == "转文字" || it == "转文字(普通话)" }
+        val preview = if (needsPreview) com.aeonlab.toolkit.hooks.items.voicepreview.VoicePreviewOverflow.take(root) else null
+        if (preview != null) {
+            val sample = items.first()
+            items.add(TextView(root.context).apply {
+                text = "▶\n预览语音[A]"
+                gravity = android.view.Gravity.CENTER
+                setTextColor(Color.WHITE)
+                textSize = 10f
+                minimumHeight = sample.height
+                setOnClickListener { popup.dismiss(); android.os.Handler(android.os.Looper.getMainLooper()).post { preview() } }
+            })
         }
         val signature = items.mapNotNull { itemText(it) }.joinToString("|")
         synchronized(appliedSignatures) {
@@ -228,7 +243,7 @@ internal class ChatMenuLayoutRuntime(
         /** 聊天菜单专属文案，用来识别弹窗类型，不做菜单项白名单。 */
         private val CORE_MENU_LABELS = setOf(
             "撤回", "引用", "多选", "提醒", "连续朗读", "搜一搜", "翻译",
-            "转发[H]", "保存[H]", "转文字", "听筒播放", "背景播放", "预览语音[H]"
+            "转发[A]", "保存[A]", "转文字", "听筒播放", "背景播放", "预览语音[A]"
         )
     }
 }

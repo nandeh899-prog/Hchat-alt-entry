@@ -238,7 +238,7 @@ private fun TextVoiceMainPage(
                     SwitchRow(
                         checked = playEnabled,
                         title = "文字转换语音播放",
-                        summary = "长按文字消息后选择“转语音播放[H]”"
+                        summary = "长按文字消息后选择“转语音播放[A]”"
                     ) {
                         playEnabled = it
                         sp.edit().putBoolean(TextVoiceSettings.KEY_PLAY_ENABLE, it).apply()
