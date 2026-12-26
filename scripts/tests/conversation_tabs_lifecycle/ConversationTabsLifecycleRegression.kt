@@ -76,6 +76,30 @@ private fun MainUI.expectBelowTitle(message: String) {
 }
 
 fun main() {
+    scenario("official header overlap clips only until native panel or tab resumes") {
+        val owner = ready()
+        val list = android.widget.ListView().apply {
+            headerViewsCount = 2; count = 3
+            repeat(3) { addView(View(), ViewGroup.LayoutParams(400, 150)) }
+        }
+        val upper = list.getChildAt(0); upper.layout(top = 0, height = 100)
+        val header = list.getChildAt(1); header.layout(top = 200, height = 391)
+        val row = list.getChildAt(2); row.layout(top = 591, height = 150)
+        val base = android.graphics.Rect(3, 4, 380, 389); header.clipBounds = base
+        repeat(120) { ConversationTabsRuntime.shiftTest(owner, list, 303) }
+        expect(header.clipBounds == android.graphics.Rect(3, 4, 380, 88), "header ends at visual first row")
+        expect(upper.clipBounds == null && row.clipBounds == null && list.clipBounds == null, "other layers untouched")
+        ConversationTabsRuntime.shiftTest(owner, null, 0)
+        expect(header.clipBounds == base, "restore original clip for panel")
+        header.clipBounds = null
+        ConversationTabsRuntime.shiftTest(owner, list, 303)
+        ConversationTabsRuntime.shiftTest(owner, list, 0)
+        expect(header.clipBounds == null, "restore null on native recovery")
+        ConversationTabsRuntime.shiftTest(owner, list, 303)
+        header.clipBounds = base
+        ConversationTabsRuntime.shiftTest(owner, null, 0)
+        expect(header.clipBounds == base, "preserve native changes")
+    }
     scenario("official rows move without shifting wallpaper, header or footer") {
         val owner = ready()
         val list = android.widget.ListView().apply {

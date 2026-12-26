@@ -85,6 +85,7 @@ internal object ConversationTabsRuntime {
         var pinnedBottom: Int? = null,
         var settleUntil: Long = 0L,
         var officialLift: Int = 0,
+        val headerClips: MutableMap<View, Pair<Rect?, Rect>> = WeakHashMap(),
         val shiftedRows: MutableMap<View, RowShift> = WeakHashMap(),
         var tailBase: Int = 0,
         var tailApplied: Int? = null,
@@ -349,6 +350,43 @@ internal object ConversationTabsRuntime {
 
     // 只处理首尾均可见、原生页头仍在顶部的短列表。按未补偿的起点量取，避免帧间累加。
     private class RowShift(val base: Float, var applied: Float)
+    // 首行上移后原生下拉提示可能露在标签带下方。仅裁掉页头与会话重叠的部分，
+    // 不改变测量、触摸、列表或壁纸坐标。面板打开、页头复用时归还原裁剪。
+    private fun clipOfficialHeaders(host: Host, list: android.widget.ListView?, first: Int, end: Int) {
+        val active = list != null && first in 1 until end && host.officialLift > 0
+        val clips = host.headerClips
+        if (clips.isNotEmpty()) {
+            val iterator = clips.entries.iterator()
+            while (iterator.hasNext()) {
+                val (view, state) = iterator.next()
+                if (active && list != null && view.parent === list && list.indexOfChild(view) in 0 until first) continue
+                if (view.clipBounds == state.second) view.clipBounds = state.first
+                iterator.remove()
+            }
+        }
+        if (!active || list == null) return
+        val target = (list.getChildAt(first) ?: return).top - host.officialLift
+        for (index in 0 until first) {
+            val view = list.getChildAt(index) ?: continue
+            val limit = kotlin.math.floor(target - view.top - view.translationY).toInt()
+            val state = clips[view]
+            if (state == null && (view.height <= 0 || limit >= view.height)) continue
+            val current = view.clipBounds
+            if (state != null && current != state.second) continue
+            val base = if (state == null) current else state.first
+            val top = base?.top ?: 0
+            val bottom = base?.bottom ?: view.height
+            if (limit >= bottom || view.height <= 0) {
+                if (state != null) { view.clipBounds = base; clips.remove(view) }
+                continue
+            }
+            val clipped = Rect(base?.left ?: 0, top, base?.right ?: view.width, maxOf(top, limit))
+            if (current != clipped) {
+                clips[view] = base to clipped
+                view.clipBounds = clipped
+            }
+        }
+    }
     // 只平移会话行。页头、列表的窗口矩形、背景和原生滚动坐标不动。
     private fun shiftRows(host: Host, list: android.widget.ListView?, lift: Int) {
         val first = if (list == null || lift <= 0) 0 else list.headerViewsCount
@@ -365,6 +403,7 @@ internal object ConversationTabsRuntime {
             }
         }
         host.officialLift = if (first < end) lift else 0
+        clipOfficialHeaders(host, list, first, end)
         if (list == null) return
         for (index in first until end) {
             val row = list.getChildAt(index) ?: continue
