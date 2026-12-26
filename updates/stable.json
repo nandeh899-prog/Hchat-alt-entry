@@ -1,0 +1,12 @@
+{
+    "channel": "stable",
+    "versions": [
+        {
+            "versionName": "5.5.103.1146-theme",
+            "versionCode": 1146,
+            "runId": 51502418194,
+            "size": 6566443,
+            "releaseNotes": "聊天外观纳入主题归档，新增消息云端播报，调整主题页外观入口。"
+        }
+    ]
+}
