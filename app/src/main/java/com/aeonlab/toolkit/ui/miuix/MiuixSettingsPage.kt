@@ -504,12 +504,6 @@ import com.aeonlab.toolkit.hooks.items.aeonlabextra.MessageDetailsSettingsProvid
 import com.aeonlab.toolkit.hooks.items.aeonlabextra.RedPacketDetailsSettingsProvider
 import com.aeonlab.toolkit.hooks.items.aeonlabextra.SkipWebRiskSettingsProvider
 import com.aeonlab.toolkit.hooks.items.aeonlabextra.AeonLabExtraSettings
-import com.aeonlab.toolkit.hooks.items.voicecountdown.VoiceCountdownFeature
-import com.aeonlab.toolkit.hooks.items.voicecountdown.VoiceCountdownSettings
-import com.aeonlab.toolkit.hooks.items.chatmenulayout.ChatMenuLayoutFeature
-import com.aeonlab.toolkit.hooks.items.chatmenulayout.ChatMenuLayoutSettings
-import com.aeonlab.toolkit.hooks.items.videotovoice.VideoToVoiceFeature
-import com.aeonlab.toolkit.hooks.items.videotovoice.VideoToVoiceSettings
 import com.aeonlab.toolkit.hooks.items.voicepreview.VoicePreviewFeature
 import com.aeonlab.toolkit.hooks.items.voicepreview.VoicePreviewSettings
 import com.aeonlab.toolkit.media.AudioTransformBridge
@@ -2707,9 +2701,6 @@ private object AeonLabConfigBackup {
         MessageBubbleSettings.PREFS_NAME,
         MessageTextColorSettings.PREFS_NAME,
         HideChatAvatarSettings.PREFS_NAME,
-        VoiceCountdownSettings.PREFS_NAME,
-        ChatMenuLayoutSettings.PREFS_NAME,
-        VideoToVoiceSettings.PREFS_NAME,
         HideChatMenuSettings.PREFS_NAME,
         QuickContactEditSettings.PREFS_NAME,
         RoundAvatarSettings.PREFS_NAME,
@@ -3162,8 +3153,6 @@ private fun practicalFeatureGroups(
                 AudioTransformFeature.ID,
                 TextVoiceFeature.ID,
                 FakeVoiceDurationFeature.ID,
-                VoiceCountdownFeature.ID,
-                VideoToVoiceFeature.ID,
                 VoicePreviewFeature.ID,
                 VoiceForwardFeature.ID
             )
@@ -3231,7 +3220,6 @@ private fun practicalFeatureGroups(
                 QuickGroupChatLabelFeature.ID,
                 QuickMomentsFeature.ID,
                 QuickTerminateFeature.ID,
-                ChatMenuLayoutFeature.ID,
                 HideChatMenuFeature.ID
             )
         ),
@@ -4547,9 +4535,6 @@ internal fun FeatureSettingsPage(
         AudioTransformFeature.ID -> AudioTransformSettingsPage(context, provider, onBack)
         TextVoiceFeature.ID -> TextVoiceMiuixPage(context, provider, onBack)
         FakeVoiceDurationFeature.ID -> FakeVoiceDurationMiuixPage(context, provider, onBack)
-        VoiceCountdownFeature.ID -> VoiceCountdownMiuixPage(context, provider, onBack)
-        ChatMenuLayoutFeature.ID -> ChatMenuLayoutMiuixPage(context, provider, onBack)
-        VideoToVoiceFeature.ID -> VideoToVoiceMiuixPage(context, provider, onBack)
         VoicePreviewFeature.ID -> VoicePreviewMiuixPage(context, provider, onBack)
         FakeMiniProgramBaseLibFeature.ID -> FakeMiniProgramBaseLibMiuixPage(context, provider, onBack)
         SkipMiniProgramVideoAdsFeature.ID -> SkipMiniProgramVideoAdsMiuixPage(context, provider, onBack)
@@ -16614,131 +16599,6 @@ private fun FakeVoiceDurationMiuixPage(
 }
 
 @Composable
-private fun VoiceCountdownMiuixPage(
-    context: Context,
-    provider: FeatureSettingsProvider,
-    onBack: () -> Unit
-) {
-    val listState = rememberLazyListState()
-    val scrollBehavior = MiuixScrollBehavior()
-
-    PageScaffold(
-        title = provider.title(),
-        largeTitle = provider.title(),
-        scrollBehavior = scrollBehavior,
-        bottomBar = { BottomActionBar("返回", onBack) }
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
-            state = listState,
-            contentPadding = PaddingValues(
-                top = padding.calculateTopPadding() + 8.dp,
-                bottom = padding.calculateBottomPadding() + 84.dp
-            )
-        ) {
-            item { SmallTitle(text = "聊天语音") }
-            item {
-                SettingsCard {
-                    var enabled by remember { mutableStateOf(VoiceCountdownSettings.enabled(context)) }
-                    SwitchRow(enabled, "语音播放倒计时", "在会话标题后显示剩余秒数，停止时还原") { next ->
-                        if (VoiceCountdownSettings.setEnabled(context, next)) {
-                            enabled = next
-                            com.aeonlab.toolkit.hooks.items.voicecountdown.VoiceCountdownRuntime.notifySettingsChanged()
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ChatMenuLayoutMiuixPage(
-    context: Context,
-    provider: FeatureSettingsProvider,
-    onBack: () -> Unit
-) {
-    val sp = remember { AeonLabStorage.preferences(context, ChatMenuLayoutSettings.PREFS_NAME) }
-    val listState = rememberLazyListState()
-    val scrollBehavior = MiuixScrollBehavior()
-
-    PageScaffold(
-        title = provider.title(),
-        largeTitle = provider.title(),
-        scrollBehavior = scrollBehavior,
-        bottomBar = { BottomActionBar("返回", onBack) }
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
-            state = listState,
-            contentPadding = PaddingValues(
-                top = padding.calculateTopPadding() + 8.dp,
-                bottom = padding.calculateBottomPadding() + 84.dp
-            )
-        ) {
-            item { SmallTitle(text = "聊天菜单") }
-            item {
-                SettingsCard {
-                    SwitchRow(sp, ChatMenuLayoutSettings.KEY_ENABLE, "长按菜单布局", "重新打开菜单后生效", false)
-                    InsetDivider()
-                    var rows by remember { mutableStateOf(ChatMenuLayoutSettings.rows(sp).toString()) }
-                    NumberInputRow("可见行数", "1～6，有效值自动保存", rows) { raw ->
-                        rows = raw
-                        raw.toIntOrNull()?.takeIf { it in 1..6 }?.let { sp.edit().putInt(ChatMenuLayoutSettings.KEY_ROWS, it).apply() }
-                    }
-                    InsetDivider()
-                    var columns by remember { mutableStateOf(ChatMenuLayoutSettings.columns(sp).toString()) }
-                    NumberInputRow("每行项目", "2～9，有效值自动保存", columns) { raw ->
-                        columns = raw
-                        raw.toIntOrNull()?.takeIf { it in 2..9 }?.let { sp.edit().putInt(ChatMenuLayoutSettings.KEY_COLUMNS, it).apply() }
-                    }
-                    InsetDivider()
-                    var scale by remember { mutableStateOf(ChatMenuLayoutSettings.scale(sp).toString()) }
-                    NumberInputRow("缩放百分比", "50～150，有效值自动保存", scale) { raw ->
-                        scale = raw
-                        raw.toIntOrNull()?.takeIf { it in 50..150 }?.let { sp.edit().putInt(ChatMenuLayoutSettings.KEY_SCALE, it).apply() }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun VideoToVoiceMiuixPage(
-    context: Context,
-    provider: FeatureSettingsProvider,
-    onBack: () -> Unit
-) {
-    val sp = remember { AeonLabStorage.preferences(context, VideoToVoiceSettings.PREFS_NAME) }
-    val listState = rememberLazyListState()
-    val scrollBehavior = MiuixScrollBehavior()
-
-    PageScaffold(
-        title = provider.title(),
-        largeTitle = provider.title(),
-        scrollBehavior = scrollBehavior,
-        bottomBar = { BottomActionBar("返回", onBack) }
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
-            state = listState,
-            contentPadding = PaddingValues(
-                top = padding.calculateTopPadding() + 8.dp,
-                bottom = padding.calculateBottomPadding() + 84.dp
-            )
-        ) {
-            item { SmallTitle(text = "聊天语音") }
-            item {
-                SettingsCard {
-                    SwitchRow(sp, VideoToVoiceSettings.KEY_ENABLE, "聊天视频转语音", "长按视频进入裁剪和分割页，未下载时会使用网络，选择收件人后手动发送", false)
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun VoicePreviewMiuixPage(
     context: Context,
     provider: FeatureSettingsProvider,
@@ -23842,25 +23702,24 @@ private object AudioTransformSettingsPage {
     val handler = remember { Handler(Looper.getMainLooper()) }
     val mainListState = rememberLazyListState()
     var route by remember { mutableStateOf<AudioTransformRoute>(AudioTransformRoute.Main) }
-    val chatInput = remember { ChatVideoInput.take(context) }
     var mode by remember {
         mutableStateOf(
-            if (chatInput != null) AudioTransformSettings.MODE_AUDIO_TO_SILK_SEND else sp.getInt(
+            sp.getInt(
                 AudioTransformSettings.KEY_MODE,
                 AudioTransformSettings.DEFAULT_MODE
             )
         )
     }
-    var inputPath by rememberSaveable { mutableStateOf(chatInput.orEmpty()) }
-    var inputName by rememberSaveable { mutableStateOf(chatInput?.let { "聊天视频" }.orEmpty()) }
+    var inputPath by rememberSaveable { mutableStateOf("") }
+    var inputName by rememberSaveable { mutableStateOf("") }
     var selectedTalker by rememberSaveable {
         mutableStateOf(
-            if (chatInput != null) "" else sp.getString(AudioTransformSettings.KEY_LAST_TALKER, "").orEmpty()
+            sp.getString(AudioTransformSettings.KEY_LAST_TALKER, "").orEmpty()
         )
     }
     var splitEnabled by remember {
         mutableStateOf(
-            chatInput != null || sp.getBoolean(
+            sp.getBoolean(
                 AudioTransformSettings.KEY_SPLIT_ENABLED,
                 AudioTransformSettings.DEFAULT_SPLIT_ENABLED
             )
