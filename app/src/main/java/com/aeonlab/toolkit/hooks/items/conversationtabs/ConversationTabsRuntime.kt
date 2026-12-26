@@ -85,6 +85,7 @@ internal object ConversationTabsRuntime {
         var pinnedBottom: Int? = null,
         var settleUntil: Long = 0L,
         var officialLift: Int = 0,
+        var headerExitUntil: Long = 0L,
         val headerClips: MutableMap<View, Pair<Rect?, Rect>> = WeakHashMap(),
         val shiftedRows: MutableMap<View, RowShift> = WeakHashMap(),
         var tailBase: Int = 0,
@@ -352,8 +353,8 @@ internal object ConversationTabsRuntime {
     private class RowShift(val base: Float, var applied: Float)
     // 首行上移后原生下拉提示可能露在标签带下方。仅裁掉页头与会话重叠的部分，
     // 不改变测量、触摸、列表或壁纸坐标。面板打开、页头复用时归还原裁剪。
-    private fun clipOfficialHeaders(host: Host, list: android.widget.ListView?, first: Int, end: Int) {
-        val active = list != null && first in 1 until end && host.officialLift > 0
+    private fun clipOfficialHeaders(host: Host, list: android.widget.ListView?, first: Int, end: Int, exitTop: Int? = null) {
+        val active = list != null && first in 1 until end && (exitTop != null || host.officialLift > 0)
         val clips = host.headerClips
         if (clips.isNotEmpty()) {
             val iterator = clips.entries.iterator()
@@ -365,7 +366,7 @@ internal object ConversationTabsRuntime {
             }
         }
         if (!active || list == null) return
-        val target = (list.getChildAt(first) ?: return).top - host.officialLift
+        val target = exitTop ?: ((list.getChildAt(first) ?: return).top - host.officialLift)
         for (index in 0 until first) {
             val view = list.getChildAt(index) ?: continue
             val limit = kotlin.math.floor(target - view.top - view.translationY).toInt()
@@ -387,8 +388,27 @@ internal object ConversationTabsRuntime {
             }
         }
     }
+    // 切换先还原行；数据刷新前的旧页头不能早一帧露出来。
+    private fun beginHeaderExit(host: Host, now: Long) {
+        if (host.headerClips.isEmpty()) return
+        host.headerExitUntil = now + 1600L
+        shiftRows(host, null, 0, keepHeaders = true)
+        host.root.postDelayed({
+            if (host.headerExitUntil == now + 1600L) host.root.invalidate()
+        }, 1600L)
+    }
+    private fun finishHeaderExit(host: Host, list: android.widget.ListView?, target: Int, now: Long) {
+        if (host.headerExitUntil == 0L) return
+        if (list != null && now < host.headerExitUntil && !list.isPressed && list.firstVisiblePosition == 0) {
+            // 依实际页头边界动态释放，不等待固定延时；兼容刷新时替换页头。
+            clipOfficialHeaders(host, list, list.headerViewsCount, list.childCount, target)
+            if (host.headerClips.isNotEmpty()) return
+        }
+        host.headerExitUntil = 0L
+        clipOfficialHeaders(host, null, 0, 0)
+    }
     // 只平移会话行。页头、列表的窗口矩形、背景和原生滚动坐标不动。
-    private fun shiftRows(host: Host, list: android.widget.ListView?, lift: Int) {
+    private fun shiftRows(host: Host, list: android.widget.ListView?, lift: Int, keepHeaders: Boolean = false) {
         val first = if (list == null || lift <= 0) 0 else list.headerViewsCount
         val end = if (list == null || lift <= 0 || list.firstVisiblePosition != 0) 0
             else minOf(list.childCount, list.count - list.footerViewsCount)
@@ -403,7 +423,10 @@ internal object ConversationTabsRuntime {
             }
         }
         host.officialLift = if (first < end) lift else 0
-        clipOfficialHeaders(host, list, first, end)
+        if (!keepHeaders) {
+            host.headerExitUntil = 0L
+            clipOfficialHeaders(host, list, first, end)
+        }
         if (list == null) return
         for (index in first until end) {
             val row = list.getChildAt(index) ?: continue
@@ -549,6 +572,7 @@ internal object ConversationTabsRuntime {
         if (host.appliedTranslationY != list.translationY) host.baseTranslationY = list.translationY
         val officialList = if (visibleScene && list is android.widget.ListView &&
             config.tabs.any { it.id == selectedId && it.kind == ConversationTabKind.OFFICIAL }) list else null
+        if (miniPanelOpen) finishHeaderExit(host, null, 0, 0L)
         if (officialList == null && host.officialLift != 0) shiftRows(host, null, 0)
         val translation = host.baseTranslationY - if (miniPanelOpen) stripHeight.toFloat() else 0f
         if (list.translationY != translation) list.translationY = translation
@@ -569,6 +593,7 @@ internal object ConversationTabsRuntime {
         host.appliedTopMargin = current
         host.appliedBottomMargin = currentBottom
         if (!visibleScene) {
+            finishHeaderExit(host, null, 0, 0L)
             releaseBar(host)
             host.strip.visibility = View.INVISIBLE
             restoreHeaderTitle(host)
@@ -622,7 +647,10 @@ internal object ConversationTabsRuntime {
             shiftRows(host, officialList, lift)
         }
         val clipTop = rawTop.coerceIn(0, list.height)
-        if (officialList == null) alignFirstRow(host, list, clipTop)
+        if (officialList == null) {
+            if (host.headerExitUntil != 0L) finishHeaderExit(host, list as? android.widget.ListView, clipTop, android.os.SystemClock.uptimeMillis())
+            alignFirstRow(host, list, clipTop)
+        }
         val original = host.baseClip
         val clip = Rect(original?.left ?: 0, maxOf(original?.top ?: 0, clipTop),
             original?.right ?: list.width, original?.bottom ?: list.height)
@@ -807,6 +835,8 @@ internal object ConversationTabsRuntime {
         val official = config.tabs.any { it.id == id && it.kind == ConversationTabKind.OFFICIAL }
         val leaving = config.tabs.any { it.id == selectedId && it.kind == ConversationTabKind.OFFICIAL }
         liveHosts().forEach { host ->
+            if (leaving && !official && host.officialLift != 0) beginHeaderExit(host, android.os.SystemClock.uptimeMillis())
+            else if (host.headerExitUntil != 0L) finishHeaderExit(host, null, 0, 0L)
             if (host.officialLift != 0) restoreListTranslation(host)
             restoreTail(host)
             if (official || leaving || host.pinnedBottom != null) {

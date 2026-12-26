@@ -76,6 +76,30 @@ private fun MainUI.expectBelowTitle(message: String) {
 }
 
 fun main() {
+    scenario("official to private keeps header clipped until layout catches up") {
+        val owner = ready()
+        val list = android.widget.ListView().apply {
+            headerViewsCount = 1; count = 2
+            repeat(2) { addView(View(), ViewGroup.LayoutParams(400, 150)) }
+        }
+        val header = list.getChildAt(0); val row = list.getChildAt(1)
+        fun leave() {
+            header.layout(top = 200, height = 391); row.layout(top = 591, height = 150)
+            ConversationTabsRuntime.shiftTest(owner, list, 303)
+            ConversationTabsRuntime.startExitTest(owner)
+        }
+        leave()
+        expect(row.translationY == 0f && header.clipBounds?.bottom == 88, "no flash before refresh")
+        repeat(5) { ConversationTabsRuntime.exitFrameTest(owner, list, 110L + it * 16L) }
+        expect(header.clipBounds?.bottom == 88, "stale frames still clipped")
+        header.layout(top = -103, height = 391)
+        ConversationTabsRuntime.exitFrameTest(owner, list, 200L)
+        expect(header.clipBounds == null, "native alignment releases immediately")
+        leave(); ConversationTabsRuntime.exitFrameTest(owner, null, 120L)
+        expect(header.clipBounds == null, "panel interrupts exit")
+        leave(); ConversationTabsRuntime.exitFrameTest(owner, list, 1700L)
+        expect(header.clipBounds == null, "bounded fallback")
+    }
     scenario("official header overlap clips only until native panel or tab resumes") {
         val owner = ready()
         val list = android.widget.ListView().apply {
