@@ -142,16 +142,21 @@ private class VoicePreviewRuntime(
         // 同一菜单可能经多层创建回调；空 tag 的外层回调不能清掉内层绑定。
         var candidate: View? = view
         var message: Any? = null
-        for (depth in 0..3) {
+        for (depth in 0..5) {
             val current = candidate ?: break
-            if (current is android.widget.AdapterView<*>) break
+            if (current is android.widget.AdapterView<*> || current.javaClass.name.contains("RecyclerView")) break
             message = resolveNativeMessage(current.tag)
             if (message != null) break
             candidate = current.parent as? View
         }
-        val native = message ?: return
-        if (!isVoiceMessage(native)) return
-        val item = addMenuItem(menu, view) ?: return
+        val native = message ?: run {
+            traceMiss("no_message")
+            return
+        }
+        val type = readNumber(native, "getType", "field_type", "type")?.toInt()
+        if (type == null) { traceMiss("no_type"); return }
+        if (!WeChatMessageTypes.isVoice(type)) return
+        val item = addMenuItem(menu, view) ?: run { traceMiss("add_failed"); return }
         clearMenuMessageBinding()
         val binding = MenuMessageBinding(messageId(native), native)
         if (binding.msgId <= 0L) return
@@ -170,6 +175,7 @@ private class VoicePreviewRuntime(
             java.lang.Boolean.TYPE -> param.setResult(true)
         }
         if (activity == null || binding == null) {
+            traceMiss(if (activity == null) "no_activity" else "binding_lost")
             toast(activity, "语音消息不可用")
             return
         }
@@ -183,12 +189,14 @@ private class VoicePreviewRuntime(
     private fun showPreview(activity: Activity, message: Any) {
         val snapshot = SelectedMessageSnapshot.fromNative(message)
         if (snapshot == null || !WeChatMessageTypes.isVoice(snapshot.type)) {
+            traceMiss("snapshot_invalid")
             toast(activity, "语音文件不存在或尚未下载")
             return
         }
         val source = File(snapshot.voicePath)
         if (!source.isFile) {
-            toast(activity, "语音文件不存在或尚未下载")
+            traceMiss("file_missing")
+            toast(activity, "未找到本地语音，请先在聊天中播放后再试")
             return
         }
 
@@ -261,9 +269,12 @@ private class VoicePreviewRuntime(
         }
     }
 
-    private fun isVoiceMessage(message: Any): Boolean {
-        val type = readNumber(message, "getType", "field_type", "type")?.toInt() ?: return false
-        return WeChatMessageTypes.isVoice(type)
+    private val lastMiss = ConcurrentHashMap<String, Long>()
+    private fun traceMiss(stage: String) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - (lastMiss[stage] ?: -30000L) < 30000L) return
+        lastMiss[stage] = now
+        logger("VoicePreview stage=$stage", null)
     }
 
     private fun resolveNativeMessage(source: Any?): Any? {

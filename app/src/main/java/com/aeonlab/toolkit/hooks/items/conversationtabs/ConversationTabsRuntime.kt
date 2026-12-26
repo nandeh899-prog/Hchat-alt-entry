@@ -82,6 +82,8 @@ internal object ConversationTabsRuntime {
         val actionBarId: Int,
         var actionBar: View? = null,
         var pinnedBottom: Int? = null,
+        var barAppliedY: Float? = null,
+        var barBaseY: Float = 0f,
         var pinnedWidth: Int = 0,
         var pinnedHeight: Int = 0,
         var pinnedBarHeight: Int = 0,
@@ -298,6 +300,7 @@ internal object ConversationTabsRuntime {
             observeGeometry(host)
         } else {
             stopObservingGeometry(host)
+            host.pinnedBottom = null
             restoreListGeometry(host)
             host.strip.visibility = View.GONE
         }
@@ -322,6 +325,7 @@ internal object ConversationTabsRuntime {
     }
 
     private fun stopObservingGeometry(host: Host) {
+        releaseBar(host)
         host.observer?.takeIf { it.isAlive }?.let { observer ->
             host.layoutListener?.let(observer::removeOnGlobalLayoutListener)
             host.drawListener?.let(observer::removeOnPreDrawListener)
@@ -331,6 +335,11 @@ internal object ConversationTabsRuntime {
         host.drawListener = null
     }
 
+    private fun releaseBar(host: Host) {
+        val bar = host.actionBar
+        if (bar != null && host.barAppliedY == bar.translationY) bar.translationY = host.barBaseY
+        host.barAppliedY = null
+    }
     private fun updateGeometry(host: Host): Boolean {
         if (!host.enabled || host.strip.parent !== host.fixedParent) return true
         if (host.dirty) {
@@ -354,6 +363,7 @@ internal object ConversationTabsRuntime {
             }
             if (host.actionBar?.isAttachedToWindow != true ||
                 host.actionBar?.rootView !== host.root.rootView) {
+                releaseBar(host)
                 host.actionBar = host.root.rootView.findViewById(host.actionBarId)
             }
             // 真机视图树里重复标题位于列表页头 wk 下的 cg7；列表内另有多个无关 cg7。
@@ -366,7 +376,7 @@ internal object ConversationTabsRuntime {
             }
         }
         val actionBar = host.actionBar
-        val list = host.list ?: return true
+        val list = host.list ?: run { releaseBar(host); return true }
         // 当前 APK 的 onLayout 使用 k() 输出 isHeaderOpen；节点 isShown 不代表面板已展开。
         val miniPanelOpen = try {
             if (host.panelStateFailed) true else host.panelStateMethod?.invoke(list) == true
@@ -413,6 +423,7 @@ internal object ConversationTabsRuntime {
         host.appliedTopMargin = current
         host.appliedBottomMargin = currentBottom
         if (!visibleScene) {
+            releaseBar(host)
             host.strip.visibility = View.INVISIBLE
             restoreHeaderTitle(host)
             restoreListClip(host)
@@ -424,8 +435,16 @@ internal object ConversationTabsRuntime {
         // 仍按当前父容器坐标换算；旋转、窗口尺寸或标题高度改变时解除固定。
         if (host.pinnedWidth != host.root.rootView.width || host.pinnedHeight != host.root.rootView.height ||
             host.pinnedBarHeight != actionBar.height) host.pinnedBottom = null
+        // 窗口坐标已包含上帧补偿；先扣除本模块偏移，再对原生底边做一次校正。
+        val y = actionBar.translationY
+        if (host.barAppliedY != y) host.barBaseY = y
         val bottom = host.titleLocation[1] + actionBar.height
-        val visibleTop = minOf(bottom, host.pinnedBottom ?: bottom) - host.parentLocation[1]
+        val nativeBottom = bottom - (y - host.barBaseY).toInt()
+        val targetBottom = minOf(nativeBottom, host.pinnedBottom ?: nativeBottom)
+        val corrected = host.barBaseY + (targetBottom - nativeBottom)
+        if (corrected != y) actionBar.translationY = corrected
+        host.barAppliedY = if (targetBottom == nativeBottom) null else corrected
+        val visibleTop = targetBottom - host.parentLocation[1]
         val top = visibleTop + host.fixedParent.scrollY
         // Property translation follows the native pull-down without requesting another layout.
         if (host.strip.y != top.toFloat()) host.strip.y = top.toFloat()
@@ -598,7 +617,10 @@ internal object ConversationTabsRuntime {
         if (id == selectedId || config.tabs.none { it.id == id }) return
         val official = config.tabs.any { it.id == id && it.kind == ConversationTabKind.OFFICIAL }
         liveHosts().forEach { host ->
-            if (!official) host.pinnedBottom = null
+            if (!official) {
+                releaseBar(host)
+                host.pinnedBottom = null
+            }
             else host.actionBar?.takeIf { it.isShown && it.height > 0 }?.let { bar ->
                 bar.getLocationInWindow(host.titleLocation)
                 host.pinnedBottom = host.titleLocation[1] + bar.height
