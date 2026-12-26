@@ -22,6 +22,11 @@ open class View(val context: Context = Context()) {
     var tag: Any? = null
     private val keyedTags = mutableMapOf<Int, Any>()
     var id = 0
+    var isClickable = false
+    var isEnabled = true
+    var contentDescription: CharSequence? = null
+    var nativeClick: (() -> Unit)? = null
+    fun hasOnClickListeners() = nativeClick != null
     var overScrollMode = 0
     var width = 1240
     var clipBounds: Rect? = null

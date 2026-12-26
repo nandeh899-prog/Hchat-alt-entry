@@ -81,6 +81,8 @@ internal object ConversationTabsRuntime {
         var baseBottomMargin: Int? = null,
         var appliedBottomMargin: Int? = null,
         val actionBarId: Int,
+        val moreButtonId: Int = 0,
+        var moreButton: View? = null,
         var actionBar: View? = null,
         var pinnedBottom: Int? = null,
         var settleUntil: Long = 0L,
@@ -245,6 +247,7 @@ internal object ConversationTabsRuntime {
         fixedParent.addView(strip, stripParams)
         strip.bringToFront()
         val host = Host(root, fixedParent, strip, row, actionBarId = actionBarId,
+            moreButtonId = root.resources.getIdentifier("jga", "id", "com.tencent.mm"),
             countHeaderId = root.resources.getIdentifier("wk", "id", "com.tencent.mm"),
             headerTitleId = root.resources.getIdentifier("text1", "id", "android"))
         strip.setTag(HOST_TAG_ID, host)
@@ -495,6 +498,16 @@ internal object ConversationTabsRuntime {
             list.setSelectionFromTop(first, target - list.paddingTop)
         }
     }
+    // 8.0.49 短列表落定后标题栏仍显示，但原生更多按钮的 clickable 被清除。
+    // 仅恢复仍有原生监听器的按钮，不安装替代菜单或代理触摸。
+    private fun repairOfficialMore(bar: View, button: View?, lift: Int, pressed: Boolean) {
+        if (lift <= 0 || pressed || button == null || button.isClickable || !button.isEnabled ||
+            !button.isShown || button.rootView !== bar.rootView ||
+            button.contentDescription?.toString() != "更多功能按钮" || !button.hasOnClickListeners()) return
+        var parent = button.parent
+        while (parent is View && parent !== bar) parent = parent.parent
+        if (parent === bar) button.isClickable = true
+    }
     private fun releaseBar(host: Host) {
         val bar = host.actionBar
         if (bar != null && host.barAppliedY == bar.translationY) bar.translationY = host.barBaseY
@@ -524,7 +537,11 @@ internal object ConversationTabsRuntime {
             if (host.actionBar?.isAttachedToWindow != true ||
                 host.actionBar?.rootView !== host.root.rootView) {
                 releaseBar(host)
+                host.moreButton = null
                 host.actionBar = host.root.rootView.findViewById(host.actionBarId)
+            }
+            if (host.moreButtonId != 0 && host.moreButton?.isAttachedToWindow != true) {
+                host.moreButton = host.actionBar?.findViewById<View>(host.moreButtonId)
             }
             // 真机视图树里重复标题位于列表页头 wk 下的 cg7；列表内另有多个无关 cg7。
             val nextTitle = if (host.countHeaderId != 0 && host.headerTitleId != 0)
@@ -645,6 +662,7 @@ internal object ConversationTabsRuntime {
                 if (host.traceGeometry) HLog.e("$TAG officialLift=$lift target=$rawTop")
             }
             shiftRows(host, officialList, lift)
+            repairOfficialMore(actionBar, host.moreButton, host.officialLift, officialList.isPressed)
         }
         val clipTop = rawTop.coerceIn(0, list.height)
         if (officialList == null) {

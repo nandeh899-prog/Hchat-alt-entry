@@ -76,6 +76,22 @@ private fun MainUI.expectBelowTitle(message: String) {
 }
 
 fun main() {
+    scenario("official plus restores delayed clickable loss without replacing listener") {
+        val bar = FrameLayout(); val group = FrameLayout(); val plus = View()
+        bar.addView(group, ViewGroup.LayoutParams(298,149)); group.addView(plus, ViewGroup.LayoutParams(149,149))
+        bar.dispatchAttachedToWindow()
+        plus.contentDescription = "更多功能按钮"
+        fun frame(lift: Int = 303, pressed: Boolean = false) = ConversationTabsRuntime.moreTest(bar, plus, lift, pressed)
+        frame(); expect(!plus.isClickable, "no synthetic menu")
+        val listener: () -> Unit = {}; plus.nativeClick = listener
+        frame(0); frame(303, true); expect(!plus.isClickable, "no offset or active gesture")
+        plus.isEnabled = false; frame(); expect(!plus.isClickable, "respect disabled state")
+        plus.isEnabled = true; plus.contentDescription = "搜索"; frame(); expect(!plus.isClickable, "ignore search")
+        plus.contentDescription = "更多功能按钮"; plus.isClickable = true
+        repeat(120) { if (it == 100) plus.isClickable = false; frame() }
+        expect(plus.isClickable && plus.nativeClick === listener, "native plus restored")
+        group.removeView(plus); plus.isClickable = false; frame(); expect(!plus.isClickable, "detached button ignored")
+    }
     scenario("official to private keeps header clipped until layout catches up") {
         val owner = ready()
         val list = android.widget.ListView().apply {
