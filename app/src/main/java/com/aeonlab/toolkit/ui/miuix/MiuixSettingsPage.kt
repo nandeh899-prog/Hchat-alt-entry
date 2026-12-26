@@ -506,6 +506,8 @@ import com.aeonlab.toolkit.hooks.items.aeonlabextra.SkipWebRiskSettingsProvider
 import com.aeonlab.toolkit.hooks.items.aeonlabextra.AeonLabExtraSettings
 import com.aeonlab.toolkit.hooks.items.voicecountdown.VoiceCountdownFeature
 import com.aeonlab.toolkit.hooks.items.voicecountdown.VoiceCountdownSettings
+import com.aeonlab.toolkit.hooks.items.articleads.RemoveArticleAdsFeature
+import com.aeonlab.toolkit.hooks.items.subscribe.RemoveSubscribeAdsFeature
 import com.aeonlab.toolkit.hooks.items.chatmenulayout.ChatMenuLayoutFeature
 import com.aeonlab.toolkit.hooks.items.chatmenulayout.ChatMenuLayoutSettings
 import com.aeonlab.toolkit.hooks.items.videotovoice.VideoToVoiceFeature
@@ -2708,6 +2710,8 @@ private object AeonLabConfigBackup {
         MessageTextColorSettings.PREFS_NAME,
         HideChatAvatarSettings.PREFS_NAME,
         VoiceCountdownSettings.PREFS_NAME,
+        com.aeonlab.toolkit.preferences.ConfigStore.featurePrefsName(RemoveArticleAdsFeature.ID),
+        com.aeonlab.toolkit.preferences.ConfigStore.featurePrefsName(RemoveSubscribeAdsFeature.ID),
         ChatMenuLayoutSettings.PREFS_NAME,
         VideoToVoiceSettings.PREFS_NAME,
         HideChatMenuSettings.PREFS_NAME,
@@ -3231,6 +3235,8 @@ private fun practicalFeatureGroups(
                 QuickGroupChatLabelFeature.ID,
                 QuickMomentsFeature.ID,
                 QuickTerminateFeature.ID,
+                RemoveArticleAdsFeature.ID,
+                RemoveSubscribeAdsFeature.ID,
                 ChatMenuLayoutFeature.ID,
                 HideChatMenuFeature.ID
             )
@@ -4548,6 +4554,8 @@ internal fun FeatureSettingsPage(
         TextVoiceFeature.ID -> TextVoiceMiuixPage(context, provider, onBack)
         FakeVoiceDurationFeature.ID -> FakeVoiceDurationMiuixPage(context, provider, onBack)
         VoiceCountdownFeature.ID -> VoiceCountdownMiuixPage(context, provider, onBack)
+        RemoveArticleAdsFeature.ID -> ArticleFilterPage(context, provider, onBack)
+        RemoveSubscribeAdsFeature.ID -> ArticleFilterPage(context, provider, onBack)
         ChatMenuLayoutFeature.ID -> ChatMenuLayoutMiuixPage(context, provider, onBack)
         VideoToVoiceFeature.ID -> VideoToVoiceMiuixPage(context, provider, onBack)
         VoicePreviewFeature.ID -> VoicePreviewMiuixPage(context, provider, onBack)
@@ -12324,6 +12332,16 @@ private fun AutoReplyFriendPage(
                             ActionRow("选择标签", autoReplyLabelSummary(selectedLabelNames), onSelectLabels!!)
                         }
                         InsetDivider()
+                        SwitchRow(sp, keys.remarkCustomText + "_empty", "仅备注为空时写入", "读取不到联系人时也跳过", false)
+                        InsetDivider()
+                        var delayText by remember(keys.remarkCustomText) { mutableStateOf(sp.getString(keys.remarkCustomText + "_delay", "0").orEmpty()) }
+                        InputRow("备注延迟（秒）", "0～60，0 为立即写入", delayText) { value ->
+                            if (value.isEmpty() || (value.toIntOrNull() ?: -1) in 0..60) {
+                                delayText = value
+                                sp.edit().putString(keys.remarkCustomText + "_delay", value.ifEmpty { "0" }).apply()
+                            }
+                        }
+                        InsetDivider()
                         SwitchRow(sp, keys.remarkNewFriendEnable, "自动备注新加好友", "备注里加入“新加好友”", false)
                         InsetDivider()
                         SwitchRow(sp, keys.remarkNicknameSuffixEnable, "加昵称后面", "备注格式为微信昵称 + 备注内容", false)
@@ -12342,6 +12360,8 @@ private fun AutoReplyFriendPage(
                             sp.edit().putBoolean(keys.remarkCustomEnable, it).apply()
                         }
                         if (remarkCustomEnabled) {
+                            InsetDivider()
+                            SwitchRow(sp, keys.remarkCustomText + "_template", "解析备注模板", "例如 {nickname}-{date:yyMMdd}，含昵称时不重复添加前缀", false)
                             InsetDivider()
                             InputRow("备注自定义文本", "例如 渠道A", remarkCustomText) { remarkCustomText = it }
                         }
@@ -16613,6 +16633,45 @@ private fun FakeVoiceDurationMiuixPage(
     }
 }
 
+@Composable
+private fun ArticleFilterPage(
+    context: Context,
+    provider: FeatureSettingsProvider,
+    onBack: () -> Unit
+) {
+    val listState = rememberLazyListState()
+    val scrollBehavior = MiuixScrollBehavior()
+
+    PageScaffold(
+        title = provider.title(),
+        largeTitle = provider.title(),
+        scrollBehavior = scrollBehavior,
+        bottomBar = { BottomActionBar("返回", onBack) }
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
+            state = listState,
+            contentPadding = PaddingValues(
+                top = padding.calculateTopPadding() + 8.dp,
+                bottom = padding.calculateBottomPadding() + 84.dp
+            )
+        ) {
+            item { SmallTitle(text = "仅支持微信 8.0.80") }
+            item {
+                SettingsCard {
+                    if (RemoveSubscribeAdsFeature.isSupportedVersion(context)) {
+                        val prefs = remember(context, provider) {
+                            com.aeonlab.toolkit.preferences.ConfigStore(context).getFeaturePrefs(provider.featureId())
+                        }
+                        SwitchRow(prefs, "enabled", provider.title(), "重新打开页面后生效", false)
+                    } else {
+                        SmallTitle(text = "当前微信版本不适用，未启用过滤")
+                    }
+                }
+            }
+        }
+    }
+}
 @Composable
 private fun VoiceCountdownMiuixPage(
     context: Context,

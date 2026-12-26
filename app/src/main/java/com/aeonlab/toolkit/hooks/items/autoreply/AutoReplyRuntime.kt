@@ -2299,29 +2299,38 @@ object AutoReplyRuntime {
 
     private fun applyFriendRemark(settings: AutoReplySettings, wxid: String, keys: FriendAutomationKeys) {
         if (wxid.isBlank()) return
+        val delay = settings.getString(keys.remarkCustomText + "_delay", "0").toLongOrNull()?.coerceIn(0, 60) ?: 0L
+        if (delay == 0L) return writeFriendRemark(settings, wxid, keys)
+        val account = WeChatApis.contact().account()?.selfWxId().orEmpty()
+        if (account.isBlank()) return
+        val enabledKey = if (keys == autoAcceptAutomationKeys) AutoReplySettings.KEY_AUTO_ACCEPT_ENABLE else AutoReplySettings.KEY_GREET_ACCEPTED_ENABLE
+        scheduler.schedule({
+            executor.execute {
+                runCatching {
+                    if (settings.getBoolean(enabledKey, false) && WeChatApis.contact().account()?.selfWxId() == account) {
+                        writeFriendRemark(settings, wxid, keys)
+                    }
+                }.onFailure { HLog.e("$TAG 延迟备注失败", it) }
+            }
+        }, delay, TimeUnit.SECONDS)
+    }
+    private fun writeFriendRemark(settings: AutoReplySettings, wxid: String, keys: FriendAutomationKeys) {
         val parts = mutableListOf<String>()
-        if (settings.getBoolean(keys.remarkNewFriendEnable, false)) {
-            parts += "新加好友"
-        }
+        if (settings.getBoolean(keys.remarkNewFriendEnable, false)) parts += "新加好友"
         if (settings.getBoolean(keys.remarkDateEnable, false)) {
             parts += formatDate(settings.getString(keys.remarkDateFormat, "yyMMdd"), "yyMMdd")
         }
-        if (settings.getBoolean(keys.remarkCustomEnable, false)) {
-            settings.getString(keys.remarkCustomText, "").trim()
-                .takeIf { it.isNotBlank() }
-                ?.let { parts += it }
-        }
-        if (parts.isEmpty()) return
+        val custom = if (settings.getBoolean(keys.remarkCustomEnable, false)) settings.getString(keys.remarkCustomText, "").trim() else ""
+        if (parts.isEmpty() && custom.isBlank()) return
         val contacts = WeChatApis.contact().contacts() ?: return
-        val suffix = parts.joinToString("")
-        val nickname = contacts.getContact(wxid)?.let { contact ->
-            contact.nickname.ifBlank { contact.displayName() }.ifBlank { wxid }
-        } ?: wxid
-        val remark = if (settings.getBoolean(keys.remarkNicknameSuffixEnable, false)) {
-            nickname + suffix
-        } else {
-            suffix
-        }
+        val contact = contacts.getContact(wxid)
+        if (settings.getBoolean(keys.remarkCustomText + "_empty", false) && (contact == null || !contact.remarkName.isNullOrBlank())) return
+        val nickname = contact?.let { it.nickname.ifBlank { it.displayName() }.ifBlank { wxid } } ?: wxid
+        val template = settings.getBoolean(keys.remarkCustomText + "_template", false)
+        if (custom.isNotBlank()) parts += if (template) FriendRemarkFormat.render(custom, nickname, ::formatDate) else custom
+        val prefix = settings.getBoolean(keys.remarkNicknameSuffixEnable, false) && !(template && custom.contains("{nickname}"))
+        val remark = (if (prefix) nickname else "") + parts.joinToString("")
+        if (remark.isBlank()) return
         runCatching { contacts.modifyContactRemark(wxid, remark) }
             .onFailure { HLog.e("$TAG 修改好友备注失败: ${it.message}", it) }
     }
