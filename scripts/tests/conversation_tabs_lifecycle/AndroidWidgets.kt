@@ -35,3 +35,15 @@ open class RelativeLayout(context: Context = Context()) : ViewGroup(context) {
 }
 
 class TextView(context: Context = Context()) : View(context)
+
+class ListView : ViewGroup() {
+    var headerViewsCount = 0
+    var firstVisiblePosition = 0
+    var count = 0
+    var isPressed = false
+    var isInLayout = false
+    var paddingTop = 0
+    var selection: Pair<Int, Int>? = null
+    fun postOnAnimation(task: Runnable) = task.run()
+    fun setSelectionFromTop(index: Int, offset: Int) { selection = index to offset }
+}

@@ -25,6 +25,10 @@ import java.util.concurrent.atomic.AtomicLong
 // Configuration I/O and tab contents are fixtures. Lifecycle, attachment, measurement,
 // positioning, observer cleanup, and margin restoration are extracted verbatim.
 internal object ConversationTabsRuntime {
+    private enum class ConversationTabKind { OFFICIAL }
+    private data class Tab(val id: String, val kind: ConversationTabKind)
+    private val config = object { val tabs = emptyList<Tab>() }
+    private val selectedId = ""
     // PRODUCTION_CONSTANTS
     private val main = MainQueueFixture()
     private val worker = WorkerQueueFixture()
