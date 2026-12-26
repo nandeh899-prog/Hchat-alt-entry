@@ -90,6 +90,7 @@ import com.aeonlab.toolkit.hooks.items.textvoice.TextVoiceFeature
 import com.aeonlab.toolkit.hooks.items.typingreport.TypingReportBlockFeature
 import com.aeonlab.toolkit.hooks.items.voiceforward.VoiceForwardFeature
 import com.aeonlab.toolkit.hooks.items.aeonlabextra.AeonLabExtraFeature
+import com.aeonlab.toolkit.hooks.items.stepmodify.StepModifyFeature
 import com.aeonlab.toolkit.hooks.items.voicecountdown.VoiceCountdownFeature
 import com.aeonlab.toolkit.hooks.items.articleads.RemoveArticleAdsFeature
 import com.aeonlab.toolkit.hooks.items.subscribe.RemoveSubscribeAdsFeature
@@ -186,6 +187,7 @@ object FeatureRegistry {
             .register(RemoveMomentsAdsFeature())
             .register(EditMessageFeature())
             .register(EmojiSaveFeature())
+            .register(StepModifyFeature())
             .register(VoiceCountdownFeature())
             .register(RemoveArticleAdsFeature())
             .register(RemoveSubscribeAdsFeature())

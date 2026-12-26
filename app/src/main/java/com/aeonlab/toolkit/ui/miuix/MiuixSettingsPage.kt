@@ -504,6 +504,8 @@ import com.aeonlab.toolkit.hooks.items.aeonlabextra.MessageDetailsSettingsProvid
 import com.aeonlab.toolkit.hooks.items.aeonlabextra.RedPacketDetailsSettingsProvider
 import com.aeonlab.toolkit.hooks.items.aeonlabextra.SkipWebRiskSettingsProvider
 import com.aeonlab.toolkit.hooks.items.aeonlabextra.AeonLabExtraSettings
+import com.aeonlab.toolkit.hooks.items.stepmodify.StepModifyFeature
+import com.aeonlab.toolkit.hooks.items.stepmodify.StepModifySettings
 import com.aeonlab.toolkit.hooks.items.voicecountdown.VoiceCountdownFeature
 import com.aeonlab.toolkit.hooks.items.voicecountdown.VoiceCountdownSettings
 import com.aeonlab.toolkit.hooks.items.articleads.RemoveArticleAdsFeature
@@ -2709,6 +2711,7 @@ private object AeonLabConfigBackup {
         MessageBubbleSettings.PREFS_NAME,
         MessageTextColorSettings.PREFS_NAME,
         HideChatAvatarSettings.PREFS_NAME,
+        StepModifySettings.PREFS_NAME,
         VoiceCountdownSettings.PREFS_NAME,
         com.aeonlab.toolkit.preferences.ConfigStore.featurePrefsName(RemoveArticleAdsFeature.ID),
         com.aeonlab.toolkit.preferences.ConfigStore.featurePrefsName(RemoveSubscribeAdsFeature.ID),
@@ -3166,6 +3169,7 @@ private fun practicalFeatureGroups(
                 AudioTransformFeature.ID,
                 TextVoiceFeature.ID,
                 FakeVoiceDurationFeature.ID,
+                StepModifyFeature.ID,
                 VoiceCountdownFeature.ID,
                 VideoToVoiceFeature.ID,
                 VoicePreviewFeature.ID,
@@ -4553,6 +4557,7 @@ internal fun FeatureSettingsPage(
         AudioTransformFeature.ID -> AudioTransformSettingsPage(context, provider, onBack)
         TextVoiceFeature.ID -> TextVoiceMiuixPage(context, provider, onBack)
         FakeVoiceDurationFeature.ID -> FakeVoiceDurationMiuixPage(context, provider, onBack)
+        StepModifyFeature.ID -> StepModifyMiuixPage(context, provider, onBack)
         VoiceCountdownFeature.ID -> VoiceCountdownMiuixPage(context, provider, onBack)
         RemoveArticleAdsFeature.ID -> ArticleFilterPage(context, provider, onBack)
         RemoveSubscribeAdsFeature.ID -> ArticleFilterPage(context, provider, onBack)
@@ -16672,6 +16677,129 @@ private fun ArticleFilterPage(
         }
     }
 }
+@Composable
+internal fun StepModifyMiuixPage(
+    context: Context,
+    provider: FeatureSettingsProvider,
+    onBack: () -> Unit
+) {
+    val sp = remember(context) { StepModifySettings.preferences(context) }
+    var stepsText by remember { mutableStateOf(StepModifySettings.steps(context).toString()) }
+    var rangeEnabled by remember { mutableStateOf(StepModifySettings.randomRange(context)) }
+    var minText by remember { mutableStateOf(StepModifySettings.minSteps(context).toString()) }
+    var maxText by remember { mutableStateOf(StepModifySettings.maxSteps(context).toString()) }
+    val scrollBehavior = MiuixScrollBehavior()
+    PageScaffold(
+        title = provider.title(),
+        largeTitle = provider.title(),
+        scrollBehavior = scrollBehavior,
+        bottomBar = { BottomActionBar("返回", onBack) }
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
+            contentPadding = PaddingValues(
+                top = padding.calculateTopPadding() + 8.dp,
+                bottom = padding.calculateBottomPadding() + 84.dp
+            )
+        ) {
+            item { SmallTitle(text = "目标步数") }
+            item {
+                SettingsCard {
+                    SwitchRow(
+                        checked = rangeEnabled,
+                        title = "区间随机",
+                        summary = "每次上报在最小值和最大值之间随机取步数",
+                    ) { checked ->
+                        rangeEnabled = checked
+                        sp.edit().putBoolean(StepModifySettings.KEY_RANDOM_RANGE, checked).apply()
+                    }
+                    if (rangeEnabled) {
+                        NumberInputRow(
+                            title = "最小步数",
+                            summary = "范围 " + StepModifySettings.MIN_STEPS + " - " + StepModifySettings.MAX_STEPS,
+                            value = minText
+                        ) { raw ->
+                            val text = raw.filter { it.isDigit() }.take(5)
+                            minText = text
+                            val value = (text.toIntOrNull() ?: StepModifySettings.DEFAULT_MIN_STEPS)
+                                .coerceIn(StepModifySettings.MIN_STEPS, StepModifySettings.MAX_STEPS)
+                            sp.edit().putInt(StepModifySettings.KEY_MIN_STEPS, value).apply()
+                        }
+                        NumberInputRow(
+                            title = "最大步数",
+                            summary = "需大于最小步数",
+                            value = maxText
+                        ) { raw ->
+                            val text = raw.filter { it.isDigit() }.take(5)
+                            maxText = text
+                            val value = (text.toIntOrNull() ?: StepModifySettings.DEFAULT_MAX_STEPS)
+                                .coerceIn(StepModifySettings.MIN_STEPS, StepModifySettings.MAX_STEPS)
+                            sp.edit().putInt(StepModifySettings.KEY_MAX_STEPS, value).apply()
+                        }
+                    } else {
+                        NumberInputRow(
+                            title = "固定步数",
+                            summary = "范围 " + StepModifySettings.MIN_STEPS + " - " + StepModifySettings.MAX_STEPS,
+                            value = stepsText
+                        ) { raw ->
+                            val text = raw.filter { it.isDigit() }.take(5)
+                            stepsText = text
+                            val value = (text.toIntOrNull() ?: StepModifySettings.DEFAULT_STEPS)
+                                .coerceIn(StepModifySettings.MIN_STEPS, StepModifySettings.MAX_STEPS)
+                            sp.edit().putInt(StepModifySettings.KEY_STEPS, value).apply()
+                        }
+                    }
+                }
+            }
+            item { SmallTitle(text = "上传") }
+            item {
+                SettingsCard {
+                    SwitchRow(
+                        sp = sp,
+                        key = StepModifySettings.KEY_AUTO_DAILY,
+                        title = "每天自动上传",
+                        summary = "默认关闭。开启后重启微信生效，失败将重试或回前台补传",
+                        defaultValue = StepModifySettings.DEFAULT_AUTO_DAILY
+                    )
+                    ActionRow(
+                        title = "立即上传",
+                        summary = "按当前设置立即上报微信运动（区间模式会随机取值）"
+                    ) { uploadSteps(context) }
+                }
+            }
+            item { SmallTitle(text = "说明") }
+            item {
+                SettingsCard {
+                    ActionRow(
+                        title = "覆盖范围",
+                        summary = "上报可能影响运动排行榜，提交请求不代表服务器已接受"
+                    ) {}
+                }
+            }
+        }
+    }
+}
+
+private fun uploadSteps(context: Context) {
+    val steps = StepModifySettings.resolveSteps(context)
+    Thread {
+        val ok = runCatching {
+            WeChatApis.messages()?.uploadDeviceStep(steps.toLong()) == true
+        }.getOrDefault(false)
+        if (ok) {
+            val sp = StepModifySettings.preferences(context)
+            sp.edit().putString(StepModifySettings.KEY_LAST_UPLOAD_DATE, StepModifySettings.todayKey()).apply()
+        }
+        Handler(Looper.getMainLooper()).post {
+            Toast.makeText(
+                context,
+                if (ok) "已提交步数请求：" + steps else "步数上传失败，请确认微信版本与 API 可用",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }.start()
+}
+
 @Composable
 private fun VoiceCountdownMiuixPage(
     context: Context,
