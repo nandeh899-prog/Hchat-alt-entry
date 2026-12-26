@@ -33,35 +33,21 @@ internal object VoiceCountdownModel {
             bytes.size >= 6 && String(bytes, 0, 6, Charsets.US_ASCII) == "#!AMR\n" -> 6
             else -> return null
         }
-        // AMR-NB 每个帧头低 4 位为模式，帧长（含帧头）固定表。
-        val frameSizes = intArrayOf(12, 13, 15, 17, 19, 20, 26, 31)
+        // 3GPP 存储帧长度，包含单字节帧头。不能用 NB 表解释 WB。
+        val frameSizes = if (headerLength == 9)
+            intArrayOf(18,24,33,37,41,47,51,59,61,6,0,0,0,0,1,1)
+        else intArrayOf(13,14,16,18,20,21,27,32,6,7,6,6,0,0,0,1)
         var index = headerLength
         var frames = 0
-        while (index + 1 <= bytes.size) {
-            val mode = (bytes[index].toInt() ushr 3) and 0x0F
-            if (mode >= frameSizes.size) break
-            val size = frameSizes[mode]
-            if (index + size > bytes.size) break
+        while (index < bytes.size) {
+            val header = bytes[index].toInt() and 255
+            if ((header and 0x83) != 0) return null
+            val size = frameSizes[header ushr 3]
+            if (size == 0 || index + size > bytes.size || ++frames > 3000) return null
             index += size
-            frames++
-            if (frames > MAX_AMR_FRAMES) break
         }
-        if (frames <= 0) return null
-        return frames * 20
+        return (frames * 20).takeIf { it > 0 }
     }
-
-    private const val MAX_AMR_FRAMES = 3000
-
-    /**
-     * 文件头/解码器都拿不到时长时的兜底估算：AMR-NB 语音平均约 1.6KB/秒。
-     * 只用于让倒计时可用，精度有限（日志会标记 estimate）。
-     */
-    fun estimatedAmrDurationMillis(sizeBytes: Long): Int? {
-        if (sizeBytes < 100L || sizeBytes > 200_000L) return null
-        val millis = (sizeBytes * 1000L / 1600L).toInt().coerceIn(1000, MAX_VOICE_DURATION_MS)
-        return millis
-    }
-
     /** 倒计时文案：剩余 0 秒时显示 0″，其余向上取整，避免出现比实际少的错觉。 */
     /** 会话标题与 contact displayName 的匹配：微信标题常只显示备注，displayName 可能带 "(昵称)" 后缀。 */
     fun titleMatches(title: String?, expected: String?): Boolean {
@@ -78,7 +64,7 @@ internal object VoiceCountdownModel {
 
     /** 会话标题上显示的剩余秒数；向下取整，保证开始时与微信消息上显示的 N″ 一致。 */
     fun formatBubbleRemaining(remainingMillis: Long): String {
-        val seconds = remainingMillis.coerceAtLeast(0L) / 1000L
+        val seconds = (remainingMillis.coerceAtLeast(0L) + 999L) / 1000L
         return seconds.toString() + "″"
     }
 

@@ -15,7 +15,9 @@ internal object VoiceCountdownLocators {
         val start: Method,
         val stop: Method?,
         val pause: Method?,
-        val resume: Method?
+        val resume: Method?,
+        val alternate: Method?,
+        val completion: Method?
     )
 
     fun findVoicePlayerMembers(context: FeatureContext): VoicePlayerMembers? {
@@ -47,12 +49,26 @@ internal object VoiceCountdownLocators {
             it.parameterTypes.contentEquals(arrayOf(java.lang.Boolean.TYPE)) &&
                 it.returnType == java.lang.Boolean.TYPE && it.name != "stop"
         }
-        return VoicePlayerMembers(start, stop, pause, resume)
+        fun extra(id: String, anchor: String, accept: (Method) -> Boolean): Method? =
+            DexMethodCache.load(prefs, key, loader, id)?.takeIf(accept) ?: runCatching {
+                context.dexKitBridge().findMethod(FindMethod().apply {
+                    matcher(MethodMatcher().apply { usingEqStrings("MicroMsg.SceneVoicePlayer", anchor) })
+                }).mapNotNull { data -> runCatching { data.getMethodInstance(loader) }.getOrNull() }
+                    .filter(accept).distinct().singleOrNull()?.also { DexMethodCache.save(prefs, key, id, it) }
+            }.getOrNull()
+        val alternate = extra("alternate", START_ANCHOR) {
+            it.declaringClass == owner && it != start && isStartMethod(it)
+        }
+        val completion = extra("completion", "play sound end onCompletion") {
+            it.name == "onCompletion" && it.parameterTypes.isEmpty() && it.returnType == Void.TYPE
+        }
+        return VoicePlayerMembers(start, stop, pause, resume, alternate, completion)
     }
 
     private fun isStartMethod(method: Method): Boolean {
         val types = method.parameterTypes
-        return types.size == 4 &&
+        return method.returnType == java.lang.Boolean.TYPE &&
+            (types.size == 4 || (types.size == 5 && types[4] == Integer.TYPE)) &&
             types[0] == String::class.java &&
             types[1] == java.lang.Boolean.TYPE &&
             types[2] == java.lang.Boolean.TYPE &&

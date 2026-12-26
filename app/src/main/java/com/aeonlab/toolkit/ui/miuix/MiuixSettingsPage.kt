@@ -1306,7 +1306,7 @@ object MiuixSettingsPage {
                                     context = activity,
                                     provider = targetPage.provider,
                                     onBack = {
-                                        popDetail()
+                                        if (detailBackStack.size > 1) popDetail() else closePage()
                                     },
                                     onOpenScriptPluginAgent = {
                                         openDetail(DetailPage.ScriptPluginAgent(targetPage))
@@ -23768,12 +23768,14 @@ private object AudioTransformSettingsPage {
     var clipStartMillis by rememberSaveable { mutableStateOf(0L) }
     var clipEndMillis by rememberSaveable { mutableStateOf(0L) }
     val splitCancellation = remember { AtomicBoolean(false) }
+    val chatPageOpen = remember { AtomicBoolean(chatInput != null) }
     val splitWorker = remember { AtomicReference<Thread?>(null) }
     var running by remember { mutableStateOf(false) }
     var resultText by remember { mutableStateOf("") }
 
     DisposableEffect(Unit) {
         onDispose {
+            chatPageOpen.set(false)
             splitCancellation.set(true)
             splitWorker.getAndSet(null)?.interrupt()
         }
@@ -23829,6 +23831,7 @@ private object AudioTransformSettingsPage {
         running = true
         resultText = if (shouldSplit) "正在准备切割" else "正在发送到 $talkerLabel"
         val worker = Thread({
+            var sendCompleted = false
             var sentCount = 0
             var totalCount = 0
             val message = try {
@@ -23836,6 +23839,7 @@ private object AudioTransformSettingsPage {
                     val ok = runCatching {
                         WeChatApis.media()?.voices()?.send(talker, sourcePath) == true
                     }.getOrDefault(false)
+                    sendCompleted = ok
                     if (ok) "已发送到 $talkerLabel" else "发送失败，请稍后重试"
                 } else {
                     AudioTransformSegmenter.prepare(
@@ -23878,6 +23882,7 @@ private object AudioTransformSettingsPage {
                             }
                         }
                     }
+                    sendCompleted = totalCount > 0 && sentCount == totalCount
                     "已发送 $totalCount 段到 $talkerLabel"
                 }
             } catch (_: AudioTransformCancelledException) {
@@ -23898,6 +23903,7 @@ private object AudioTransformSettingsPage {
             handler.post {
                 running = false
                 updateResult(message, toast = true)
+                if ((sendCompleted || splitCancellation.get()) && chatPageOpen.compareAndSet(true, false)) onBack()
             }
         }, "AeonLab-AudioTransform-Send")
         if (shouldSplit) splitWorker.set(worker)

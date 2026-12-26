@@ -542,6 +542,17 @@ private class HomeTextColorRuntime(
             CACHE_LAYOUT_INFLATER_FACTORY
         )?.takeIf(::isLayoutInflaterFactoryMethod)?.let { return it }
         DexMethodCache.clear(methodPrefs, runtimeKey, CACHE_LAYOUT_INFLATER_FACTORY)
+        // 3240 基础包已核对；其他版本仍走原有搜索。
+        val host = context.hostContext()
+        if (runCatching { host.packageManager.getPackageInfo(host.packageName, 0).versionCode }.getOrNull() == 3240) {
+            runCatching {
+                val factory = KavaReflector.loadClass("com.tencent.mm.ui.pd", context.hostClassLoader()) ?: return@runCatching null
+                KavaReflector.declaredMethods(factory).singleOrNull(::isLayoutInflaterFactoryMethod)
+            }.getOrNull()?.let {
+                DexMethodCache.save(methodPrefs, runtimeKey, CACHE_LAYOUT_INFLATER_FACTORY, it)
+                return it
+            }
+        }
         if (!allowDexSearch) return null
 
         val candidates = runCatching {

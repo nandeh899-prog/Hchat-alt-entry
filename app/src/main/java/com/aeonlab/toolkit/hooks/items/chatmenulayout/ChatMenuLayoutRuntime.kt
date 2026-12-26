@@ -117,6 +117,7 @@ internal class ChatMenuLayoutRuntime(
             if (rowIndex > 0) finalRows.addView(makeDivider(root, dividerSource, dividerHeight))
             val rowView = LinearLayout(root.context).apply {
                 orientation = LinearLayout.HORIZONTAL
+                if (columnCount > 5) weightSum = columnCount.toFloat()
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
@@ -124,8 +125,15 @@ internal class ChatMenuLayoutRuntime(
             }
             for (column in 0 until columnCount) {
                 if (index >= items.size) break
+                val cell = items[index++]
+                if (columnCount > 5) {
+                    val cap = (2 * density * 5 / columnCount).toInt()
+                    cell.minimumWidth = 0
+                    cell.setPaddingRelative(minOf(cell.paddingStart, cap), cell.paddingTop,
+                        minOf(cell.paddingEnd, cap), cell.paddingBottom)
+                }
                 rowView.addView(
-                    items[index++],
+                    cell,
                     LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 )
             }

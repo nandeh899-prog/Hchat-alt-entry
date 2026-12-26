@@ -135,15 +135,25 @@ private class VoicePreviewRuntime(
     }
 
     private fun addPreviewMenu(param: XC_MethodHook.MethodHookParam) {
-        clearMenuMessageBinding()
-        if (!enabled()) return
+        if (!enabled()) { clearMenuMessageBinding(); return }
         val args = param.args ?: return
         val menu = args.getOrNull(0) ?: return
         val view = args.getOrNull(1) as? View ?: return
-        val message = resolveNativeMessage(view.tag) ?: return
-        if (!isVoiceMessage(message)) return
+        // 同一菜单可能经多层创建回调；空 tag 的外层回调不能清掉内层绑定。
+        var candidate: View? = view
+        var message: Any? = null
+        for (depth in 0..3) {
+            val current = candidate ?: break
+            if (current is android.widget.AdapterView<*>) break
+            message = resolveNativeMessage(current.tag)
+            if (message != null) break
+            candidate = current.parent as? View
+        }
+        val native = message ?: return
+        if (!isVoiceMessage(native)) return
         val item = addMenuItem(menu, view) ?: return
-        val binding = MenuMessageBinding(messageId(message), message)
+        clearMenuMessageBinding()
+        val binding = MenuMessageBinding(messageId(native), native)
         if (binding.msgId <= 0L) return
         messagesByMenuItem[item] = binding
         messagesByMenuGroup[item.groupId] = binding
@@ -155,6 +165,10 @@ private class VoicePreviewRuntime(
         if (item.itemId != MENU_ITEM_ID) return
         val activity = WeChatApis.currentActivity()?.currentActivity()
         val binding = consumeMenuMessageBinding(item)
+        when ((param.method as? Method)?.returnType) {
+            Void.TYPE -> param.setResult(null)
+            java.lang.Boolean.TYPE -> param.setResult(true)
+        }
         if (activity == null || binding == null) {
             toast(activity, "语音消息不可用")
             return

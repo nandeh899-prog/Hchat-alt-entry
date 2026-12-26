@@ -189,6 +189,7 @@ private class CustomFriendAvatarRuntime(
                 val wxid = param.getObjectExtra(ORIGINAL_GROUP_WXID) as? String
                     ?: param.args.getOrNull(1) as? String
                     ?: return
+                bindConversationAvatar(image, wxid)
                 if (!avatarScopeEnabled(wxid, AvatarSurfaceClassifier.forView(image))) {
                     return
                 }
@@ -213,6 +214,7 @@ private class CustomFriendAvatarRuntime(
                     ?: return
                 if (wxid.isNotBlank()) {
                     drawableWxids[param.thisObject] = wxid
+                    bindConversationAvatar(param.args.getOrNull(0) as? ImageView, wxid)
                     drawableSurfaces[param.thisObject] = AvatarSurfaceClassifier.forObject(param.args.getOrNull(0))
                     drawableRadiusFactors[param.thisObject] = effectiveRadiusFactor(param.args, 2, 5)
                 }
@@ -233,6 +235,7 @@ private class CustomFriendAvatarRuntime(
                         ?: return
                     if (wxid.isNotBlank()) {
                         drawableWxids[target] = wxid
+                        bindConversationAvatar(param.args.getOrNull(1) as? ImageView, wxid)
                         drawableSurfaces[target] = AvatarSurfaceClassifier.forObject(param.args.getOrNull(1))
                         drawableRadiusFactors[target] = effectiveRadiusFactor(param.args, 3, 6)
                     }
@@ -266,6 +269,7 @@ private class CustomFriendAvatarRuntime(
 
     fun destroy() {
         ConversationMenuExtensionRegistry.unregister(conversationMenuExtension)
+        avatarTargets.clear()
         drawableWxids.clear()
         drawableSurfaces.clear()
         drawableRadiusFactors.clear()
@@ -309,12 +313,33 @@ private class CustomFriendAvatarRuntime(
                 if (clicked.itemId != CONVERSATION_MENU_ID) return
                 val target = conversationBindings.remove(clicked) ?: return
                 val activity = target.activity.get() ?: return
-                param.result = null
+                param.setResult(null)
                 showAvatarActions(activity, target.wxid)
             }
         })
     }
 
+    private val avatarTargets = WeakHashMap<ImageView, String>()
+    private fun bindConversationAvatar(image: ImageView?, wxid: String) {
+        if (image == null || android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) return
+        avatarTargets[image] = wxid
+        if (image.isLongClickable || !CustomFriendAvatarSettings.conversationMenuEnabled(context.hostContext())) return
+        image.post {
+            if (image.isLongClickable || !image.isAttachedToWindow || avatarTargets[image] != wxid ||
+                AvatarSurfaceClassifier.forView(image) != AvatarSurface.CONVERSATION) return@post
+            image.setOnLongClickListener { clicked ->
+                val target = avatarTargets[clicked as? ImageView ?: return@setOnLongClickListener false]
+                    ?: return@setOnLongClickListener false
+                if (!CustomFriendAvatarSettings.enabled(context.hostContext()) ||
+                    !CustomFriendAvatarSettings.conversationMenuEnabled(context.hostContext()) ||
+                    AvatarSurfaceClassifier.forView(clicked) != AvatarSurface.CONVERSATION || !isAvatarTarget(target))
+                    return@setOnLongClickListener false
+                val activity = resolveActivity(clicked) ?: return@setOnLongClickListener false
+                showAvatarActions(activity, target)
+                true
+            }
+        }
+    }
     private fun showAvatarActions(activity: Activity?, wxid: String) {
         if (activity == null || !CustomFriendAvatarSettings.enabled(context.hostContext())) return
         val hasAvatar = CustomFriendAvatarStore.hasAvatar(context.hostContext(), wxid)

@@ -81,6 +81,10 @@ internal object ConversationTabsRuntime {
         var appliedBottomMargin: Int? = null,
         val actionBarId: Int,
         var actionBar: View? = null,
+        var pinnedBottom: Int? = null,
+        var pinnedWidth: Int = 0,
+        var pinnedHeight: Int = 0,
+        var pinnedBarHeight: Int = 0,
         val titleLocation: IntArray = IntArray(2),
         val parentLocation: IntArray = IntArray(2),
         val countHeaderId: Int,
@@ -416,7 +420,12 @@ internal object ConversationTabsRuntime {
         }
         actionBar.getLocationInWindow(host.titleLocation)
         host.fixedParent.getLocationInWindow(host.parentLocation)
-        val visibleTop = host.titleLocation[1] + actionBar.height - host.parentLocation[1]
+        // 短列表切换后父容器可能发生位移。保留点击前标题底边的窗口坐标，
+        // 仍按当前父容器坐标换算；旋转、窗口尺寸或标题高度改变时解除固定。
+        if (host.pinnedWidth != host.root.rootView.width || host.pinnedHeight != host.root.rootView.height ||
+            host.pinnedBarHeight != actionBar.height) host.pinnedBottom = null
+        val bottom = host.titleLocation[1] + actionBar.height
+        val visibleTop = minOf(bottom, host.pinnedBottom ?: bottom) - host.parentLocation[1]
         val top = visibleTop + host.fixedParent.scrollY
         // Property translation follows the native pull-down without requesting another layout.
         if (host.strip.y != top.toFloat()) host.strip.y = top.toFloat()
@@ -587,6 +596,18 @@ internal object ConversationTabsRuntime {
 
     private fun select(id: String) {
         if (id == selectedId || config.tabs.none { it.id == id }) return
+        val official = config.tabs.any { it.id == id && it.kind == ConversationTabKind.OFFICIAL }
+        liveHosts().forEach { host ->
+            if (!official) host.pinnedBottom = null
+            else host.actionBar?.takeIf { it.isShown && it.height > 0 }?.let { bar ->
+                bar.getLocationInWindow(host.titleLocation)
+                host.pinnedBottom = host.titleLocation[1] + bar.height
+                host.pinnedWidth = host.root.rootView.width
+                host.pinnedHeight = host.root.rootView.height
+                host.pinnedBarHeight = bar.height
+            }
+            host.dirty = true
+        }
         selectedId = id
         publish()
         liveHosts().forEach(::highlight)

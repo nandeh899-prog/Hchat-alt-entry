@@ -32,7 +32,8 @@ import java.util.concurrent.ConcurrentHashMap
 class VoiceCountdownRuntime(private val context: FeatureContext) {
     @Volatile private var destroyed = false
     @Volatile private var installed = false
-    @Volatile private var activeSource: String? = null
+    private data class Session(val source: String, val origin: Long, val pausedAt: Long? = null)
+    private var session: Session? = null
 
     private val main = Handler(Looper.getMainLooper())
     private val hooked = Collections.newSetFromMap(ConcurrentHashMap<Member, Boolean>())
@@ -61,6 +62,11 @@ class VoiceCountdownRuntime(private val context: FeatureContext) {
             return false
         }
         val start = hook(members.start) { param -> onPlayStart(param) }
+        val alternate = members.alternate?.let { hook(it) { param -> onPlayStart(param) } } == true
+        members.completion?.let { method ->
+            // 连播可能在原回调内启动下一条，因此在进入回调前结束上一条。
+            hook(method, before = true) { onPlayStop("complete") }
+        }
         val stop = members.stop?.let { hook(it) { onPlayStop("stop") } } ?: false
         val pause = members.pause?.let { method ->
             hook(method) { param ->
@@ -74,7 +80,7 @@ class VoiceCountdownRuntime(private val context: FeatureContext) {
                 if (result != false) onPlayResume()
             }
         } ?: false
-        installed = start
+        installed = start || alternate
         return installed
     }
 
@@ -85,14 +91,16 @@ class VoiceCountdownRuntime(private val context: FeatureContext) {
         restoreTitle()
     }
 
-    private fun hook(member: Member, onAfter: (MethodHookParam) -> Unit): Boolean {
+    private fun hook(member: Member, before: Boolean = false, onAfter: (MethodHookParam) -> Unit): Boolean {
         if (member is java.lang.reflect.Method &&
             (Modifier.isAbstract(member.modifiers) || member.declaringClass.isInterface)
         ) return false
         if (!hooked.add(member)) return true
         return runCatching {
             HookRegistry.get().hook(member, object : XC_MethodHook() {
-                override fun afterHookedMethod(param: MethodHookParam) {
+                override fun beforeHookedMethod(param: MethodHookParam) { if (before) dispatchEvent(param) }
+                override fun afterHookedMethod(param: MethodHookParam) { if (!before) dispatchEvent(param) }
+                private fun dispatchEvent(param: MethodHookParam) {
                     runCatching { onAfter(param) }.onFailure {
                         HLog.e(TAG + " 回调异常: " + (it.message ?: ""), it)
                     }
@@ -113,45 +121,47 @@ class VoiceCountdownRuntime(private val context: FeatureContext) {
         val args = param.args ?: return
         val raw = args.getOrNull(0) as? String ?: return
         if (raw.isBlank()) return
-        activeSource = raw
-        // 时长解析可能要读 DB / 解码文件头，放到后台线程，避免卡聊天页。
-        val token = raw
-        Thread({
-            val duration = resolveDuration(raw)
-            main.post {
-                if (destroyed || activeSource != token) return@post
-                if (duration <= 0) {
-                    return@post
-                }
-                bindTitle(duration)
-                startTicker(duration)
-            }
-        }, "Hchat-VoiceCountdown").apply { isDaemon = true }.start()
+        val event = Session(raw, SystemClock.elapsedRealtime())
+        main.post { if (!destroyed && VoiceCountdownSettings.enabled(context.hostContext())) begin(event) }
     }
-
-    private fun onPlayStop(reason: String) {
-        if (activeSource == null) return
-        activeSource = null
+    private fun begin(event: Session) {
         restoreTitle()
-    }
-
-    private fun onPlayResume() {
-        val source = activeSource ?: return
+        session = event
         Thread({
-            val duration = resolveDuration(source)
+            val duration = resolveDuration(event.source)
             main.post {
-                if (destroyed || activeSource != source || duration <= 0) return@post
-                bindTitle(duration)
-                startTicker(duration)
+                if (destroyed || session !== event) return@post
+                val left = VoiceCountdownModel.remainingMillis(SystemClock.elapsedRealtime() - event.origin, duration)
+                if (left <= 0L) { session = null; return@post }
+                bindTitle(left.toInt())
+                startTicker(duration, event)
             }
-        }, "Hchat-VoiceCountdown").apply { isDaemon = true }.start()
+        }, "AeonLab-VoiceCountdown").apply { isDaemon = true }.start()
     }
-
+    private fun onPlayStop(reason: String) {
+        val at = SystemClock.elapsedRealtime()
+        main.post {
+            val old = session
+            session = if (reason == "pause" && old != null) old.copy(pausedAt = old.pausedAt ?: at) else null
+            restoreTitle()
+        }
+    }
+    private fun onPlayResume() {
+        val at = SystemClock.elapsedRealtime()
+        main.post {
+            val old = session ?: return@post
+            val pause = old.pausedAt ?: return@post
+            if (!destroyed) begin(Session(old.source, old.origin + (at - pause)))
+        }
+    }
     private fun resolveDuration(fileName: String): Int {
         val baseName = runCatching { File(fileName).name }.getOrNull().orEmpty()
         val candidates = buildList {
             add(fileName)
             if (baseName.isNotBlank() && baseName != fileName) add(baseName)
+            for (prefix in listOf("msg_amr_", "msg_")) {
+                if (baseName.startsWith(prefix)) baseName.removePrefix(prefix).substringBeforeLast(".").takeIf { it.isNotBlank() }?.let(::add)
+            }
             if (baseName.startsWith("msg_amr_")) add(baseName.removePrefix("msg_amr_"))
             if (baseName.startsWith("msg_")) add(baseName.removePrefix("msg_"))
             baseName.substringBeforeLast('.').takeIf { it.isNotBlank() }?.let(::add)
@@ -198,19 +208,14 @@ class VoiceCountdownRuntime(private val context: FeatureContext) {
         if (mediaDuration != null && mediaDuration in MIN_DURATION_MS..VoiceCountdownModel.MAX_VOICE_DURATION_MS) {
             return mediaDuration
         }
-        val estimated = VoiceCountdownModel.estimatedAmrDurationMillis(file.length())
-        if (estimated != null) {
-            return estimated
-        }
-        return 0
+        return 0 // SILK 等可变码率文件不能按文件大小推算时长。
     }
-
-    private fun startTicker(durationMs: Int) {
+    private fun startTicker(durationMs: Int, event: Session) {
         stopTicker()
-        val startedAt = SystemClock.elapsedRealtime()
+        val startedAt = event.origin
         val runnable = object : Runnable {
             override fun run() {
-                if (destroyed || activeSource == null) return
+                if (destroyed || session !== event) return
                 val elapsed = SystemClock.elapsedRealtime() - startedAt
                 val remaining = VoiceCountdownModel.remainingMillis(elapsed, durationMs)
                 updateTitle(remaining)
@@ -232,20 +237,18 @@ class VoiceCountdownRuntime(private val context: FeatureContext) {
 
     /** 找到当前聊天标题（昵称），把剩余秒数追加在后面。 */
     private fun bindTitle(durationMs: Int) {
-        main.post {
-            val activity = findCurrentActivity()
-            if (activity == null || activity.isFinishing || activity.isDestroyed) {
-                return@post
-            }
-            val target = findChatTitleView(activity)
-            if (target == null) {
-                return@post
-            }
-            titleOriginalText = target.text?.toString()
-            titleView = WeakReference(target)
-            titleAppliedText = titleText(titleOriginalText, durationMs.toLong())
-            target.text = titleAppliedText
+        val activity = findCurrentActivity()
+        if (activity == null || activity.isFinishing || activity.isDestroyed) {
+            return
         }
+        val target = findChatTitleView(activity)
+        if (target == null) {
+            return
+        }
+        titleOriginalText = target.text?.toString()
+        titleView = WeakReference(target)
+        titleAppliedText = titleText(titleOriginalText, durationMs.toLong())
+        target.text = titleAppliedText
     }
 
     private fun updateTitle(remainingMs: Long) {
@@ -265,17 +268,16 @@ class VoiceCountdownRuntime(private val context: FeatureContext) {
 
     /** 停止/暂停时恢复标题原始文本，避免残留倒计时。 */
     private fun restoreTitle() {
-        main.post {
-            val view = titleView?.get()
-            val original = titleOriginalText
-            val applied = titleAppliedText
-            titleView = null
-            titleOriginalText = null
-            titleAppliedText = null
-            if (view == null || original == null) return@post
-            if (view.isAttachedToWindow && (applied == null || view.text?.toString() == applied)) {
-                view.text = original
-            }
+        stopTicker()
+        val view = titleView?.get()
+        val original = titleOriginalText
+        val applied = titleAppliedText
+        titleView = null
+        titleOriginalText = null
+        titleAppliedText = null
+        if (view == null || original == null) return
+        if (view.isAttachedToWindow && (applied == null || view.text?.toString() == applied)) {
+            view.text = original
         }
     }
 
@@ -334,8 +336,7 @@ class VoiceCountdownRuntime(private val context: FeatureContext) {
     private fun onSettingsChanged() {
         if (destroyed) return
         if (!VoiceCountdownSettings.enabled(context.hostContext())) {
-            activeSource = null
-            restoreTitle()
+            onPlayStop("disabled")
             return
         }
         if (!installed) {
