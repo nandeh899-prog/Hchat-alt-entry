@@ -2,6 +2,13 @@
     "channel": "stable",
     "versions": [
         {
+            "versionName": "5.6.0.1175-theme",
+            "versionCode": 1175,
+            "runId": 52047563546,
+            "size": 6607996,
+            "releaseNotes": "更新检测改为 GitHub Release 直链下载 APK，历史版本可直接下载，版本号升级 5.6.0。"
+        },
+        {
             "versionName": "5.5.103.1174-theme",
             "versionCode": 1174,
             "runId": 51956698077,
