@@ -306,6 +306,9 @@ import com.aeonlab.toolkit.hooks.items.hotupdate.DisableHotUpdateSettings
 import com.aeonlab.toolkit.hooks.items.hometextcolor.HomeTextColorFeature
 import com.aeonlab.toolkit.hooks.items.hometextcolor.HomeTextColorSettings
 import com.aeonlab.toolkit.hooks.items.inputhint.InputHintFeature
+import com.aeonlab.toolkit.hooks.items.emojilimit.EmojiCollectionLimitFeature
+import com.aeonlab.toolkit.hooks.items.legacychatinput.LegacyChatInputFeature
+import com.aeonlab.toolkit.hooks.items.legacychatinput.LegacyChatInputSettings
 import com.aeonlab.toolkit.hooks.items.linkparse.LinkParseFeature
 import com.aeonlab.toolkit.hooks.items.linkparse.LinkParseSettings
 import com.aeonlab.toolkit.hooks.items.inputhint.InputHintSettings
@@ -371,6 +374,7 @@ import com.aeonlab.toolkit.hooks.items.moments.MomentsKeywordBlockSettings
 import com.aeonlab.toolkit.hooks.items.moments.MomentsPostNotificationFeature
 import com.aeonlab.toolkit.hooks.items.moments.MomentsPostNotificationSettings
 import com.aeonlab.toolkit.hooks.items.moments.MomentsUploadTailFeature
+import com.aeonlab.toolkit.hooks.items.moments.MomentsUploadTailPresets
 import com.aeonlab.toolkit.hooks.items.moments.MomentsUploadTailSettings
 import com.aeonlab.toolkit.hooks.items.moments.RemoveMomentsAdsFeature
 import com.aeonlab.toolkit.hooks.items.moments.RemoveMomentsAdsSettings
@@ -2682,6 +2686,7 @@ private object AeonLabConfigBackup {
         MomentsAutoLikeSettings.PREFS_NAME,
         MomentsAutoForwardSettings.PREFS_NAME,
         MomentsAutoRefreshSettings.PREFS_NAME,
+        MomentsUploadTailSettings.PREFS_NAME,
         MomentsContactFilterSettings.PREFS_NAME,
         MomentsBottomDetailSettings.PREFS_NAME,
         MomentsPostNotificationSettings.PREFS_NAME,
@@ -2697,6 +2702,8 @@ private object AeonLabConfigBackup {
         MessageAffixSettings.PREFS_NAME,
         InputHintSettings.PREFS_NAME,
         LinkParseSettings.PREFS_NAME,
+        LegacyChatInputSettings.PREFS_NAME,
+        com.aeonlab.toolkit.preferences.ConfigStore.featurePrefsName(EmojiCollectionLimitFeature.ID),
         AutoOriginalImageSettings.PREFS_NAME,
         AutoViewOriginalSettings.PREFS_NAME,
         AtAllNotificationBlockSettings.PREFS_NAME,
@@ -3152,6 +3159,7 @@ private fun practicalFeatureGroups(
                 KeywordReplyFeature.ID,
                 MessageAffixFeature.ID,
                 LinkParseFeature.ID,
+                LegacyChatInputFeature.ID,
                 TypingReportBlockFeature.ID,
                 PatBlockFeature.ID,
                 AutoOriginalImageFeature.ID,
@@ -3163,6 +3171,7 @@ private fun practicalFeatureGroups(
                 QuoteDeleteClearFeature.ID,
                 SwipeQuoteFeature.ID,
                 EmojiSaveFeature.ID,
+                EmojiCollectionLimitFeature.ID,
                 CallMediaLimitFeature.ID,
                 CallRingtoneBlockFeature.ID
             )
@@ -4578,6 +4587,16 @@ internal fun FeatureSettingsPage(
         HomeTextColorFeature.ID -> HomeTextColorMiuixPage(context, provider, onBack)
         ChatTimeStyleFeature.ID -> ChatTimeStyleMiuixPage(context, provider, onBack)
         InputHintFeature.ID -> InputHintMiuixPage(context, provider, onBack)
+        EmojiCollectionLimitFeature.ID -> AeonLabExtraToggleMiuixPage(
+            context = context,
+            provider = provider,
+            key = EmojiCollectionLimitFeature.KEY_ENABLED,
+            defaultValue = EmojiCollectionLimitFeature.DEFAULT_ENABLED,
+            summary = "将本机收藏上限提高到 5000。仅支持微信 8.0.80（3220），云同步仍受微信限制。",
+            onBack = onBack,
+            prefsName = com.aeonlab.toolkit.preferences.ConfigStore.featurePrefsName(EmojiCollectionLimitFeature.ID)
+        )
+        LegacyChatInputFeature.ID -> LegacyChatInputMiuixPage(context, provider, onBack)
         LinkParseFeature.ID -> LinkParseMiuixPage(context, provider, onBack)
         HideChatAvatarFeature.ID -> HideChatAvatarMiuixPage(context, provider, onBack)
         CustomBottomBarFeature.ID -> CustomBottomBarMiuixPage(context, provider, onBack)
@@ -8122,6 +8141,9 @@ private fun MomentsUploadTailMiuixPage(
         )
     }
 
+    var showPresetPicker by remember { mutableStateOf(false) }
+    var presetQuery by remember { mutableStateOf("") }
+
     PageScaffold(
         title = provider.title(),
         largeTitle = provider.title(),
@@ -8151,6 +8173,14 @@ private fun MomentsUploadTailMiuixPage(
                     }
                     if (enabled) {
                         InsetDivider()
+                        ActionRow(
+                            "选择内置尾巴",
+                            MomentsUploadTailPresets.matchingPreset(sdkId, sdkAppName)?.name ?: "自定义"
+                        ) {
+                            presetQuery = ""
+                            showPresetPicker = true
+                        }
+                        InsetDivider()
                         InputRow("SDK ID", "输入第三方 SDK 标识", sdkId) {
                             sdkId = it
                             sp.edit().putString(MomentsUploadTailSettings.KEY_SDK_ID, it).apply()
@@ -8167,6 +8197,19 @@ private fun MomentsUploadTailMiuixPage(
             }
         }
     }
+
+    MomentsUploadTailPresetPicker(
+        show = showPresetPicker,
+        query = presetQuery,
+        onQueryChange = { presetQuery = it },
+        onDismiss = { showPresetPicker = false },
+        onPresetSelected = { preset ->
+            sdkId = preset.appId
+            sdkAppName = preset.name
+            MomentsUploadTailPresets.saveSelection(sp, preset)
+            showPresetPicker = false
+        }
+    )
 }
 
 @Composable
@@ -9008,9 +9051,10 @@ private fun AeonLabExtraToggleMiuixPage(
     key: String,
     defaultValue: Boolean,
     summary: String,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    prefsName: String = AeonLabExtraSettings.PREFS_NAME
 ) {
-    val sp = remember { AeonLabStorage.preferences(context, AeonLabExtraSettings.PREFS_NAME) }
+    val sp = remember(context, prefsName) { AeonLabStorage.preferences(context, prefsName) }
     val listState = rememberLazyListState()
     val scrollBehavior = MiuixScrollBehavior()
 
@@ -46499,6 +46543,46 @@ private fun LinkParseMainPage(
                         "群聊仅 @我触发",
                         "仅限制允许聊天中的其他群成员；不影响你自己和私聊",
                         false
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LegacyChatInputMiuixPage(
+    context: Context,
+    provider: FeatureSettingsProvider,
+    onBack: () -> Unit
+) {
+    val sp = remember { LegacyChatInputSettings.preferences(context) }
+    val listState = rememberLazyListState()
+    val scrollBehavior = MiuixScrollBehavior()
+
+    PageScaffold(
+        title = provider.title(),
+        largeTitle = provider.title(),
+        scrollBehavior = scrollBehavior,
+        bottomBar = { BottomActionBar("返回", onBack) }
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
+            state = listState,
+            contentPadding = PaddingValues(
+                top = padding.calculateTopPadding() + 8.dp,
+                bottom = padding.calculateBottomPadding() + 84.dp
+            )
+        ) {
+            item { SmallTitle(text = "聊天输入区") }
+            item {
+                SettingsCard {
+                    SwitchRow(
+                        sp,
+                        LegacyChatInputSettings.KEY_ENABLE,
+                        provider.title(),
+                        "使用微信 8.0.80（3220）的原生旧版输入栏配置。此项独立于输入框提示；切换后重新打开会话以重建输入区。",
+                        LegacyChatInputSettings.DEFAULT_ENABLE
                     )
                 }
             }

@@ -35,6 +35,8 @@ import com.aeonlab.toolkit.hooks.items.hidemenu.HideChatMenuFeature
 import com.aeonlab.toolkit.hooks.items.hotupdate.DisableHotUpdateFeature
 import com.aeonlab.toolkit.hooks.items.hometextcolor.HomeTextColorFeature
 import com.aeonlab.toolkit.hooks.items.inputhint.InputHintFeature
+import com.aeonlab.toolkit.hooks.items.emojilimit.EmojiCollectionLimitFeature
+import com.aeonlab.toolkit.hooks.items.legacychatinput.LegacyChatInputFeature
 import com.aeonlab.toolkit.hooks.items.linkparse.LinkParseFeature
 import com.aeonlab.toolkit.hooks.items.keepalive.WeChatKeepAliveFeature
 import com.aeonlab.toolkit.hooks.items.keywordnotify.KeywordNotificationFeature
@@ -158,6 +160,7 @@ object FeatureRegistry {
             .register(FakeVoiceDurationFeature())
             .register(ChatTimeStyleFeature())
             .register(InputHintFeature())
+            .register(LegacyChatInputFeature())
             .register(LinkParseFeature())
             .register(MessageBubbleFeature())
             .register(MessageTextColorFeature())
@@ -189,6 +192,7 @@ object FeatureRegistry {
             .register(RemoveMomentsAdsFeature())
             .register(EditMessageFeature())
             .register(EmojiSaveFeature())
+            .register(EmojiCollectionLimitFeature())
             .register(StepModifyFeature())
             .register(VoiceCountdownFeature())
             .register(RemoveArticleAdsFeature())

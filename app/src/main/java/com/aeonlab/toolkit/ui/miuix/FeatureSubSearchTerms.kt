@@ -606,6 +606,8 @@ internal fun featureSubSearchTerms(featureId: String): List<String> {
         InputHintFeature.ID -> listOf(
             "输入框提示", "聊天输入框", "默认提示", "占位文字", "发送统计", "消息数量", "文字字数"
         )
+        com.aeonlab.toolkit.hooks.items.legacychatinput.LegacyChatInputFeature.ID -> listOf("恢复旧版聊天输入框", "旧版输入栏", "聊天输入栏样式", "输入栏长按语音")
+        com.aeonlab.toolkit.hooks.items.emojilimit.EmojiCollectionLimitFeature.ID -> listOf("扩展表情收藏上限", "表情收藏", "收藏上限", "5000")
         com.aeonlab.toolkit.hooks.items.linkparse.LinkParseFeature.ID -> listOf("链接解析", "抖音", "小红书", "公开作品链接", "图集", "群聊仅@我触发")
         MessageBlockFeature.ID -> listOf(
             "屏蔽消息", "屏蔽规则", "默认规则", "私聊规则", "群聊规则", "公众号规则", "任意消息", "关键词", "正则",
@@ -693,7 +695,7 @@ internal fun featureSubSearchTerms(featureId: String): List<String> {
         MomentsBottomDetailFeature.ID -> listOf("朋友圈底部详情", "朋友圈时间", "底部时间", "自定义时间", "时间格式", "可见范围")
         MomentsPostNotificationFeature.ID -> listOf("朋友圈发布通知", "朋友圈提醒", "好友发布朋友圈", "朋友圈Toast", "通知模板")
         OriginalMomentsUploadFeature.ID -> listOf("朋友圈原图", "原图上传", "原视频", "原视频上传", "不压缩", "朋友圈图片", "朋友圈视频")
-        MomentsUploadTailFeature.ID -> listOf("朋友圈上传尾巴", "SDK ID", "SDK名称", "SDK来源", "第三方来源")
+        MomentsUploadTailFeature.ID -> listOf("朋友圈上传尾巴", "内置尾巴", "尾巴预设", "选择内置尾巴", "SDK ID", "SDK名称", "SDK来源", "第三方来源")
         SnsAntiRecallFeature.ID -> listOf(
             "朋友圈防撤回", "朋友圈评论防撤回", "评论防撤回", "已删除标签", "自定义撤回提示", "评论撤回提示", "提示开关", "三天可见", "个人主页朋友圈", "发现页朋友圈", "强制旧版个人主页朋友圈"
         )
