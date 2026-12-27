@@ -17,6 +17,15 @@ internal class LinkParseSettings(context: Context) {
         false
     )
 
+    fun mediaRules() = LinkParseMediaRules(
+        video = prefs.getBoolean(KEY_AUTO_VIDEO, true),
+        audio = prefs.getBoolean(KEY_AUTO_AUDIO, false),
+        gallery = prefs.getBoolean(KEY_AUTO_GALLERY, true),
+        manualVideo = prefs.getBoolean(KEY_MENU_VIDEO, false),
+        manualAudio = prefs.getBoolean(KEY_MENU_AUDIO, false)
+    )
+    fun permitsManual(platform: WorkLinkMatcher.Platform, action: LinkParseAction): Boolean =
+        enabled() && enabled(platform) && mediaRules().permitsManual(action)
     fun allowedTalkers(): Set<String> = runCatching {
         val array = JSONArray(prefs.getString(KEY_ALLOWED_TALKERS, "[]").orEmpty())
         buildSet {
@@ -49,6 +58,11 @@ internal class LinkParseSettings(context: Context) {
 
     companion object {
         const val PREFS_NAME = "Hchat_link_parse_config"
+        const val KEY_AUTO_VIDEO = "auto_video"
+        const val KEY_AUTO_AUDIO = "auto_audio"
+        const val KEY_AUTO_GALLERY = "auto_gallery"
+        const val KEY_MENU_VIDEO = "menu_video"
+        const val KEY_MENU_AUDIO = "menu_audio"
         const val KEY_ENABLE = "enable"
         const val KEY_DOUYIN = "douyin"
         const val KEY_XHS = "xiaohongshu"

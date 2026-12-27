@@ -608,7 +608,7 @@ internal fun featureSubSearchTerms(featureId: String): List<String> {
         )
         com.aeonlab.toolkit.hooks.items.legacychatinput.LegacyChatInputFeature.ID -> listOf("恢复旧版聊天输入框", "旧版输入栏", "聊天输入栏样式", "输入栏长按语音")
         com.aeonlab.toolkit.hooks.items.emojilimit.EmojiCollectionLimitFeature.ID -> listOf("扩展表情收藏上限", "表情收藏", "收藏上限", "5000")
-        com.aeonlab.toolkit.hooks.items.linkparse.LinkParseFeature.ID -> listOf("链接解析", "抖音", "小红书", "公开作品链接", "图集", "群聊仅@我触发")
+        com.aeonlab.toolkit.hooks.items.linkparse.LinkParseFeature.ID -> listOf("链接解析", "自动解析视频", "自动解析音频", "自动解析图集", "长按解析视频", "长按解析音频", "提取音频", "微信语音", "抖音", "小红书", "公开作品链接", "图集", "群聊仅@我触发")
         MessageBlockFeature.ID -> listOf(
             "屏蔽消息", "屏蔽规则", "默认规则", "私聊规则", "群聊规则", "公众号规则", "任意消息", "关键词", "正则",
             "艾特我", "@我", "艾特全体", "@所有人", "允许入库", "消息入库", "模板", "名单", "批量绑定", "标签好友", "未知类型"

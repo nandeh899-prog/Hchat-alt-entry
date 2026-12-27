@@ -1,6 +1,10 @@
 package com.aeonlab.toolkit.hooks.items.linkparse
 
 import android.media.MediaMetadataRetriever
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
+import com.aeonlab.toolkit.media.AudioTransformBridge
 import android.os.SystemClock
 import android.util.Log
 import com.aeonlab.toolkit.hooks.api.core.WeChatApis
@@ -33,6 +37,36 @@ internal class LinkParseRuntime(private val context: FeatureContext) {
     private val claims = MessageClaims(AeonLabStorage.preferences(host, HISTORY_PREFS))
     private val methodPrefs = DexMethodCache.prefs(host, METHOD_CACHE_PREFS)
     private val client = WorkVideoClient()
+    private val audioBridge by lazy { AudioTransformBridge() }
+    private val main = Handler(Looper.getMainLooper())
+    private val menu = LinkParseMessageMenu(context, settings, ::manual, ::notice)
+
+    fun installMenu(): Boolean = !stopped && menu.install()
+
+    private fun notice(text: String) {
+        main.post {
+            if (!stopped) Toast.makeText(host, text, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun manual(talker: String, id: Long, match: WorkLinkMatcher.Match, action: LinkParseAction) {
+        if (stopped || id <= 0L || talker.isBlank() || !settings.permitsManual(match.platform, action)) return
+        submit(talker, match, false, false, false, "manual:${action.name}:${key(talker, id)}",
+            0L, SystemClock.elapsedRealtime(), action)
+    }
+
+    private fun permitted(action: LinkParseAction, match: WorkLinkMatcher.Match, talker: String,
+                          group: Boolean, outgoing: Boolean, atMe: Boolean): Boolean {
+        if (stopped || talker.isBlank()) return false
+        return if (action == LinkParseAction.AUTO) {
+            settings.mediaRules().anyAutomatic() && settings.allows(match.platform, talker, group, outgoing, atMe)
+        } else settings.permitsManual(match.platform, action)
+    }
+
+    private fun failure(action: LinkParseAction, text: String) {
+        if (action != LinkParseAction.AUTO) notice(text)
+    }
+
     private val imageClient = WorkImageClient()
     private val pending = HashSet<String>()
     private val pendingUploads = ConcurrentHashMap<String, ConcurrentLinkedDeque<PendingUpload>>()
@@ -86,6 +120,8 @@ internal class LinkParseRuntime(private val context: FeatureContext) {
 
     fun destroy() {
         stopped = true
+        menu.destroy()
+        main.removeCallbacksAndMessages(null)
         executor.shutdownNow()
         cleaner.shutdownNow()
         synchronized(pending) { pending.clear() }
@@ -168,6 +204,7 @@ internal class LinkParseRuntime(private val context: FeatureContext) {
     }
 
     private fun handleMessage(message: WeChatMessage) {
+        if (stopped || !settings.enabled() || !settings.mediaRules().anyAutomatic()) return
         val timestamp = LinkParseMessageGate.eligibleTime(message, System.currentTimeMillis()) ?: return
         val group = message.isGroupChat()
         val outgoing = message.isOutgoing()
@@ -209,19 +246,25 @@ internal class LinkParseRuntime(private val context: FeatureContext) {
         atMe: Boolean,
         key: String?,
         expiry: Long,
-        enqueuedAt: Long
+        enqueuedAt: Long,
+        action: LinkParseAction = LinkParseAction.AUTO
     ) {
         if (key != null) synchronized(pending) {
-            if (stopped || !pending.add(key)) return
+            if (stopped) return
+            if (!pending.add(key)) {
+                failure(action, "该消息正在解析")
+                return
+            }
         }
         try {
             executor.execute {
                 try {
-                    if (!stopped && (key == null || claims.claim(key, expiry, System.currentTimeMillis()))) {
+                    if (!stopped && (action != LinkParseAction.AUTO || key == null || claims.claim(key, expiry, System.currentTimeMillis()))) {
                         val queueWaitMs = (SystemClock.elapsedRealtime() - enqueuedAt).coerceAtLeast(0L)
-                        process(talker, match, group, outgoing, atMe, enqueuedAt, queueWaitMs)
+                        process(talker, match, group, outgoing, atMe, enqueuedAt, queueWaitMs, action)
                     }
                 } catch (error: Throwable) {
+                    failure(action, "解析处理失败")
                     HLog.e("[Hchat:LinkParse] 处理异常", error)
                 } finally {
                     if (key != null) synchronized(pending) { pending.remove(key) }
@@ -229,6 +272,7 @@ internal class LinkParseRuntime(private val context: FeatureContext) {
             }
         } catch (_: RejectedExecutionException) {
             if (key != null) synchronized(pending) { pending.remove(key) }
+            failure(action, "解析队列已满，请稍后重试")
             HLog.e("[Hchat:LinkParse] 队列已满")
         }
     }
@@ -240,54 +284,115 @@ internal class LinkParseRuntime(private val context: FeatureContext) {
         outgoing: Boolean,
         atMe: Boolean,
         enqueuedAt: Long,
-        queueWaitMs: Long
+        queueWaitMs: Long,
+        action: LinkParseAction
     ) {
-        if (stopped || !settings.allows(match.platform, talker, group, outgoing, atMe)) return
+        fun allowed() = permitted(action, match, talker, group, outgoing, atMe)
+        if (!allowed()) return
         val dir = File(host.cacheDir, CACHE_DIR)
-        if ((!dir.isDirectory && !dir.mkdirs()) || !dir.canWrite()) return
+        if ((!dir.isDirectory && !dir.mkdirs()) || !dir.canWrite()) {
+            failure(action, "解析缓存目录不可用")
+            return
+        }
         cleanup(dir)
-        if ((dir.listFiles()?.sumOf { it.length().coerceAtLeast(0) } ?: 0L) > MAX_CACHE_BYTES - MAX_VIDEO_BYTES) return
-
+        if ((dir.listFiles()?.sumOf { it.length().coerceAtLeast(0) } ?: 0L) > MAX_CACHE_BYTES - MAX_VIDEO_BYTES) {
+            failure(action, "解析缓存空间不足")
+            return
+        }
         val resolveStart = SystemClock.elapsedRealtime()
         val resolved = client.resolve(match)
         val resolveMs = (SystemClock.elapsedRealtime() - resolveStart).coerceAtLeast(0L)
+        if (!allowed()) return
         if (resolved == null) {
+            failure(action, "作品解析失败")
             HLog.e("[Hchat:LinkParse] 解析失败 platform=${match.platform} queue_ms=$queueWaitMs resolve_ms=$resolveMs")
             return
         }
+        val rules = settings.mediaRules()
         when (resolved) {
-            is WorkResolution.Video -> processVideo(talker, match, group, outgoing, atMe, enqueuedAt, queueWaitMs, resolveMs, resolved.candidates, dir)
-            is WorkResolution.Gallery -> processGallery(talker, match, group, outgoing, atMe, enqueuedAt, queueWaitMs, resolveMs, resolved.images, dir)
+            is WorkResolution.Video -> {
+                if (!rules.sendVideo(action) && !rules.sendAudio(action)) return
+                processVideo(talker, match, enqueuedAt, queueWaitMs, resolveMs, resolved.candidates,
+                    dir, action, rules, ::allowed)
+            }
+            is WorkResolution.Gallery -> {
+                if (rules.sendGallery(action)) {
+                    processGallery(talker, match, group, outgoing, atMe, enqueuedAt, queueWaitMs, resolveMs, resolved.images, dir)
+                } else failure(action, "该作品是图集，没有可解析的视频音轨")
+            }
         }
     }
 
     private fun processVideo(
         talker: String,
         match: WorkLinkMatcher.Match,
-        group: Boolean,
-        outgoing: Boolean,
-        atMe: Boolean,
         enqueuedAt: Long,
         queueWaitMs: Long,
         resolveMs: Long,
         urls: List<String>,
-        dir: File
+        dir: File,
+        action: LinkParseAction,
+        rules: LinkParseMediaRules,
+        allowed: () -> Boolean
     ) {
         val target = File(dir, "video_${System.currentTimeMillis()}_${System.nanoTime()}.mp4")
+        val silk = File(dir, target.nameWithoutExtension + ".silk")
+        var submitted = false
+        fun videoAllowed() = rules.sendVideo(action) && allowed() && settings.mediaRules().sendVideo(action)
+        fun audioAllowed() = rules.sendAudio(action) && allowed() && settings.mediaRules().sendAudio(action)
+        try {
+            val downloadStart = SystemClock.elapsedRealtime()
+            var downloaded = false
+            for (url in urls) {
+                if (!videoAllowed() && !audioAllowed()) return
+                if (client.download(url, match.platform, target)) {
+                    downloaded = true
+                    break
+                }
+            }
+            val downloadMs = (SystemClock.elapsedRealtime() - downloadStart).coerceAtLeast(0L)
+            if (!downloaded || !target.isFile || target.length() !in 1L..MAX_VIDEO_BYTES) {
+                failure(action, "视频下载失败或超过大小限制")
+                HLog.e("[Hchat:LinkParse] 视频下载失败 platform=${match.platform}")
+                return
+            }
+            // Encode before upload: a video completion notification may delete the MP4 immediately.
+            val audioReady = audioAllowed() && runCatching {
+                val code = audioBridge.mp4ToSilk(target.absolutePath, silk.absolutePath, AudioTransformBridge.DEFAULT_HZ)
+                if (code != 0 || !silk.isFile || silk.length() <= 0L) {
+                    HLog.e("[Hchat:LinkParse] 音频转换失败 code=$code")
+                    false
+                } else true
+            }.onFailure { HLog.e("[Hchat:LinkParse] 音频转换异常", it) }.getOrDefault(false)
+            if (!audioReady && audioAllowed()) failure(action, "无可用音轨或音频转换失败")
+            if (videoAllowed()) {
+                submitted = submitVideo(talker, match, target, enqueuedAt, queueWaitMs, resolveMs,
+                    downloadMs, action, ::videoAllowed)
+            }
+            if (audioReady && audioAllowed()) {
+                val accepted = runCatching {
+                    WeChatApis.media()?.voices()?.send(talker, silk.absolutePath) == true
+                }.onFailure { HLog.e("[Hchat:LinkParse] 语音发送异常", it) }.getOrDefault(false)
+                if (!accepted) {
+                    HLog.e("[Hchat:LinkParse] 语音提交失败")
+                    failure(action, "语音发送失败")
+                } else if (action == LinkParseAction.AUDIO) notice("语音已提交发送")
+            }
+            if (submitted && action == LinkParseAction.VIDEO) notice("视频已提交发送")
+        } finally {
+            silk.delete()
+            if (!submitted) target.delete()
+        }
+    }
+
+    private fun submitVideo(
+        talker: String, match: WorkLinkMatcher.Match, target: File,
+        enqueuedAt: Long, queueWaitMs: Long, resolveMs: Long, downloadMs: Long,
+        action: LinkParseAction, allowed: () -> Boolean
+    ): Boolean {
         var submitted = false
         var tracked: PendingUpload? = null
         try {
-            val downloadStart = SystemClock.elapsedRealtime()
-            for (url in urls) {
-                if (!stopped && client.download(url, match.platform, target)) break
-            }
-            val downloadMs = (SystemClock.elapsedRealtime() - downloadStart).coerceAtLeast(0L)
-            if (!target.isFile) {
-                HLog.e("[Hchat:LinkParse] 下载失败 platform=${match.platform} queue_ms=$queueWaitMs resolve_ms=$resolveMs download_ms=$downloadMs")
-                return
-            }
-            if (stopped || !settings.allows(match.platform, talker, group, outgoing, atMe)) return
-
             val bytes = target.length()
             val metadata = readVideoMetadata(target)
             val rate = if (downloadMs > 0) bytes.toDouble() / 1024.0 / (downloadMs / 1000.0) else 0.0
@@ -297,10 +402,15 @@ internal class LinkParseRuntime(private val context: FeatureContext) {
                     "width=${metadata.width} height=${metadata.height} rotation=${metadata.rotation} codec=${metadata.codec} duration_ms=${metadata.durationMs}"
             )
 
-            val videos = WeChatApis.media()?.videos() ?: run { HLog.e("[Hchat:LinkParse] 发送接口不可用"); return }
+            val videos = WeChatApis.media()?.videos() ?: run {
+                failure(action, "视频发送接口不可用")
+                HLog.e("[Hchat:LinkParse] 发送接口不可用")
+                return false
+            }
             val digestStart = SystemClock.elapsedRealtime()
             val fileMd5 = md5File(target)
             val digestMs = (SystemClock.elapsedRealtime() - digestStart).coerceAtLeast(0L)
+            if (!allowed()) return false
             val taskId = nextTaskId.incrementAndGet()
             tracked = fileMd5?.let { registerUpload(talker, UploadKind.VIDEO, it, taskId, enqueuedAt, target) }
             val submitStart = SystemClock.elapsedRealtime()
@@ -312,12 +422,15 @@ internal class LinkParseRuntime(private val context: FeatureContext) {
             )
             if (!submitted) {
                 tracked?.let(::removeUpload)
+                failure(action, "视频发送失败")
                 HLog.e("[Hchat:LinkParse] 发送失败")
             }
-        } finally {
-            // Host sending is asynchronous; accepted files stay until a completion event or age cleanup.
-            if (!submitted && target.exists()) target.delete()
+        } catch (error: Throwable) {
+            if (!submitted) tracked?.let(::removeUpload)
+            HLog.e("[Hchat:LinkParse] 视频提交异常", error)
+            if (!submitted) failure(action, "视频提交异常")
         }
+        return submitted
     }
 
     private fun processGallery(
@@ -343,7 +456,7 @@ internal class LinkParseRuntime(private val context: FeatureContext) {
         try {
             val downloadStart = SystemClock.elapsedRealtime()
             for ((index, source) in sources.withIndex()) {
-                if (stopped || !settings.allows(match.platform, talker, group, outgoing, atMe)) return
+                if (stopped || !settings.mediaRules().gallery || !settings.allows(match.platform, talker, group, outgoing, atMe)) return
                 val base = File(dir, "image_${System.currentTimeMillis()}_${System.nanoTime()}_$index")
                 val downloaded = imageClient.download(source, match.platform, base) ?: run {
                     HLog.e("[Hchat:LinkParse] 图集下载失败 platform=${match.platform} index=${index + 1}")
@@ -364,12 +477,12 @@ internal class LinkParseRuntime(private val context: FeatureContext) {
                     "resolve_ms=$resolveMs download_ms=$downloadMs images=${images.size} bytes=$totalBytes " +
                     "avg_kib_s=${String.format(Locale.US, "%.1f", rate)}"
             )
-            if (stopped || !settings.allows(match.platform, talker, group, outgoing, atMe)) return
+            if (stopped || !settings.mediaRules().gallery || !settings.allows(match.platform, talker, group, outgoing, atMe)) return
             val imageApi = WeChatApis.media()?.images() ?: run { HLog.e("[Hchat:LinkParse] 图片发送接口不可用"); return }
             if (!imageApi.canSendSilently()) { HLog.e("[Hchat:LinkParse] 图片发送接口未就绪"); return }
 
             for ((index, image) in images.withIndex()) {
-                if (stopped || !settings.allows(match.platform, talker, group, outgoing, atMe)) return
+                if (stopped || !settings.mediaRules().gallery || !settings.allows(match.platform, talker, group, outgoing, atMe)) return
                 val digestStart = SystemClock.elapsedRealtime()
                 val fileMd5 = md5File(image.file)
                 val digestMs = (SystemClock.elapsedRealtime() - digestStart).coerceAtLeast(0L)

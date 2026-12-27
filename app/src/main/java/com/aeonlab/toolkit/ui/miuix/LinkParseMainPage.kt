@@ -47,14 +47,28 @@ internal fun LinkParseMainPage(
                         prefs,
                         LinkParseSettings.KEY_ENABLE,
                         "启用链接解析",
-                        "自动解析你在任意聊天发送的公开作品链接，并将媒体发回原聊天；他人仅限白名单",
+                        "自动与长按解析共用此开关及平台设置，解析结果发送到原聊天",
                         false
                     )
                     InsetDivider()
                     SwitchRow(prefs, LinkParseSettings.KEY_DOUYIN, "抖音", "识别公开作品链接", false)
                     InsetDivider()
                     SwitchRow(prefs, LinkParseSettings.KEY_XHS, "小红书", "识别公开作品链接", false)
+                }
+            }
+            item { SmallTitle(text = "自动解析规则") }
+            item {
+                SettingsCard {
+                    SwitchRow(prefs, LinkParseSettings.KEY_AUTO_VIDEO, "自动解析视频", "发送原作品视频，可与音频同时开启", true)
                     InsetDivider()
+                    SwitchRow(prefs, LinkParseSettings.KEY_AUTO_AUDIO, "自动解析音频", "将获授权的视频音轨转换为微信语音，可单独开启", false)
+                    InsetDivider()
+                    SwitchRow(prefs, LinkParseSettings.KEY_AUTO_GALLERY, "自动解析图集", "发送作品图片及动图", true)
+                }
+            }
+            item { SmallTitle(text = "自动解析范围 · 自己发送的链接不限聊天") }
+            item {
+                SettingsCard {
                     ActionRow(
                         "允许他人链接解析的聊天",
                         if (allowedTalkers.isEmpty()) "未选择" else "已选 ${allowedTalkers.size} 个聊天",
@@ -68,6 +82,14 @@ internal fun LinkParseMainPage(
                         "仅限制允许聊天中的其他群成员；不影响你自己和私聊",
                         false
                     )
+                }
+            }
+            item { SmallTitle(text = "聊天长按菜单") }
+            item {
+                SettingsCard {
+                    SwitchRow(prefs, LinkParseSettings.KEY_MENU_VIDEO, "长按解析视频", "长按作品链接，选择「解析视频」发送到原聊天", false)
+                    InsetDivider()
+                    SwitchRow(prefs, LinkParseSettings.KEY_MENU_AUDIO, "长按解析音频", "选择「解析音频」发送微信语音；手动操作不受自动规则和白名单限制", false)
                 }
             }
         }
