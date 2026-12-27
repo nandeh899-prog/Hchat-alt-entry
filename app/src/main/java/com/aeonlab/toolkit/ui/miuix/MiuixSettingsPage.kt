@@ -44205,7 +44205,7 @@ private fun AboutCard(context: Context) {
         InsetDivider()
         InfoRow(label = "现维护作者", value = "HT")
         InsetDivider()
-        InfoRow(label = "历史版本", value = "查看稳定版本与构建记录", onClick = openHistory)
+        InfoRow(label = "历史版本", value = "查看稳定版本并下载 APK", onClick = openHistory)
         if (updateError.isNotBlank()) {
             Text(updateError, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         }
@@ -44218,7 +44218,7 @@ private fun AboutCard(context: Context) {
             if (update.releaseNotes.isNotBlank()) {
                 Text(update.releaseNotes, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, fontSize = 12.sp, modifier = Modifier.padding(16.dp, 0.dp, 16.dp, 10.dp))
             }
-            ActionRow("查看新版本", "前往 GitHub Actions，下载需登录，产物可能过期") {
+            ActionRow("下载新版本", "前往 GitHub Release 直接下载 APK") {
                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse(update.downloadUrl))
                 activity?.startActivity(intent)
             }
@@ -44239,7 +44239,7 @@ private fun AboutCard(context: Context) {
                         Text("${version.versionName}（${version.versionCode}）", color = MiuixTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
                         Text(version.releaseNotes.ifBlank { "暂无更新说明" }, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                         Text(formatFileSize(version.size), color = MiuixTheme.colorScheme.onSurfaceVariantSummary, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
-                        TextButton("查看构建", onClick = {
+                        TextButton("下载 APK", onClick = {
                             activity?.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(version.downloadUrl)))
                         }, colors = ButtonDefaults.textButtonColorsPrimary())
                     }
@@ -44261,7 +44261,7 @@ private fun AboutCard(context: Context) {
                                 updatePrefs.edit().putInt(MODULE_UPDATE_IGNORED_CODE, update.versionCode).putBoolean("has_update", false).apply()
                                 showUpdateDialog = false
                             }, modifier = Modifier.weight(1f), colors = ButtonDefaults.textButtonColorsPrimary())
-                            TextButton("查看构建", onClick = {
+                            TextButton("下载 APK", onClick = {
                                 activity?.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.downloadUrl)))
                                 showUpdateDialog = false
                             }, modifier = Modifier.weight(1f), colors = ButtonDefaults.textButtonColorsPrimary())
@@ -44292,7 +44292,7 @@ private fun ModuleUpdateDialog(
                         prefs.edit().putInt(MODULE_UPDATE_IGNORED_CODE, update.versionCode).putBoolean("has_update", false).apply()
                         onDismiss()
                     }, modifier = Modifier.weight(1f), colors = ButtonDefaults.textButtonColorsPrimary())
-                    TextButton("查看构建", onClick = {
+                    TextButton("下载 APK", onClick = {
                         activity?.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.downloadUrl)))
                         onDismiss()
                     }, modifier = Modifier.weight(1f), colors = ButtonDefaults.textButtonColorsPrimary())

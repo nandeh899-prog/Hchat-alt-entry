@@ -35,7 +35,8 @@ internal object StableUpdates {
             val item = versions.getJSONObject(index)
             val run = item.getLong("runId")
             require(run > 0 && item.getInt("versionCode") > 0 && item.getString("versionName").isNotBlank())
-            item.put("apkUrl", "$REPO/actions/runs/$run")
+            val name = item.getString("versionName")
+            item.put("apkUrl", "$REPO/releases/download/v$name/Toolbox-theme-" + item.getInt("versionCode") + ".apk")
         }.distinctBy { it.getInt("versionCode") }.sortedByDescending { it.getInt("versionCode") }
     }
 }
