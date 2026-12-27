@@ -35,6 +35,7 @@ import com.aeonlab.toolkit.hooks.items.hidemenu.HideChatMenuFeature
 import com.aeonlab.toolkit.hooks.items.hotupdate.DisableHotUpdateFeature
 import com.aeonlab.toolkit.hooks.items.hometextcolor.HomeTextColorFeature
 import com.aeonlab.toolkit.hooks.items.inputhint.InputHintFeature
+import com.aeonlab.toolkit.hooks.items.linkparse.LinkParseFeature
 import com.aeonlab.toolkit.hooks.items.keepalive.WeChatKeepAliveFeature
 import com.aeonlab.toolkit.hooks.items.keywordnotify.KeywordNotificationFeature
 import com.aeonlab.toolkit.hooks.items.membertitle.MemberTitleFeature
@@ -157,6 +158,7 @@ object FeatureRegistry {
             .register(FakeVoiceDurationFeature())
             .register(ChatTimeStyleFeature())
             .register(InputHintFeature())
+            .register(LinkParseFeature())
             .register(MessageBubbleFeature())
             .register(MessageTextColorFeature())
             .register(HomeTextColorFeature())

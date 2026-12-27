@@ -306,6 +306,8 @@ import com.aeonlab.toolkit.hooks.items.hotupdate.DisableHotUpdateSettings
 import com.aeonlab.toolkit.hooks.items.hometextcolor.HomeTextColorFeature
 import com.aeonlab.toolkit.hooks.items.hometextcolor.HomeTextColorSettings
 import com.aeonlab.toolkit.hooks.items.inputhint.InputHintFeature
+import com.aeonlab.toolkit.hooks.items.linkparse.LinkParseFeature
+import com.aeonlab.toolkit.hooks.items.linkparse.LinkParseSettings
 import com.aeonlab.toolkit.hooks.items.inputhint.InputHintSettings
 import com.aeonlab.toolkit.hooks.items.inputhint.InputHintStats
 import com.aeonlab.toolkit.hooks.items.inputhint.OutgoingMessageStatsRepository
@@ -2694,6 +2696,7 @@ private object AeonLabConfigBackup {
         AutoReplySettings.PREFS_NAME,
         MessageAffixSettings.PREFS_NAME,
         InputHintSettings.PREFS_NAME,
+        LinkParseSettings.PREFS_NAME,
         AutoOriginalImageSettings.PREFS_NAME,
         AutoViewOriginalSettings.PREFS_NAME,
         AtAllNotificationBlockSettings.PREFS_NAME,
@@ -3148,6 +3151,7 @@ private fun practicalFeatureGroups(
                 AutoReplyFeature.ID,
                 KeywordReplyFeature.ID,
                 MessageAffixFeature.ID,
+                LinkParseFeature.ID,
                 TypingReportBlockFeature.ID,
                 PatBlockFeature.ID,
                 AutoOriginalImageFeature.ID,
@@ -4574,6 +4578,7 @@ internal fun FeatureSettingsPage(
         HomeTextColorFeature.ID -> HomeTextColorMiuixPage(context, provider, onBack)
         ChatTimeStyleFeature.ID -> ChatTimeStyleMiuixPage(context, provider, onBack)
         InputHintFeature.ID -> InputHintMiuixPage(context, provider, onBack)
+        LinkParseFeature.ID -> LinkParseMiuixPage(context, provider, onBack)
         HideChatAvatarFeature.ID -> HideChatAvatarMiuixPage(context, provider, onBack)
         CustomBottomBarFeature.ID -> CustomBottomBarMiuixPage(context, provider, onBack)
         FloatingBottomBarSettings.FEATURE_ID -> FloatingBottomBarMiuixPage(context, provider, onBack)
@@ -46391,4 +46396,112 @@ internal fun KeywordReplyFavoritePicker(value: String, onBack: () -> Unit, onPic
     val initialValue = remember { value }
     val request = remember { FavoritePickerRequest("选择收藏", initialValue, { callback(it) }, multiSelect = false) }
     FavoritePickerPage(request, onBack)
+}
+
+private sealed class LinkParseRoute {
+    data object Main : LinkParseRoute()
+    data class ContactPicker(val request: ContactPickerRequest) : LinkParseRoute()
+}
+
+@Composable
+internal fun LinkParseMiuixPage(context: Context, provider: FeatureSettingsProvider, onBack: () -> Unit) {
+    val settings = remember { LinkParseSettings(context) }
+    var route by remember { mutableStateOf<LinkParseRoute>(LinkParseRoute.Main) }
+    var allowedTalkers by remember { mutableStateOf(settings.allowedTalkers()) }
+
+    SettingsRouteTransition(
+        targetState = route,
+        label = "LinkParseRoute",
+        depthOf = { if (it is LinkParseRoute.Main) 0 else 1 }
+    ) { currentRoute ->
+        when (currentRoute) {
+            LinkParseRoute.Main -> LinkParseMainPage(
+                context = context,
+                provider = provider,
+                allowedTalkers = allowedTalkers,
+                onBack = onBack,
+                onPickTalkers = {
+                    route = LinkParseRoute.ContactPicker(
+                        ContactPickerRequest(
+                            title = "允许他人链接解析的聊天",
+                            mode = ContactPickerMode.BOTH,
+                            multiSelect = true,
+                            existingValue = allowedTalkers.joinToString("|"),
+                            onValue = {},
+                            enableLabels = true
+                        )
+                    )
+                }
+            )
+            is LinkParseRoute.ContactPicker -> ContactPickerPage(
+                context = context,
+                request = currentRoute.request,
+                onBack = { route = LinkParseRoute.Main },
+                onConfirm = { picked ->
+                    allowedTalkers = picked.map { it.id }.filter { it.isNotBlank() }.toSet()
+                    settings.saveAllowedTalkers(allowedTalkers)
+                    Toast.makeText(context, "链接解析范围已保存", Toast.LENGTH_SHORT).show()
+                    route = LinkParseRoute.Main
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun LinkParseMainPage(
+    context: Context,
+    provider: FeatureSettingsProvider,
+    allowedTalkers: Set<String>,
+    onBack: () -> Unit,
+    onPickTalkers: () -> Unit
+) {
+    val prefs = remember { AeonLabStorage.preferences(context, LinkParseSettings.PREFS_NAME) }
+    val scroll = MiuixScrollBehavior()
+    PageScaffold(
+        title = provider.title(),
+        largeTitle = provider.title(),
+        scrollBehavior = scroll,
+        bottomBar = { BottomActionBar("返回", onBack) }
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection),
+            state = rememberLazyListState(),
+            contentPadding = PaddingValues(
+                top = padding.calculateTopPadding() + 8.dp,
+                bottom = padding.calculateBottomPadding() + 84.dp
+            )
+        ) {
+            item { SmallTitle(text = "链接解析") }
+            item {
+                SettingsCard {
+                    SwitchRow(
+                        prefs,
+                        LinkParseSettings.KEY_ENABLE,
+                        "启用链接解析",
+                        "自动解析你在任意聊天发送的公开作品链接，并将媒体发回原聊天；他人仅限白名单",
+                        false
+                    )
+                    InsetDivider()
+                    SwitchRow(prefs, LinkParseSettings.KEY_DOUYIN, "抖音", "识别公开作品链接", false)
+                    InsetDivider()
+                    SwitchRow(prefs, LinkParseSettings.KEY_XHS, "小红书", "识别公开作品链接", false)
+                    InsetDivider()
+                    ActionRow(
+                        "允许他人链接解析的聊天",
+                        if (allowedTalkers.isEmpty()) "未选择" else "已选 ${allowedTalkers.size} 个聊天",
+                        onPickTalkers
+                    )
+                    InsetDivider()
+                    SwitchRow(
+                        prefs,
+                        LinkParseSettings.KEY_GROUP_AT_ME_ONLY,
+                        "群聊仅 @我触发",
+                        "仅限制允许聊天中的其他群成员；不影响你自己和私聊",
+                        false
+                    )
+                }
+            }
+        }
+    }
 }

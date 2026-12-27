@@ -105,6 +105,7 @@ kotlin {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.17")
     compileOnly("de.robv.android.xposed:api:82")
     compileOnly("io.github.libxposed:api:102.0.0")
     implementation("io.github.billywei01:fastkv:3.0.1")

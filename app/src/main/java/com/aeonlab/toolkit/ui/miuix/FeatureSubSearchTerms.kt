@@ -606,6 +606,7 @@ internal fun featureSubSearchTerms(featureId: String): List<String> {
         InputHintFeature.ID -> listOf(
             "输入框提示", "聊天输入框", "默认提示", "占位文字", "发送统计", "消息数量", "文字字数"
         )
+        com.aeonlab.toolkit.hooks.items.linkparse.LinkParseFeature.ID -> listOf("链接解析", "抖音", "小红书", "公开作品链接", "图集", "群聊仅@我触发")
         MessageBlockFeature.ID -> listOf(
             "屏蔽消息", "屏蔽规则", "默认规则", "私聊规则", "群聊规则", "公众号规则", "任意消息", "关键词", "正则",
             "艾特我", "@我", "艾特全体", "@所有人", "允许入库", "消息入库", "模板", "名单", "批量绑定", "标签好友", "未知类型"
