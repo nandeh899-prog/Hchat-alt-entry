@@ -61,9 +61,15 @@ jobs:
         run: |
           set -e
           code=$((1000 + GITHUB_RUN_NUMBER))
+          stable=5.6.1
+          name="${stable}.${code}-theme"
+          case "$GITHUB_REF" in
+            "refs/heads/release/$stable"|"refs/tags/v$stable") name="$stable" ;;
+            refs/heads/release/*) echo "发布分支和正式版本不一致"; exit 1 ;;
+          esac
           echo "HCAT_VERSION_CODE=$code" >> "$GITHUB_ENV"
-          echo "HCAT_VERSION_NAME=5.6.0.$code-theme" >> "$GITHUB_ENV"
-          echo "versionCode=$code versionName=5.6.0.$code-theme"
+          echo "HCAT_VERSION_NAME=$name" >> "$GITHUB_ENV"
+          echo "versionCode=$code versionName=$name"
 
       - name: 编译 release（R8 与资源收缩，999 测试通道）
         env:
