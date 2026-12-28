@@ -11,6 +11,7 @@
 - **接口核对**：Maven 2.3.0 的 DexKitCacheBridge 提供 setIdleTimeoutMillis，但 RecyclableBridge 不是 DexKitBridge 子类。试验前须核对 DexBridgeHolder、DexFinder 和长期持有者的生命周期，验证并发查询、空闲与重新获取。
 - **持有关系（946e1f62）**：ModuleEntry 按路径将共享桥保存在静态 DEXKIT_BRIDGES；DEXKIT_CREATE_LOCK 保护查找和创建，不保护查询期间的使用。DexBridgeHolder、DexFinder、FeatureContext 直接持有桥，移除缓存不能让旧引用自动更新。Agent 自建实例的 ownsDex 关闭路径须与借用共享实例区分。
 - **试验准入**：用模拟桥验证长查询跨过空闲期限、并发获取与最后一次归还竞争、异常退出、重复空闲及重新获取。要求使用中不关闭、每个实例最多关闭一次、重新获取不返回旧实例、同路径并发重建仅一次、不同路径互不影响。未覆盖旧引用前不启用运行时回收。
+- **离线模型（非运行时）**：JDK 17 执行 `java scripts/tests/dexkit_idle/IdleLeaseModel.java`。模拟时钟验证跨期查询、异常归还、路径隔离、重复清理、重建；200 轮每轮 8 线程获取后，最后归还与新获取、扫描竞争，203 个模拟实例各关闭一次。临时移除使用计数保护后按预期触发 `use after retirement`。未加载真实 DexKit，未解决持有者绕过借用协议的问题，不能推导真机内存收益或安全超时值。
 - **下一步最小动作**：先核实回退背景，使用 user 999 的 1183 作对照，记录冷启动、空闲及再次加载的 PSS、Native Heap 和耗时，再决定是否试验。
 - **禁止做法**：不直接照搬固定 8 秒释放；不得在任务运行中释放、清空有效定位结果或改动冻结项。
 
