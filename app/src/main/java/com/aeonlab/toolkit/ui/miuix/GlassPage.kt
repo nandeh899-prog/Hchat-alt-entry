@@ -47,6 +47,8 @@ internal fun GlassMiuixPage(
                     InsetDivider()
                     SwitchRow(sp, "homeMenu", "首页右上角菜单", "为可识别的简体中文「＋」菜单添加玻璃背景，下次打开生效。", false)
                     InsetDivider()
+                    SwitchRow(sp, "homeRows", "首页会话行高光", "为传统会话列表添加圆角双线高光，不改变行距或背景。", false)
+                    InsetDivider()
                     SwitchRow(sp, "homeTabs", "首页分组栏", "为已启用的会话分组栏添加玻璃底色，不改变标签位置。", false)
                     InsetDivider()
                     SwitchRow(sp, "chatTop", "悬浮标题栏", "仅美化聊天页内的标题栏，不改首页标题栏。", false)

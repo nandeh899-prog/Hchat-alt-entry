@@ -118,3 +118,8 @@ internal object ConversationTabsStore { const val PREFS_NAME = "conversation_tab
 
 // The geometry harness excludes render(); the glass harness tests the real surface.
 internal class TabGlassSurface
+
+internal class HomeRowBinding(root: ViewGroup, find: (ViewGroup) -> View?) {
+    fun run() = Unit
+    fun close() = Unit
+}

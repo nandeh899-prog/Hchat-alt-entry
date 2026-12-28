@@ -1,7 +1,7 @@
 package android.view
 import android.graphics.drawable.Drawable
 open class View {
-    companion object { const val GONE = 8 }
+    companion object { const val VISIBLE = 0; const val GONE = 8 }
     interface OnAttachStateChangeListener {
         fun onViewAttachedToWindow(v: View)
         fun onViewDetachedFromWindow(v: View)
@@ -33,6 +33,27 @@ open class View {
     fun removeCallbacks(r:Runnable) = pending.remove(r)
     fun flush() { val copy=pending.toList(); pending.clear(); copy.forEach { it.run() } }
     val resources = Resources()
+    val context = android.content.SharedPreferences()
+    var width = 600
+    var height = 120
+    var x = 0f
+    var y = 0f
+    var alpha = 1f
+    var isPressed = false
+    var isShown = true
+    var isLayoutRequested = false
+    var scaleX = 1f
+    var scaleY = 1f
+    var clipBounds: Any? = null
+    val overlay = mutableListOf<Drawable>()
+    fun interface OnLayoutChangeListener {
+        fun layout(v: View, a:Int,b:Int,c:Int,d:Int,e:Int,f:Int,g:Int,h:Int)
+    }
+    val layouts = mutableListOf<OnLayoutChangeListener>()
+    fun addOnLayoutChangeListener(l:OnLayoutChangeListener) { layouts.add(l) }
+    fun removeOnLayoutChangeListener(l:OnLayoutChangeListener) { layouts.remove(l) }
+    fun relayout() = layouts.toList().forEach { it.layout(this,0,0,width,height,0,0,0,0) }
+    fun attach() { isAttachedToWindow=true; listeners.toList().forEach { it.onViewAttachedToWindow(this) } }
 }
 class Resources { val displayMetrics=Metrics(); val configuration=android.content.res.Configuration() }
 class Metrics { val density=2f }

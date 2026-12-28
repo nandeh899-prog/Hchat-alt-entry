@@ -100,6 +100,7 @@ internal object ConversationTabsRuntime {
         var emptySpacer: WeakReference<View>? = null,
         var nativeSpacer: WeakReference<View>? = null,
         var tabGlass: TabGlassSurface? = null,
+        var rowGlass: HomeRowBinding? = null,
         var emptyBase: Int = 0,
         var emptyApplied: Int = 0,
         var tailBase: Int = 0,
@@ -219,6 +220,7 @@ internal object ConversationTabsRuntime {
             if (previous != null && previous.root === root &&
                 previous.strip.parent === previous.fixedParent && findFixedParent(root) === previous.fixedParent) {
                 previous.dirty = true
+                previous.rowGlass?.run()
                 return
             }
             if (previous != null) {
@@ -228,6 +230,8 @@ internal object ConversationTabsRuntime {
             val host = attach(root) ?: return
             hosts[owner] = WeakReference(host)
             render(host)
+            runCatching { host.rowGlass = HomeRowBinding(host.root, ::findConversationList) }
+                .onFailure { HLog.e("$TAG 会话行高光挂载失败", it) }
         }.onFailure { HLog.e("$TAG 挂载顶栏失败", it) }
     }
 
@@ -287,6 +291,8 @@ internal object ConversationTabsRuntime {
     }
 
     private fun removeHost(host: Host) {
+        runCatching { host.rowGlass?.close() }.onFailure { HLog.e("$TAG 会话行高光解绑失败", it) }
+        host.rowGlass = null
         host.strip.setTag(HOST_TAG_ID, null)
         setHostEnabled(host, false)
         host.attachListener?.let(host.root::removeOnAttachStateChangeListener)
