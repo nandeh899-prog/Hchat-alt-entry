@@ -46,7 +46,7 @@ internal fun LegacyChatInputMiuixPage(
                         sp,
                         LegacyChatInputSettings.KEY_ENABLE,
                         provider.title(),
-                        "使用微信 8.0.80（3220）的原生旧版输入栏配置。此项独立于输入框提示；切换后重新打开会话以重建输入区。",
+                        "使用微信 8.0.80（3220）、8.0.81（3240）的原生旧版输入栏配置。此项独立于输入框提示；切换后重新打开会话以重建输入区。",
                         LegacyChatInputSettings.DEFAULT_ENABLE
                     )
                 }

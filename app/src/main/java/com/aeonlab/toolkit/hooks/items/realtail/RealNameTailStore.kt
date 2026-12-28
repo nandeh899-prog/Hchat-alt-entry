@@ -77,6 +77,7 @@ class RealNameTailStore(context: Context) {
             removeCachedTail(id, key)
             return ""
         }
+        if (memory.size >= 1024) memory.clear()
         memory[id] = normalized
         if (normalized != value) prefs.edit().putString(key, normalized).apply()
         return normalized
@@ -89,6 +90,7 @@ class RealNameTailStore(context: Context) {
         if (!isSupportedQueryId(id)) return
         val tail = normalizeMaskedName(rawName)
         if (tail.isEmpty()) return
+        if (memory.size >= 1024) memory.clear()
         memory[id] = tail
         prefs.edit().putString(RealNameTailSettings.CACHE_PREFIX + id, tail).apply()
     }

@@ -391,6 +391,9 @@ class GroupLeaveMonitorRuntime(
             val key = cacheKey(groupId, member.wxid)
             val now = System.currentTimeMillis()
             cleanupObservedMemberNames(now)
+            if (memberNameCache.size >= 2048 && !memberNameCache.containsKey(key)) {
+                memberNameCache.clear()
+            }
             memberNameCache[key] = name
             observedMemberNames[key] = ObservedMemberName(name, now + OBSERVED_MEMBER_NAME_TTL_MS)
         }

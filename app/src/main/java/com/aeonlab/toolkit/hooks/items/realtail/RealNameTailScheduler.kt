@@ -71,6 +71,7 @@ class RealNameTailScheduler(
         val key = taskKey(room, id)
         val last = messageQueryTs[key]
         if (last != null && now - last < AUTO_QUERY_MIN_GAP_MS) return
+        pruneThrottleMaps(now)
         messageQueryTs[key] = now
         enqueueQueryTask(room, id)
     }
@@ -88,8 +89,28 @@ class RealNameTailScheduler(
         val now = System.currentTimeMillis()
         val last = renderQueryTs[key]
         if (last == null || now - last >= VISIBLE_DIRECT_QUERY_COOLDOWN_MS) {
+            pruneThrottleMaps(now)
             renderQueryTs[key] = now
             tryImmediateQuery(room, id)
+        }
+    }
+
+    private fun pruneThrottleMaps(now: Long) {
+        if (messageQueryTs.size >= 512) {
+            messageQueryTs.entries.removeIf { now - it.value >= AUTO_QUERY_MIN_GAP_MS }
+            if (messageQueryTs.size >= 512) messageQueryTs.clear()
+        }
+        if (renderQueryTs.size >= 512) {
+            renderQueryTs.entries.removeIf { now - it.value >= VISIBLE_DIRECT_QUERY_COOLDOWN_MS }
+            if (renderQueryTs.size >= 512) renderQueryTs.clear()
+        }
+        if (retryUntil.size >= 512) {
+            retryUntil.entries.removeIf { it.value <= now }
+            if (retryUntil.size >= 512) retryUntil.clear()
+        }
+        if (retryCount.size >= 512) {
+            retryCount.keys.removeIf { !retryUntil.containsKey(it) }
+            if (retryCount.size >= 512) retryCount.clear()
         }
     }
 

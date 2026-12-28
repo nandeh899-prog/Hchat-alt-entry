@@ -76,7 +76,12 @@ internal class FinderFeedDetailResolver private constructor(
             return null
         }
         return request.finderObject?.also {
-            cache[cacheKey] = CachedFeed(it, System.currentTimeMillis())
+            val now = System.currentTimeMillis()
+            if (cache.size >= 64) {
+                cache.entries.removeIf { entry -> now - entry.value.savedAt >= CACHE_TTL_MS }
+                if (cache.size >= 64) cache.clear()
+            }
+            cache[cacheKey] = CachedFeed(it, now)
         }
     }
 

@@ -108,7 +108,10 @@ object CustomNotificationRuntime {
         Thread(runnable, "AeonLab-QuickReply").apply { isDaemon = true }
     }
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val avatarCache = ConcurrentHashMap<String, Bitmap?>()
+    private val avatarCache = object : android.util.LruCache<String, Bitmap>(2 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount.coerceAtLeast(1)
+    }
+    private val avatarMisses = ConcurrentHashMap<String, Long>()
     private val nativeNotifyAt = ConcurrentHashMap<String, Long>()
     private val nativeHandledMessages = ConcurrentHashMap<NativeMessageKey, Long>()
     private val notificationDedupAt = ConcurrentHashMap<NotificationDedupKey, Long>()
@@ -1615,19 +1618,35 @@ object CustomNotificationRuntime {
     }
 
 
+    fun clearAvatarCache() {
+        avatarCache.evictAll()
+        avatarMisses.clear()
+    }
+
     private fun loadAvatarBitmap(context: Context, talker: String): Bitmap? {
         if (talker.isBlank()) return null
         if (CustomFriendAvatarSettings.notificationsEnabled(context)) {
             CustomFriendAvatarStore.loadBitmap(context, talker)?.let { return it }
         }
-        if (avatarCache.containsKey(talker)) return avatarCache[talker]
+        avatarCache.get(talker)?.takeUnless { it.isRecycled }?.let { return it }
+        avatarMisses[talker]?.let { expiry ->
+            if (android.os.SystemClock.elapsedRealtime() < expiry) return null
+            avatarMisses.remove(talker, expiry)
+        }
         val contacts = WeChatApis.contact().contacts()
         val primary = contacts?.getAvatarUrl(talker, true).orEmpty()
         val backup = contacts?.getAvatarUrl(talker, false).orEmpty()
         val bitmap = avatarSources(context, talker, primary, backup).firstNotNullOfOrNull { source ->
             loadBitmap(source)
         }
-        avatarCache[talker] = bitmap
+        if (bitmap != null && !bitmap.isRecycled) {
+            avatarMisses.remove(talker)
+            avatarCache.put(talker, bitmap)
+        } else {
+            if (avatarMisses.size >= 256) avatarMisses.clear()
+            avatarMisses[talker] = android.os.SystemClock.elapsedRealtime() + 60_000L
+            return null
+        }
         return bitmap
     }
 

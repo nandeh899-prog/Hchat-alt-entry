@@ -23,6 +23,10 @@ class ContactProfilePrefetcher(
         val now = System.currentTimeMillis()
         val last = lastRequestAt[id] ?: 0L
         if (now - last < REQUEST_COOLDOWN_MS) return
+        if (lastRequestAt.size >= 512) {
+            lastRequestAt.entries.removeIf { now - it.value >= REQUEST_COOLDOWN_MS }
+            if (lastRequestAt.size >= 512) lastRequestAt.clear()
+        }
         lastRequestAt[id] = now
         WeChatApis.tasks()?.runAsync { requestProfile(id) } ?: Thread { requestProfile(id) }.start()
     }

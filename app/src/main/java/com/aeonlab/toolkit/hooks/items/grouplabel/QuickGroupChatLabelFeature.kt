@@ -21,6 +21,7 @@ import com.aeonlab.toolkit.hooks.items.quickcontactedit.ConversationMenuLocator
 import com.aeonlab.toolkit.preferences.AeonLabStorage
 import com.aeonlab.toolkit.ui.miuix.VoiceForwardMiuixDialog
 import com.aeonlab.toolkit.utils.KavaReflector
+import java.lang.ref.WeakReference
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.util.Collections
@@ -79,7 +80,15 @@ private class QuickGroupChatLabelRuntime(
     )
     private val main = Handler(Looper.getMainLooper())
     private val hookedMethods = ConcurrentHashMap.newKeySet<Method>()
-    private val bindings = Collections.synchronizedMap(WeakHashMap<MenuItem, MenuTarget>())
+    private class WeakMenuTarget(
+        activity: Activity,
+        val talker: String
+    ) {
+        private val activityRef = WeakReference(activity)
+        fun resolve(): MenuTarget? = activityRef.get()?.takeUnless { it.isFinishing || it.isDestroyed }?.let { MenuTarget(it, talker) }
+    }
+
+    private val bindings = Collections.synchronizedMap(WeakHashMap<MenuItem, WeakMenuTarget>())
     private val conversationMenuExtension = object : ConversationMenuExtension {
         override val itemId: Int = MENU_ITEM_ID
         override val order: Int = 105
@@ -120,10 +129,11 @@ private class QuickGroupChatLabelRuntime(
         if (!installMenuClickHook(param.thisObject)) return
         val target = resolveTarget(param.thisObject) ?: return
         menu.removeItem(MENU_ITEM_ID)
+        bindings.clear()
         val groupId = runCatching { menu.getItem(0).groupId }.getOrDefault(0)
         val item = menu.add(groupId, MENU_ITEM_ID, 0, MENU_TITLE)
         moveMenuItemToFront(menu, item)
-        bindings[item] = target
+        bindings[item] = WeakMenuTarget(target.activity, target.talker)
     }
 
     private fun installMenuClickHook(listener: Any?): Boolean {
@@ -148,7 +158,7 @@ private class QuickGroupChatLabelRuntime(
             override fun beforeHookedMethod(param: MethodHookParam) {
                 val item = param.args?.getOrNull(0) as? MenuItem ?: return
                 if (item.itemId != MENU_ITEM_ID) return
-                val target = bindings.remove(item) ?: return
+                val target = bindings.remove(item)?.resolve() ?: return
                 param.result = null
                 main.post { showLabelActions(target) }
             }

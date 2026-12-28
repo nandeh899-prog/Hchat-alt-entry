@@ -67,6 +67,10 @@ object KeywordNotificationRuntime {
     @Volatile private var avatarRoot: String? = null
     @Volatile private var lastManualSoundAt: Long = 0L
 
+    fun clearAvatarCache() {
+        avatarCache.clear()
+    }
+
     fun handleMessage(context: Context, message: WeChatMessageObserveApi.ObservedMessage) {
         val settings = KeywordNotificationSettings(context)
         if (!settings.isEnabled()) return

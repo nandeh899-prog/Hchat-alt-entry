@@ -111,13 +111,23 @@ private class AeonLabExtraHooker(
     private val context: FeatureContext,
     private val logger: (String, Throwable?) -> Unit
 ) {
-    private data class MessageDetailsBinding(
-        val root: View,
-        val nativeTimeLabel: TextView?,
-        val holder: Any,
-        val nativeMessage: Any?,
+    private class MessageDetailsBinding(
+        root: View,
+        nativeTimeLabel: TextView?,
+        holder: Any,
+        nativeMessage: Any?,
         val details: MessageDetails
-    )
+    ) {
+        private val rootRef = WeakReference(root)
+        private val nativeTimeLabelRef = nativeTimeLabel?.let(::WeakReference)
+        private val holderRef = WeakReference(holder)
+        private val nativeMessageRef = nativeMessage?.let(::WeakReference)
+
+        val root: View? get() = rootRef.get()
+        val nativeTimeLabel: TextView? get() = nativeTimeLabelRef?.get()
+        val holder: Any? get() = holderRef.get()
+        val nativeMessage: Any? get() = nativeMessageRef?.get()
+    }
 
     private data class MessageDetailsBindState(
         val holder: Any?,
@@ -1293,9 +1303,10 @@ private class AeonLabExtraHooker(
             val binding = synchronized(messageDetailsBindings) { messageDetailsBindings[currentLabel] }
                 ?: return@observe
             if (binding.root !== currentRoot) return@observe
+            val holder = binding.holder ?: return@observe
             runCatching {
                 insertMessageDetailsLabel(
-                    currentRoot, binding.nativeTimeLabel, binding.holder, binding.details,
+                    currentRoot, binding.nativeTimeLabel, holder, binding.details,
                     preferredLabel = currentLabel, nativeMessage = binding.nativeMessage
                 )
             }.onFailure { logger("消息卡片布局恢复失败", it) }
@@ -1311,9 +1322,10 @@ private class AeonLabExtraHooker(
             val binding = synchronized(messageDetailsBindings) { messageDetailsBindings[currentLabel] }
                 ?: return@observe
             if (binding.root !== attached) return@observe
+            val holder = binding.holder ?: return@observe
             runCatching {
                 insertMessageDetailsLabel(
-                    attached, binding.nativeTimeLabel, binding.holder, binding.details,
+                    attached, binding.nativeTimeLabel, holder, binding.details,
                     preferredLabel = currentLabel, nativeMessage = binding.nativeMessage
                 )
             }.onFailure { logger("消息详情重新附着校验失败", it) }
@@ -1409,19 +1421,23 @@ private class AeonLabExtraHooker(
             label.post {
                 val currentBinding = synchronized(messageDetailsBindings) { messageDetailsBindings[label] }
                 if (currentBinding !== binding) return@post
+                val root = binding.root
                 if (!messageDetailsConfig.enabled) {
-                    messageDetailsAttachCallbacks.cancel(binding.root)
-                    messageDetailsLayoutCallbacks.cancel(binding.root)
-                    messageDetailsRetryListeners.cancel(binding.root)
+                    if (root != null) {
+                        messageDetailsAttachCallbacks.cancel(root)
+                        messageDetailsLayoutCallbacks.cancel(root)
+                        messageDetailsRetryListeners.cancel(root)
+                    }
                     removeMessageDetailsLabel(label)
                     return@post
                 }
-                if (label.parent != null && label.tag == TAG_MESSAGE_DETAILS_VIEW) {
+                val holder = binding.holder ?: return@post
+                if (root != null && label.parent != null && label.tag == TAG_MESSAGE_DETAILS_VIEW) {
                     val details = binding.nativeMessage?.let { messageDetails(it) } ?: binding.details
                     insertMessageDetailsLabel(
-                        binding.root,
+                        root,
                         binding.nativeTimeLabel,
-                        binding.holder,
+                        holder,
                         details,
                         preferredLabel = label,
                         nativeMessage = binding.nativeMessage

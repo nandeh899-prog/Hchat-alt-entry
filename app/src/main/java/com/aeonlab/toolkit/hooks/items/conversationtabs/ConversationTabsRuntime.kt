@@ -58,6 +58,12 @@ internal object ConversationTabsRuntime {
     private val bitmaps = object : LruCache<String, Bitmap>(2 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
+
+    fun clearBitmapCache() {
+        synchronized(reloadLock) {
+            bitmaps.evictAll()
+        }
+    }
     @Volatile private var context: FeatureContext? = null
     private var hookedMainUi: Class<*>? = null
     private var listener: SharedPreferences.OnSharedPreferenceChangeListener? = null

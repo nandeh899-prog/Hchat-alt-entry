@@ -413,6 +413,7 @@ public class ModuleEntry {
             // 2. 创建模块自身 Context
             Context moduleContext = createModuleContext(hostContext);
             ConfigStore configStore = new ConfigStore(hostContext);
+            com.aeonlab.toolkit.hooks.core.ModuleMemoryTrimmer.install(hostContext);
 
             ModuleResourceMenuFallback.INSTANCE.install(resolveHostClassLoader(hostContext, lpparam));
 

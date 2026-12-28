@@ -108,7 +108,7 @@ private class MomentsBottomDetailRuntime(
     private var profileHookInstalled = false
 
     private val profileInfoByAdapter = ThreadLocal.withInitial {
-        WeakHashMap<Any, LinkedHashMap<Long, Any>>()
+        WeakHashMap<Any, LinkedHashMap<Long, java.lang.ref.WeakReference<Any>>>()
     }
 
     @Synchronized
@@ -171,7 +171,7 @@ private class MomentsBottomDetailRuntime(
                     if (hasSnsFields(info.javaClass)) {
                         val createTime = readLong(info, "field_createTime") ?: return
                         val recent = profileInfoByAdapter.get().getOrPut(adapter) { LinkedHashMap() }
-                        recent[createTime] = info
+                        recent[createTime] = java.lang.ref.WeakReference(info)
                         while (recent.size > PROFILE_RECENT_ITEM_LIMIT) {
                             val oldest = recent.keys.firstOrNull() ?: break
                             recent.remove(oldest)
@@ -184,7 +184,7 @@ private class MomentsBottomDetailRuntime(
                     if (!MomentsBottomDetailFeature.isEnabled(context.hostContext())) return
                     val adapter = param.thisObject ?: return
                     val createTime = (param.args.getOrNull(2) as? Number)?.toLong() ?: return
-                    val info = profileInfoByAdapter.get()[adapter]?.get(createTime) ?: return
+                    val info = profileInfoByAdapter.get()[adapter]?.get(createTime)?.get() ?: return
                     val primary = param.args.getOrNull(0) as? TextView ?: return
                     val secondary = param.args.getOrNull(1) as? TextView ?: return
                     val original = profileOriginalText(primary, secondary)

@@ -532,7 +532,10 @@ private class EditMessageHooker(
     private val logger: (String, Throwable?) -> Unit
 ) {
     private val hookedMethods = Collections.newSetFromMap(ConcurrentHashMap<Method, Boolean>())
-    private data class MenuMessageBinding(val msgId: Long, val nativeMessage: Any)
+    private class MenuMessageBinding(val msgId: Long, nativeMessage: Any) {
+        private val nativeMessageRef = java.lang.ref.WeakReference(nativeMessage)
+        val nativeMessage: Any? get() = nativeMessageRef.get()
+    }
 
     private val messagesByMenuItem = Collections.synchronizedMap(WeakHashMap<MenuItem, MenuMessageBinding>())
     private val messagesByMenuGroup = ConcurrentHashMap<Int, MenuMessageBinding>()

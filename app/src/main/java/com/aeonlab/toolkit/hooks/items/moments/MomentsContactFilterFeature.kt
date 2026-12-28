@@ -127,8 +127,9 @@ class MomentsContactFilterFeature : BaseFeature() {
             String::class.java,
             MenuItem.OnMenuItemClickListener::class.java
         )
+        val activityRef = java.lang.ref.WeakReference(activity)
         val listener = MenuItem.OnMenuItemClickListener {
-            MomentsContactFilterQuickDialog.show(activity)
+            activityRef.get()?.takeIf { !it.isFinishing && !it.isDestroyed }?.let(MomentsContactFilterQuickDialog::show)
             true
         }
         if (!KavaReflector.invokeSuccessfully(

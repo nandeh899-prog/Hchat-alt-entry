@@ -51,7 +51,8 @@ class ScriptWaBridge @JvmOverloads internal constructor(
     private var currentPluginDir: File? = null
     private val atPattern: Pattern = Pattern.compile("\\[AtWx=([^\\]]+)]")
     private val httpClients = Collections.synchronizedMap(LinkedHashMap<Long, OkHttpClient>())
-    private val httpBaseClient = OkHttpClient()
+    private val httpBaseClientDelegate = lazy(LazyThreadSafetyMode.SYNCHRONIZED) { OkHttpClient() }
+    private val httpBaseClient: OkHttpClient get() = httpBaseClientDelegate.value
     private val durationCodec: SilkCodec by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { SilkCodec() }
 
     private val delays = ScriptDelayScope(delayOnMainThread) { currentPluginName.orEmpty() }
@@ -980,9 +981,12 @@ class ScriptWaBridge @JvmOverloads internal constructor(
         synchronized(httpClients) {
             httpClients.clear()
         }
-        runCatching { httpBaseClient.dispatcher.cancelAll() }
-        runCatching { httpBaseClient.dispatcher.executorService.shutdownNow() }
-        httpBaseClient.connectionPool.evictAll()
+        if (httpBaseClientDelegate.isInitialized()) {
+            val client = httpBaseClientDelegate.value
+            runCatching { client.dispatcher.cancelAll() }
+            runCatching { client.dispatcher.executorService.shutdownNow() }
+            client.connectionPool.evictAll()
+        }
         currentPluginName = null
         currentPluginDir = null
     }

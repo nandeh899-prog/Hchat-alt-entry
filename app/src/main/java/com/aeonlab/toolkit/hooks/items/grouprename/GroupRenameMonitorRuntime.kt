@@ -39,7 +39,18 @@ class GroupRenameMonitorRuntime(
         preloadSnapshots()
     }
 
+    private fun isAnyMonitorEnabled(): Boolean {
+        return prefs.getBoolean(
+            GroupRenameMonitorSettings.KEY_NOTICE_ENABLE,
+            GroupRenameMonitorSettings.DEFAULT_NOTICE_ENABLE
+        ) || prefs.getBoolean(
+            GroupRenameMonitorSettings.KEY_SEND_ENABLE,
+            GroupRenameMonitorSettings.DEFAULT_SEND_ENABLE
+        )
+    }
+
     fun preloadSnapshots() {
+        if (!isAnyMonitorEnabled()) return
         runCatching {
             val chatrooms = WeChatApis.contact().chatrooms() ?: return
             for (room in chatrooms.getChatrooms()) {
@@ -63,6 +74,12 @@ class GroupRenameMonitorRuntime(
     }
 
     private fun handleChatroomChange(change: WeChatChatroomChangeApi.ChatroomChange) {
+        if (!isAnyMonitorEnabled()) {
+            memberSnapshots.clear()
+            memberNickSnapshots.clear()
+            memberSnapshotWarmups.clear()
+            return
+        }
         val memberListChanged = change.mayMemberListChanged()
         val roomDataChanged = change.mayRoomDataChanged()
         if (!memberListChanged && !roomDataChanged) return

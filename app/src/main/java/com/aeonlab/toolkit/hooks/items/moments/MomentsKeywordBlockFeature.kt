@@ -135,11 +135,13 @@ private class MomentsKeywordBlockRuntime(
     )
 
     private data class BoundMoment(
-        val info: Any,
+        val infoRef: java.lang.ref.WeakReference<Any>,
         val filterByAuthor: Boolean,
         val generation: Long,
         val hidden: Boolean
-    )
+    ) {
+        val info: Any? get() = infoRef.get()
+    }
 
     private data class FilterSnapshot(
         val generation: Long,
@@ -497,7 +499,7 @@ private class MomentsKeywordBlockRuntime(
         }
         clearViewBinding(view)
         val hidden = shouldHide(info, filterByAuthor, snapshot)
-        boundInfos[view] = BoundMoment(info, filterByAuthor, snapshot.generation, hidden)
+        boundInfos[view] = BoundMoment(java.lang.ref.WeakReference(info), filterByAuthor, snapshot.generation, hidden)
         applyHiddenState(view, hidden)
     }
 
@@ -765,8 +767,14 @@ private class MomentsKeywordBlockRuntime(
         val snapshot = filterSnapshot
         val bindings = synchronized(boundInfos) { boundInfos.entries.map { it.key to it.value } }
         bindings.forEach { (view, bound) ->
+            val info = bound.info
+            if (info == null) {
+                boundInfos.remove(view)
+                restoreView(view)
+                return@forEach
+            }
             val hidden = snapshot.isActive(bound.filterByAuthor) &&
-                shouldHide(bound.info, bound.filterByAuthor, snapshot)
+                shouldHide(info, bound.filterByAuthor, snapshot)
             applyHiddenState(view, hidden)
             boundInfos[view] = bound.copy(generation = snapshot.generation, hidden = hidden)
         }

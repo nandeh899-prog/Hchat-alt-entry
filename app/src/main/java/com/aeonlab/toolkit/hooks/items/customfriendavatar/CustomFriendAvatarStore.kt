@@ -27,6 +27,14 @@ object CustomFriendAvatarStore {
     private var cacheBytes = 0L
 
     @JvmStatic
+    fun clearCache() {
+        synchronized(cache) {
+            cache.clear()
+            cacheBytes = 0L
+        }
+    }
+
+    @JvmStatic
     fun configuredFriends(context: Context): Set<String> {
         val saved = CustomFriendAvatarSettings.preferences(context)
             .getStringSet(CustomFriendAvatarSettings.KEY_CONFIGURED_FRIENDS, emptySet())

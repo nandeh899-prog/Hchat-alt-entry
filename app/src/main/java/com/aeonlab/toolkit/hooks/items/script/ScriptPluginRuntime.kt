@@ -1624,6 +1624,13 @@ object ScriptPluginRuntime {
             com.aeonlab.toolkit.utils.HLog.e("$TAG 插件卸载回调失败: ${loaded.plugin.name} ${it.message}", it)
         }
         bridge?.unhookPlugin(pluginId)
+        runCatching {
+            withInterpreterLock(loaded.interpreter) {
+                if (interpreterLock(loaded.interpreter).holdCount == 1) {
+                    loaded.interpreter.nameSpace?.clear()
+                }
+            }
+        }.onFailure { com.aeonlab.toolkit.utils.HLog.e("插件命名空间释放失败", it) }
         notifyPluginCatalogChanged()
         return Result.success(Unit)
     }
@@ -1634,6 +1641,7 @@ object ScriptPluginRuntime {
             if (taskId.startsWith(prefix)) canceled.set(true)
         }
     }
+
 
     @Synchronized
     private fun unloadAllPlugins(): Result<Unit> {

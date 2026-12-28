@@ -1356,6 +1356,12 @@ public final class WeChatMessageApi {
         }
     }
 
+    public static void clearThumbCache() {
+        synchronized (THUMB_DATA_CACHE) {
+            THUMB_DATA_CACHE.clear();
+        }
+    }
+
     private byte[] downloadBytes(String urlText) {
         StrictMode.ThreadPolicy oldPolicy = StrictMode.getThreadPolicy();
         HttpURLConnection connection = null;

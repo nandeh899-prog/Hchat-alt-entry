@@ -233,14 +233,14 @@ private class MessageForwardHooker(
         if (!singleForwardEnabled()) return
         val item = param.args?.firstNotNullOfOrNull { it as? MenuItem } ?: return
         if (item.itemId != SingleMessageMenuLocator.AEONLAB_FORWARD_MENU_ITEM_ID) return
-        val binding = consumeBinding(item)
+        val nativeMessage = consumeBinding(item)?.nativeMessage
         val activity = currentActivity()
-        if (binding == null || activity == null) {
+        if (nativeMessage == null || activity == null) {
             toast(activity, "消息不可转发")
             return
         }
-        val snapshot = SelectedMessageSnapshot.fromNative(binding.nativeMessage)
-            ?: SelectedMessageSnapshot.fromNativeForMoments(binding.nativeMessage)
+        val snapshot = SelectedMessageSnapshot.fromNative(nativeMessage)
+            ?: SelectedMessageSnapshot.fromNativeForMoments(nativeMessage)
         if (snapshot == null) {
             toast(activity, "无法读取该消息")
             return
@@ -1612,7 +1612,10 @@ private class MessageForwardHooker(
         )
     }
 
-    private data class MessageBinding(val nativeMessage: Any)
+    private class MessageBinding(nativeMessage: Any) {
+        private val nativeMessageRef = WeakReference(nativeMessage)
+        val nativeMessage: Any? get() = nativeMessageRef.get()
+    }
 
     private data class MomentsPreparation(
         val intent: Intent? = null,

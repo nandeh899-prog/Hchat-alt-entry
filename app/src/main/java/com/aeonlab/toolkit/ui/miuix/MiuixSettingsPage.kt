@@ -1415,7 +1415,12 @@ object MiuixSettingsPage {
     }
 }
 
-private object AvatarMemoryCache {
+internal object AvatarMemoryCache {
+    @Synchronized
+    fun clear() {
+        bitmaps.clear()
+        totalBytes = 0L
+    }
     private const val MAX_ENTRIES = 256
     private const val MAX_BYTES = 8L * 1024 * 1024
     private data class Entry(val bitmap: ImageBitmap, val bytes: Long)
@@ -4595,7 +4600,7 @@ internal fun FeatureSettingsPage(
             provider = provider,
             key = EmojiCollectionLimitFeature.KEY_ENABLED,
             defaultValue = EmojiCollectionLimitFeature.DEFAULT_ENABLED,
-            summary = "将本机收藏上限提高到 5000。仅支持微信 8.0.80（3220），云同步仍受微信限制。",
+            summary = "将本机收藏上限提高到 5000。仅支持微信 8.0.80（3220）、8.0.81（3240），云同步仍受微信限制。",
             onBack = onBack,
             prefsName = com.aeonlab.toolkit.preferences.ConfigStore.featurePrefsName(EmojiCollectionLimitFeature.ID)
         )
