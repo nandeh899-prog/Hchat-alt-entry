@@ -140,6 +140,52 @@ fun main() {
         ConversationTabsRuntime.shiftTest(owner, null, 0)
         expect(header.clipBounds == base, "preserve native changes")
     }
+    scenario("empty filtered footer is reversible without scrolling or changing list padding") {
+        val owner = ready()
+        val list = android.widget.ListView().apply {
+            count = 2; headerViewsCount = 1; footerViewsCount = 1
+            measureAndLayout(height = 1000)
+            paddingBottom = 20
+        }
+        val box = FrameLayout()
+        val spacer = View()
+        box.addView(spacer, ViewGroup.LayoutParams(400, 60))
+        list.addView(View(), ViewGroup.LayoutParams(400, 100))
+        list.addView(box, ViewGroup.LayoutParams(400, -2))
+        fun fit(active: Boolean = true) = ConversationTabsRuntime.emptyTest(owner, list, active)
+        fit(false)
+        expect(spacer.layoutParams.height == 60, "inactive")
+        spacer.isClickable = true
+        fit()
+        expect(spacer.layoutParams.height == 60, "interactive footer ignored")
+        spacer.isClickable = false
+        list.isPressed = true
+        fit()
+        expect(spacer.layoutParams.height == 60, "press ignored")
+        list.isPressed = false
+        fit()
+        expect(spacer.layoutParams.height == 880, "fill below strip")
+        val requests = spacer.layoutRequests
+        repeat(120) { fit() }
+        expect(spacer.layoutRequests == requests, "no repeated layout")
+        list.count = 3
+        fit()
+        expect(spacer.layoutParams.height == 60, "nonempty restored")
+        list.count = 2
+        fit()
+        fit(false)
+        expect(spacer.layoutParams.height == 60, "disabled restored")
+        fit()
+        spacer.layoutParams.height = 77
+        repeat(120) { fit() }
+        expect(spacer.layoutParams.height == 77, "native height wins across frames")
+        fit(false)
+        fit()
+        expect(spacer.layoutParams.height == 880, "new activation can claim again")
+        fit(false)
+        expect(spacer.layoutParams.height == 77, "native change preserved")
+        expect(list.selection == null && list.paddingBottom == 20, "scroll and padding unchanged")
+    }
     scenario("official rows move without shifting wallpaper, header or footer") {
         val owner = ready()
         val list = android.widget.ListView().apply {

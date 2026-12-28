@@ -96,6 +96,10 @@ internal object ConversationTabsRuntime {
         var headerExitUntil: Long = 0L,
         val headerClips: MutableMap<View, Pair<Rect?, Rect>> = WeakHashMap(),
         val shiftedRows: MutableMap<View, RowShift> = WeakHashMap(),
+        var emptySpacer: WeakReference<View>? = null,
+        var nativeSpacer: WeakReference<View>? = null,
+        var emptyBase: Int = 0,
+        var emptyApplied: Int = 0,
         var tailBase: Int = 0,
         var tailApplied: Int? = null,
         var tailCount: Int = 0,
@@ -459,7 +463,59 @@ internal object ConversationTabsRuntime {
         if (last.top + last.height > list.height - list.paddingBottom + 2) return 0
         return gap
     }
+    private fun releaseEmptySpacer(host: Host) {
+        host.nativeSpacer = null
+        val spacer = host.emptySpacer?.get()
+        host.emptySpacer = null
+        if (spacer == null) return
+        val lp = spacer.layoutParams ?: return
+        if (lp.height == host.emptyApplied) {
+            lp.height = host.emptyBase
+            spacer.layoutParams = lp
+        }
+    }
+
+    // Only a single visible, inert footer in a confirmed empty filtered ListView.
+    private fun fitEmptySpacer(host: Host, list: android.widget.ListView, clipTop: Int, eligible: Boolean) {
+        if (list.isInLayout || list.isPressed) return
+        val headers = list.headerViewsCount
+        if (!eligible || headers < 1 || list.footerViewsCount != 1 ||
+            list.count != headers + 1 || host.tailApplied != null || host.headerExitUntil != 0L) {
+            releaseEmptySpacer(host)
+            return
+        }
+        val index = headers - list.firstVisiblePosition
+        if (index !in 0 until list.childCount) return
+        val wrapper = list.getChildAt(index) as? ViewGroup ?: return
+        if (wrapper.childCount != 1 || wrapper.isClickable || wrapper.hasOnClickListeners()) return
+        val spacer = wrapper.getChildAt(0) ?: return
+        if (spacer.javaClass != View::class.java || spacer.isClickable || spacer.hasOnClickListeners() ||
+            spacer.background != null || spacer.contentDescription != null || spacer.visibility != View.VISIBLE) return
+        val lp = spacer.layoutParams ?: return
+        if (host.nativeSpacer?.get() === spacer) return
+        if (host.emptySpacer?.get() !== spacer) releaseEmptySpacer(host)
+        if (host.emptySpacer != null && lp.height != host.emptyApplied) {
+            host.emptySpacer = null
+            host.nativeSpacer = WeakReference(spacer)
+            return
+        }
+        if (lp.height < 0) return
+        val base = if (host.emptySpacer == null) lp.height else host.emptyBase
+        val available = list.height - maxOf(clipTop, list.paddingTop) - list.paddingBottom
+        if (available <= base) {
+            releaseEmptySpacer(host)
+            return
+        }
+        if (lp.height == available) return
+        host.emptyBase = base
+        host.emptyApplied = available
+        host.emptySpacer = WeakReference(spacer)
+        lp.height = available
+        spacer.layoutParams = lp
+    }
+
     private fun restoreTail(host: Host) {
+        releaseEmptySpacer(host)
         val applied = host.tailApplied ?: return
         host.tailApplied = null
         val list = host.list as? android.widget.ListView ?: return
@@ -674,6 +730,11 @@ internal object ConversationTabsRuntime {
         if (officialList == null) {
             if (host.headerExitUntil != 0L) finishHeaderExit(host, list as? android.widget.ListView, clipTop, android.os.SystemClock.uptimeMillis())
             alignFirstRow(host, list, clipTop)
+        }
+        if (list is android.widget.ListView) {
+            val eligible = filter != null && officialList == null &&
+                config.tabs.any { it.id == selectedId && it.kind != ConversationTabKind.ALL }
+            fitEmptySpacer(host, list, clipTop, eligible)
         }
         val original = host.baseClip
         val clip = Rect(original?.left ?: 0, maxOf(original?.top ?: 0, clipTop),

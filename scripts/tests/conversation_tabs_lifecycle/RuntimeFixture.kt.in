@@ -25,7 +25,7 @@ import java.util.concurrent.atomic.AtomicLong
 // Configuration I/O and tab contents are fixtures. Lifecycle, attachment, measurement,
 // positioning, observer cleanup, and margin restoration are extracted verbatim.
 internal object ConversationTabsRuntime {
-    private enum class ConversationTabKind { OFFICIAL }
+    private enum class ConversationTabKind { ALL, OFFICIAL }
     private data class Tab(val id: String, val kind: ConversationTabKind)
     private val config = object { val tabs = emptyList<Tab>() }
     private val selectedId = ""
@@ -64,6 +64,8 @@ internal object ConversationTabsRuntime {
         setHostEnabled(host, context != null && fixtureEnabled)
     }
     fun setEnabled(enabled: Boolean) { fixtureEnabled = enabled; liveHosts().forEach(::render) }
+    fun emptyTest(owner: Any, list: android.widget.ListView, active: Boolean) =
+        fitEmptySpacer(requireNotNull(hosts[owner]?.get()), list, 100, active)
     fun backdropTest(list: View, offset: Int) = syncBackdrop(list, offset)
     fun startExitTest(owner: Any) = beginHeaderExit(requireNotNull(hosts[owner]?.get()), 100L)
     fun exitFrameTest(owner: Any, list: android.widget.ListView?, now: Long) = finishHeaderExit(requireNotNull(hosts[owner]?.get()), list, 288, now)
