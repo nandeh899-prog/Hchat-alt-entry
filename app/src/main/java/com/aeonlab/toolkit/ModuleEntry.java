@@ -550,7 +550,7 @@ public class ModuleEntry {
             String key = path != null ? path : "";
             DexKitBridge cached = DEXKIT_BRIDGES.get(key);
             if (cached != null) return cached;
-            // 仅缓存轻量入口；实际查询才加载，连续空闲 30 秒后释放 native 分析资源。
+            // 共享桥接实例由 DexBridgeHolder 管理；当前未启用定时空闲释放。
             DexKitBridge bridge = DexKitBridge.create(path);
             DEXKIT_BRIDGES.put(key, bridge);
             return bridge;
