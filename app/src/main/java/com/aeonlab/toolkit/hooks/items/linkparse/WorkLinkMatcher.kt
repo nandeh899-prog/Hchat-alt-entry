@@ -5,7 +5,7 @@ import java.util.Locale
 
 /** Recognizes possible work links; short links still require a verified work redirect. */
 internal object WorkLinkMatcher {
-    enum class Platform { DOUYIN, XIAOHONGSHU }
+    enum class Platform { DOUYIN, XIAOHONGSHU, EXTERNAL }
     data class Match(val platform: Platform, val url: String, val requiresRedirect: Boolean)
 
     private val urls = Regex("https?://[^\\s\\u0000-\\u001f<>\\\"'（）【】《》，。；：！？、]+", RegexOption.IGNORE_CASE)
@@ -17,8 +17,9 @@ internal object WorkLinkMatcher {
     private val xhsShort = Regex("^/(?:a|o)/[A-Za-z0-9_-]{3,80}/?$")
     private val xhsWork = Regex("^/(?:explore|discovery/item)/[a-fA-F0-9]{24}/?$")
 
-    fun find(text: String): Match? = urls.findAll(normalizeEscapedScheme(text)).firstNotNullOfOrNull { result ->
-        parse(result.value.trimEnd(*trailingPunctuation.toCharArray()))
+    fun find(text: String): Match? = find(text) { true }
+    fun find(text: String, enabled: (Platform) -> Boolean): Match? = urls.findAll(normalizeEscapedScheme(text)).firstNotNullOfOrNull { result ->
+        parse(result.value.trimEnd(*trailingPunctuation.toCharArray())).takeIf { it != null && enabled(it.platform) }
     }
 
     fun parse(raw: String): Match? {
@@ -35,6 +36,7 @@ internal object WorkLinkMatcher {
             host in setOf("www.iesdouyin.com", "iesdouyin.com", "m.douyin.com") && douyinShare.matches(path) -> Match(Platform.DOUYIN, normalized, false)
             host in setOf("xhslink.com", "www.xhslink.com", "xhslink.cn", "www.xhslink.cn") && (xhsShort.matches(path) || shortCode.matches(path)) -> Match(Platform.XIAOHONGSHU, normalized, true)
             host in setOf("www.xiaohongshu.com", "xiaohongshu.com") && xhsWork.matches(path) -> Match(Platform.XIAOHONGSHU, normalized, false)
+            ExternalWorkPolicy.matches(host, path, uri.rawQuery) -> Match(Platform.EXTERNAL, normalized, false)
             else -> null
         }
     }

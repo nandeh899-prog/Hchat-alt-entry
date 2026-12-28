@@ -214,7 +214,7 @@ internal class LinkParseRuntime(private val context: FeatureContext) {
         val atMe = self.isNotEmpty() && message.isAtMe(self)
         val content = message.bodyContent()
         info("[Hchat:LinkParse] 收到数据库文本")
-        val match = WorkLinkMatcher.find(content) ?: run {
+        val match = WorkLinkMatcher.find(content, settings::enabled) ?: run {
             info(
                 "[Hchat:LinkParse] 未识别作品链接 chars=${content.length} " +
                     "has_http=${content.contains("http", true)} has_douyin=${content.contains("douyin", true)}"
@@ -300,27 +300,37 @@ internal class LinkParseRuntime(private val context: FeatureContext) {
             return
         }
         val resolveStart = SystemClock.elapsedRealtime()
-        val resolved = client.resolve(match)
-        val resolveMs = (SystemClock.elapsedRealtime() - resolveStart).coerceAtLeast(0L)
-        if (!allowed()) return
-        if (resolved == null) {
-            failure(action, "作品解析失败")
-            HLog.e("[Hchat:LinkParse] 解析失败 platform=${match.platform} queue_ms=$queueWaitMs resolve_ms=$resolveMs")
-            return
-        }
         val rules = settings.mediaRules()
-        when (resolved) {
-            is WorkResolution.Video -> {
-                if (!rules.sendVideo(action) && !rules.sendAudio(action)) return
-                processVideo(talker, match, enqueuedAt, queueWaitMs, resolveMs, resolved.candidates,
-                    dir, action, rules, ::allowed)
-            }
-            is WorkResolution.Gallery -> {
-                if (rules.sendGallery(action)) {
-                    processGallery(talker, match, group, outgoing, atMe, enqueuedAt, queueWaitMs, resolveMs, resolved.images, dir)
-                } else failure(action, "该作品是图集，没有可解析的视频音轨")
+        val wantsVideo = rules.sendVideo(action) || rules.sendAudio(action)
+        val extended = match.platform == WorkLinkMatcher.Platform.EXTERNAL
+        if (extended && !wantsVideo) return
+        for (source in 0..2) {
+            if (!allowed()) return
+            val resolved = when (source) {
+                0 -> if (wantsVideo && settings.useKit9()) client.aggregate(match, true) else null
+                1 -> if (wantsVideo && settings.useGy()) client.aggregate(match, false) else null
+                else -> if (!extended) client.resolve(match) else null
+            } ?: continue
+            if (!allowed()) return
+            val resolveMs = (SystemClock.elapsedRealtime() - resolveStart).coerceAtLeast(0L)
+            when (resolved) {
+                is WorkResolution.Video -> {
+                    if (!wantsVideo) return
+                    var retry = false
+                    processVideo(talker, match, enqueuedAt, queueWaitMs, resolveMs, resolved.candidates,
+                        dir, action, rules, ::allowed) { retry = true }
+                    if (!retry) return
+                }
+                is WorkResolution.Gallery -> {
+                    if (rules.sendGallery(action)) {
+                        processGallery(talker, match, group, outgoing, atMe, enqueuedAt, queueWaitMs, resolveMs, resolved.images, dir)
+                    } else failure(action, "该作品是图集，没有可解析的视频音轨")
+                    return
+                }
             }
         }
+        failure(action, "作品解析或下载失败，请检查链接及解析源")
+        HLog.e("[Hchat:LinkParse] 解析源不可用 platform=${match.platform}")
     }
 
     private fun processVideo(
@@ -333,7 +343,8 @@ internal class LinkParseRuntime(private val context: FeatureContext) {
         dir: File,
         action: LinkParseAction,
         rules: LinkParseMediaRules,
-        allowed: () -> Boolean
+        allowed: () -> Boolean,
+        onDownloadFailure: () -> Unit
     ) {
         val target = File(dir, "video_${System.currentTimeMillis()}_${System.nanoTime()}.mp4")
         val silk = File(dir, target.nameWithoutExtension + ".silk")
@@ -352,7 +363,7 @@ internal class LinkParseRuntime(private val context: FeatureContext) {
             }
             val downloadMs = (SystemClock.elapsedRealtime() - downloadStart).coerceAtLeast(0L)
             if (!downloaded || !target.isFile || target.length() !in 1L..MAX_VIDEO_BYTES) {
-                failure(action, "视频下载失败或超过大小限制")
+                onDownloadFailure()
                 HLog.e("[Hchat:LinkParse] 视频下载失败 platform=${match.platform}")
                 return
             }

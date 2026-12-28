@@ -129,6 +129,7 @@ internal class WorkImageClient {
 
     private fun allowed(url: HttpUrl, platform: WorkLinkMatcher.Platform): Boolean =
         when (platform) {
+            WorkLinkMatcher.Platform.EXTERNAL -> false
             WorkLinkMatcher.Platform.DOUYIN -> WorkImageExtractor.allowedDouyinImage(url.toString())
             WorkLinkMatcher.Platform.XIAOHONGSHU -> WorkImageExtractor.allowedXhsImage(url.toString())
         }

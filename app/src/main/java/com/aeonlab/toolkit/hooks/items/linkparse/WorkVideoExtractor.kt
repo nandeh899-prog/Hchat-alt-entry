@@ -57,6 +57,7 @@ internal object WorkVideoExtractor {
         val host = uri.host?.lowercase(Locale.ROOT) ?: return false
         fun domain(d: String) = host == d || host.endsWith(".$d")
         return when (platform) {
+            WorkLinkMatcher.Platform.EXTERNAL -> ExternalWorkPolicy.mediaHost(host)
             WorkLinkMatcher.Platform.DOUYIN -> domain("douyinvod.com") || host == "www.douyin.com"
             WorkLinkMatcher.Platform.XIAOHONGSHU -> domain("xhscdn.com")
         }

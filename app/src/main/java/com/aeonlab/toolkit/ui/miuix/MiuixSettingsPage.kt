@@ -1089,7 +1089,10 @@ object MiuixSettingsPage {
         val detailBackStack = navBackStackOf(SettingsNavKey(initialPage))
         fun currentDetail(): DetailPage? = (detailBackStack.lastOrNull() as? SettingsNavKey)?.page
         fun openDetail(page: DetailPage?) {
-            detailBackStack.add(SettingsNavKey(page))
+            val target = SettingsNavKey(page)
+            // Ignore duplicate callbacks, including those from a page still animating out.
+            if (detailBackStack.any { it == target }) return
+            detailBackStack.add(target)
         }
         fun popDetail() {
             if (detailBackStack.size > 1) detailBackStack.removeLastOrNull()

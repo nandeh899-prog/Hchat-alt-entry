@@ -13,6 +13,7 @@ internal object WorkLinkRedirectPolicy {
         if (url.scheme == "https" && url.port != 443 || url.scheme == "http" && url.port != 80) return false
         val host = url.host.lowercase()
         return when (platform) {
+            WorkLinkMatcher.Platform.EXTERNAL -> false
             WorkLinkMatcher.Platform.DOUYIN -> host in DOUYIN_HOSTS
             WorkLinkMatcher.Platform.XIAOHONGSHU -> host in XHS_HOSTS
         }
@@ -20,10 +21,12 @@ internal object WorkLinkRedirectPolicy {
 
     fun workId(url: HttpUrl, platform: WorkLinkMatcher.Platform): String? {
         val fromPath = when (platform) {
+            WorkLinkMatcher.Platform.EXTERNAL -> null
             WorkLinkMatcher.Platform.DOUYIN -> douyinId.matchEntire(url.encodedPath)?.groupValues?.getOrNull(1)
             WorkLinkMatcher.Platform.XIAOHONGSHU -> xhsId.matchEntire(url.encodedPath)?.groupValues?.getOrNull(1)
         }
         val fromQuery = when (platform) {
+            WorkLinkMatcher.Platform.EXTERNAL -> null
             WorkLinkMatcher.Platform.DOUYIN -> listOf("modal_id", "aweme_id", "item_id")
                 .firstNotNullOfOrNull(url::queryParameter)?.takeIf { it.matches(Regex("[1-9][0-9]{15,19}")) }
             WorkLinkMatcher.Platform.XIAOHONGSHU -> listOf("noteId", "note_id")

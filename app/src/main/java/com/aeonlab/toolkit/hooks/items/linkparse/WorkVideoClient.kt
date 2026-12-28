@@ -29,10 +29,35 @@ internal class WorkVideoClient {
         .callTimeout(60, TimeUnit.SECONDS)
         .build()
 
+    private val aggregateClient by lazy {
+        client.newBuilder().callTimeout(10, TimeUnit.SECONDS).retryOnConnectionFailure(false).build()
+    }
+
+    fun aggregate(match: WorkLinkMatcher.Match, kit9: Boolean): WorkResolution.Video? = runCatching {
+        val share = ExternalWorkPolicy.shareUrl(match) ?: return null
+        val endpoint = if (kit9) "https://apis.kit9.cn/api/aggregate_videos/api.php"
+            else "https://jx.368518607.xyz:520/video/share/url/parse"
+        val url = endpoint.toHttpUrlOrNull()?.newBuilder()
+            ?.addQueryParameter(if (kit9) "link" else "url", share)?.build() ?: return null
+        val request = Request.Builder().url(url).header("User-Agent", USER_AGENT)
+            .header("Accept", "application/json").build()
+        val text = aggregateClient.newCall(request).execute().use { readText(it) } ?: return null
+        val root = org.json.JSONObject(text)
+        if (root.optInt("code") != 200) return null
+        val data = root.optJSONObject("data") ?: return null
+        val urls = listOf("video_url", "video_link", "play_url", "play", "link")
+            .mapNotNull { data.opt(it) as? String }
+            .map { it.trim() }
+            .filter { it.length <= 8192 && WorkVideoExtractor.allowedMedia(it, match.platform) }
+            .distinct().take(2)
+        if (urls.isEmpty()) null else WorkResolution.Video(urls)
+    }.getOrNull()
+
     fun resolve(match: WorkLinkMatcher.Match): WorkResolution? = runCatching {
         val input = match.url.toHttpUrlOrNull() ?: return fail("url")
         val page = getWorkPage(input, match) ?: return fail("work_page")
         when (match.platform) {
+            WorkLinkMatcher.Platform.EXTERNAL -> null
             WorkLinkMatcher.Platform.DOUYIN -> {
                 val id = page.workId
                 if (!id.matches(Regex("[1-9][0-9]{15,19}"))) return fail("douyin_id_invalid")

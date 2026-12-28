@@ -56,6 +56,14 @@ internal fun LinkParseMainPage(
                     SwitchRow(prefs, LinkParseSettings.KEY_XHS, "小红书", "识别公开作品链接", false)
                 }
             }
+            item { SmallTitle(text = "多平台视频解析 · 可选") }
+            item {
+                SettingsCard {
+                    SwitchRow(prefs, LinkParseSettings.KEY_KIT9, "Kit9 聚合解析", "优先向 apis.kit9.cn 提交作品链接，扩展快手、B站、微视、TikTok、西瓜视频等平台", false)
+                    InsetDivider()
+                    SwitchRow(prefs, LinkParseSettings.KEY_GY, "鬼鬼通用解析", "向 jx.368518607.xyz 提交作品链接；Kit9 失败或关闭时使用。抖音、小红书最后使用内置解析", false)
+                }
+            }
             item { SmallTitle(text = "自动解析规则") }
             item {
                 SettingsCard {

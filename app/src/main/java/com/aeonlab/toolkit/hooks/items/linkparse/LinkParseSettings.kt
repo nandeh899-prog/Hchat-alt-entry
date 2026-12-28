@@ -9,13 +9,14 @@ internal class LinkParseSettings(context: Context) {
 
     fun enabled() = prefs.getBoolean(KEY_ENABLE, false)
 
-    fun enabled(platform: WorkLinkMatcher.Platform) = prefs.getBoolean(
-        when (platform) {
-            WorkLinkMatcher.Platform.DOUYIN -> KEY_DOUYIN
-            WorkLinkMatcher.Platform.XIAOHONGSHU -> KEY_XHS
-        },
-        false
-    )
+    fun useKit9() = prefs.getBoolean(KEY_KIT9, false)
+    fun useGy() = prefs.getBoolean(KEY_GY, false)
+    fun enabled(platform: WorkLinkMatcher.Platform) = when (platform) {
+        WorkLinkMatcher.Platform.EXTERNAL -> useKit9() || useGy()
+        else -> prefs.getBoolean(
+            if (platform == WorkLinkMatcher.Platform.DOUYIN) KEY_DOUYIN else KEY_XHS, false
+        )
+    }
 
     fun mediaRules() = LinkParseMediaRules(
         video = prefs.getBoolean(KEY_AUTO_VIDEO, true),
@@ -63,6 +64,8 @@ internal class LinkParseSettings(context: Context) {
         const val KEY_AUTO_GALLERY = "auto_gallery"
         const val KEY_MENU_VIDEO = "menu_video"
         const val KEY_MENU_AUDIO = "menu_audio"
+        const val KEY_KIT9 = "external_kit9"
+        const val KEY_GY = "external_gy"
         const val KEY_ENABLE = "enable"
         const val KEY_DOUYIN = "douyin"
         const val KEY_XHS = "xiaohongshu"
