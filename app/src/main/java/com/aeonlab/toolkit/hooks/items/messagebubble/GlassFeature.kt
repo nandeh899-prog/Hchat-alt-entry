@@ -7,6 +7,10 @@ import com.aeonlab.toolkit.ui.SimpleFeatureSettingsProvider
 
 class GlassFeature : BaseFeature() {
     companion object {
+        @Volatile private var bars: ChatBarRuntime? = null
+        internal fun attachFooter(view: Any?) {
+            if (view is android.view.ViewGroup) bars?.attach(view)
+        }
         const val ID = "liquid_glass"
         const val PREFS = "AeonLab_liquid_glass"
     }
@@ -15,10 +19,18 @@ class GlassFeature : BaseFeature() {
 
     override fun onFeatureInit(context: FeatureContext) {
         registerSettingsProvider(object : SimpleFeatureSettingsProvider(
-            ID, "液态玻璃", "独立设置聊天气泡的玻璃质感和折射效果",
+            ID, "液态玻璃", "聊天气泡、长按菜单和悬浮栏的独立样式",
             FeatureSettingsProvider.CATEGORY_PRACTICAL
         ) {})
     }
 
-    override fun onFeatureInstall(context: FeatureContext) = Unit
+    override fun onFeatureInstall(context: FeatureContext) {
+        val prefs = com.aeonlab.toolkit.preferences.AeonLabStorage.preferences(context.hostContext(), PREFS)
+        bars?.close()
+        bars = ChatBarRuntime(prefs, ::logError)
+    }
+    override fun onFeatureDestroy(context: FeatureContext) {
+        bars?.close()
+        bars = null
+    }
 }

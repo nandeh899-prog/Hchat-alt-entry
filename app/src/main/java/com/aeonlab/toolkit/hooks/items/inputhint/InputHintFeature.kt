@@ -105,6 +105,9 @@ private class InputHintRuntime(
         return runCatching {
             HookRegistry.get().hook(attachMethod, object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
+                    runCatching {
+                        com.aeonlab.toolkit.hooks.items.messagebubble.GlassFeature.attachFooter(param.thisObject)
+                    }.onFailure { logger("聊天悬浮栏挂载失败", it) }
                     bindFooter(param.thisObject)
                 }
             })
