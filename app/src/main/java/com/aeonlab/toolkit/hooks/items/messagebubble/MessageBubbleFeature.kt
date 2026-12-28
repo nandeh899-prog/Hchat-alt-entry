@@ -1,5 +1,7 @@
 package com.aeonlab.toolkit.hooks.items.messagebubble
 
+import com.aeonlab.toolkit.ui.miuix.liquid.LiquidGlassDrawable
+import com.aeonlab.toolkit.ui.miuix.liquid.LiquidGlassDrawableStyle
 import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Configuration
@@ -58,6 +60,7 @@ private class MessageBubbleRenderer(
     private val context: FeatureContext
 ) {
     private val prefs = AeonLabStorage.preferences(context.hostContext(), MessageBubbleSettings.PREFS_NAME)
+    private val glassPrefs = AeonLabStorage.preferences(context.hostContext(), GlassFeature.PREFS)
     private val textColorPrefs = AeonLabStorage.preferences(
         context.hostContext(),
         MessageTextColorSettings.PREFS_NAME
@@ -100,7 +103,7 @@ private class MessageBubbleRenderer(
             HookRegistry.get().hook(method, object : XC_MethodHook() {
                 override fun beforeHookedMethod(param: MethodHookParam) {
                     val state = captureBindState(param.args)
-                    state.root?.let(::restoreBoundBubble)
+                    state.root?.let { restoreBoundBubble(it, state) }
                     val stack = bindStates.get() ?: ArrayDeque<BindState>().also(bindStates::set)
                     stack.addLast(state)
                 }
@@ -129,16 +132,27 @@ private class MessageBubbleRenderer(
         return BindState(root, nativeHolder)
     }
 
-    private fun restoreBoundBubble(root: View) {
+    private fun restoreBoundBubble(root: View, state: BindState) {
+        fun restore(view: View) {
+            val old = view.background as? LiquidGlassDrawable
+            if (old != null) {
+                val map = state.prior ?: java.util.IdentityHashMap<View, LiquidGlassDrawable>().also { state.prior = it }
+                map[view] = old
+            }
+            restoreOriginal(view)
+        }
         when (val bound = root.getTag(R.id.aeonlab_message_bubble_target)) {
-            is View -> restoreOriginal(bound)
-            is Collection<*> -> bound.filterIsInstance<View>().forEach(::restoreOriginal)
+            is View -> restore(bound)
+            is Collection<*> -> bound.filterIsInstance<View>().forEach(::restore)
         }
         root.setTag(R.id.aeonlab_message_bubble_target, null)
     }
 
     private fun applyBubble(args: Array<Any?>?, state: BindState) {
         val root = state.root ?: return
+        val images = prefs.getBoolean(MessageBubbleSettings.KEY_ENABLE, MessageBubbleSettings.DEFAULT_ENABLE)
+        val glass = glassPrefs.getBoolean("enabled", false) && glassPrefs.getBoolean("bubbles", true)
+        if (!images && !glass) return
         val message = resolveNativeMessageFromArgs(args)
         val messageType = message?.let {
             parseInt(readMessageValue(it, "getType", "field_type", "type"))
@@ -171,7 +185,6 @@ private class MessageBubbleRenderer(
             messageContent
         )
         if (targets.isEmpty()) return
-        if (!prefs.getBoolean(MessageBubbleSettings.KEY_ENABLE, MessageBubbleSettings.DEFAULT_ENABLE)) return
 
         val messageOutgoing = message?.let {
             parseInt(readMessageValue(it, "getIsSend", "field_isSend", "isSend"))?.let { value -> value != 0 }
@@ -212,9 +225,17 @@ private class MessageBubbleRenderer(
         } else {
             emptyList()
         }
+        val mode = GlassPolicy.mode(glass, images, kind == MessageBubbleKind.GENERAL)
+        if (mode == GlassPolicy.Mode.NATIVE) return
         var associatedTextBound = false
         val applied = ArrayList<View>(targets.size)
         targets.forEach { target ->
+            if (mode == GlassPolicy.Mode.GLASS) {
+                val drawable = glassDrawable(target, outgoing, darkMode, state.prior?.get(target))
+                applyDrawable(target, drawable, null, false, emptyList())
+                applied += target
+                return@forEach
+            }
             val choice = resolveDrawable(target.context, kind, outgoing, darkMode, separateDark)
                 ?: return@forEach
             val additionalTextTargets = if (!associatedTextBound) associatedTextTargets else emptyList()
@@ -611,14 +632,40 @@ private class MessageBubbleRenderer(
         return false
     }
 
+    private fun glassDrawable(
+        view: View, outgoing: Boolean, dark: Boolean, prior: LiquidGlassDrawable?
+    ): LiquidGlassDrawable {
+        val density = view.resources.displayMetrics.density
+        val radius = if (glassPrefs.getBoolean("round", false)) 20f else 14f
+        val tint = outgoing && glassPrefs.getBoolean("tint", true)
+        val rgb = when {
+            dark && tint -> 0x225243
+            dark -> 0x282D34
+            tint -> 0xA5F5C3
+            else -> 0xFFFFFF
+        }
+        fun surface(alpha: Int) = (alpha shl 24) or rgb
+        val style = LiquidGlassDrawableStyle(
+            glassEnabled = glassPrefs.getBoolean("wallpaper", true),
+            isDark = dark, blurRadiusDp = 10, glassAlpha = 80,
+            refractionDp = 5, dispersion = false,
+            topLeftRadiusDp = radius, topRightRadiusDp = radius,
+            bottomLeftRadiusDp = radius, bottomRightRadiusDp = radius,
+            topSurfaceColor = surface(172), midSurfaceColor = surface(134),
+            bottomSurfaceColor = surface(156), borderWidthDp = 0.55f
+        )
+        return prior?.takeIf { it.matches(style, density) }
+            ?: LiquidGlassDrawable(java.lang.ref.WeakReference(view), style, density)
+    }
+
     private fun applyDrawable(
         view: View,
         drawable: Drawable,
-        slot: MessageBubbleSlot,
+        slot: MessageBubbleSlot?,
         autoTextContrast: Boolean,
         additionalTextTargets: List<TextTarget>
     ) {
-        val recommendedTextColor = if (autoTextContrast) {
+        val recommendedTextColor = if (autoTextContrast && slot != null) {
             MessageBubbleStore.recommendedTextColor(view.context, slot)
         } else {
             null
@@ -642,7 +689,7 @@ private class MessageBubbleRenderer(
         view.setTag(R.id.aeonlab_message_bubble_original, state)
         view.background = drawable
         val textBubbleId = bubbleViewIds[TEXT_BUBBLE_VIEW_RESOURCE]
-        if (textBubbleId != null && view.id == textBubbleId) {
+        if (slot != null && textBubbleId != null && view.id == textBubbleId) {
             val drawablePadding = Rect()
             val hasHorizontalPadding = drawable.getPadding(drawablePadding) &&
                 drawablePadding.left + drawablePadding.right > 0
@@ -996,7 +1043,8 @@ private class MessageBubbleRenderer(
 
     private data class BindState(
         val root: View?,
-        val nativeHolder: Any?
+        val nativeHolder: Any?,
+        var prior: java.util.IdentityHashMap<View, LiquidGlassDrawable>? = null
     )
 
     private companion object {

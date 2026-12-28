@@ -15,6 +15,7 @@ import com.aeonlab.toolkit.hooks.items.chattime.ChatTimeStyleFeature
 import com.aeonlab.toolkit.hooks.items.conversationgroup.ConversationGroupFeature
 import com.aeonlab.toolkit.hooks.items.conversationtabs.ConversationTabsFeature
 import com.aeonlab.toolkit.hooks.items.custombottombar.CustomBottomBarFeature
+import com.aeonlab.toolkit.hooks.items.messagebubble.GlassFeature
 import com.aeonlab.toolkit.hooks.items.homesidebar.HomeSidebarFeature
 import com.aeonlab.toolkit.hooks.items.customfriendavatar.CustomFriendAvatarFeature
 import com.aeonlab.toolkit.hooks.items.customnotify.CustomNotificationFeature
@@ -115,6 +116,7 @@ object FeatureRegistry {
 
             .register(FloatingShortcutFeature())
             .register(HomeSidebarFeature())
+            .register(GlassFeature())
             .register(CustomBottomBarFeature())
             .register(RoundAvatarFeature())
             .register(ThemeFeature())

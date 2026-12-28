@@ -2873,3 +2873,9 @@ LayoutListenerView   1240..2480,0-2772   (第 2 页)
 - 在触摸结束后复核窗口与聊天状态，排除分组标签栏；不设置系统手势排除区域，不消费原生触摸事件。
 - 页面暂停时关闭面板，功能销毁时通过 HookRegistry 解绑。关闭开关后保留轻量入口判断，不创建面板。
 - 手势与卡片顺序回归：scripts/tests/sidebar/SidebarRegression.kt。Android 页面和手势竞争需真机验收。
+
+### 液态玻璃：聊天气泡（1183 后开发分支）
+- 美化 → 液态玻璃，独立配置 `AeonLab_liquid_glass`，总开关默认关闭。重新进入聊天或消息行重新绑定后应用。
+- 复用 MessageBubbleRenderer 的绑定和恢复流程，不重复安装绑定回调。仅 GENERAL 类型优先玻璃，其余沿用图片气泡或原生样式。不改主题、图片开关、自定义文字色及父级裁剪。
+- 按控件身份、样式、密度复用 Drawable。壁纸折射只绘制满足尺寸条件的壁纸 ImageView，不做整窗截图；缺失时使用渐变，API 33 以下不执行 AGSL。
+- 离线测试 scripts/tests/glass/GlassRegression.kt 只验证模式选择。真机需检查深浅色、壁纸切换、快速滚动复用、关闭恢复、图片气泡及主题组合。

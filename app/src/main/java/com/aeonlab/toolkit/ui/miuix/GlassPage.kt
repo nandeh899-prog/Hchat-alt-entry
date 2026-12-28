@@ -1,0 +1,57 @@
+package com.aeonlab.toolkit.ui.miuix
+
+import android.content.Context
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.dp
+import com.aeonlab.toolkit.hooks.items.messagebubble.GlassFeature
+import com.aeonlab.toolkit.ui.FeatureSettingsProvider
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.SmallTitle
+
+@Composable
+internal fun GlassMiuixPage(
+    context: Context,
+    provider: FeatureSettingsProvider,
+    onBack: () -> Unit
+) {
+    val sp = remember(context) { com.aeonlab.toolkit.preferences.AeonLabStorage.preferences(context, GlassFeature.PREFS) }
+    val listState = rememberLazyListState()
+    val scrollBehavior = MiuixScrollBehavior()
+    PageScaffold(
+        title = provider.title(),
+        largeTitle = provider.title(),
+        scrollBehavior = scrollBehavior,
+        bottomBar = { BottomActionBar("返回", onBack) }
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
+            state = listState,
+            contentPadding = PaddingValues(
+                top = padding.calculateTopPadding() + 8.dp,
+                bottom = padding.calculateBottomPadding() + 84.dp
+            )
+        ) {
+            item { SmallTitle(text = "独立美化 · 重新进入聊天后查看效果") }
+            item {
+                SettingsCard {
+                    SwitchRow(sp, "enabled", "启用液态玻璃", "不依赖主题美化。关闭后按原有图片气泡或微信默认样式显示。", false)
+                    InsetDivider()
+                    SwitchRow(sp, "bubbles", "聊天气泡", "普通消息优先显示玻璃气泡，系统消息保持原设置。", true)
+                    InsetDivider()
+                    SwitchRow(sp, "tint", "区分发出消息", "为自己发出的气泡添加浅绿色调。", true)
+                    InsetDivider()
+                    SwitchRow(sp, "wallpaper", "壁纸折射", "仅使用聊天壁纸。无可用壁纸时显示半透明渐变。", true)
+                    InsetDivider()
+                    SwitchRow(sp, "round", "较大圆角", "圆角半径由 14 dp 调整为 20 dp。", false)
+                }
+            }
+        }
+    }
+}
