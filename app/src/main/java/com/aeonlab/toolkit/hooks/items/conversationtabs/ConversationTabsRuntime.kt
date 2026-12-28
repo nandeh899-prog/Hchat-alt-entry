@@ -1,6 +1,7 @@
 package com.aeonlab.toolkit.hooks.items.conversationtabs
 
 import android.content.SharedPreferences
+import com.aeonlab.toolkit.hooks.items.messagebubble.GlassFeature
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Rect
@@ -98,6 +99,7 @@ internal object ConversationTabsRuntime {
         val shiftedRows: MutableMap<View, RowShift> = WeakHashMap(),
         var emptySpacer: WeakReference<View>? = null,
         var nativeSpacer: WeakReference<View>? = null,
+        var tabGlass: TabGlassSurface? = null,
         var emptyBase: Int = 0,
         var emptyApplied: Int = 0,
         var tailBase: Int = 0,
@@ -958,8 +960,10 @@ internal object ConversationTabsRuntime {
         val ctx = host.root.context
         val density = ctx.resources.displayMetrics.density
         fun dp(value: Int) = (value * density + .5f).toInt()
-        val dark = ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-        host.strip.setBackgroundColor(if (dark) Color.rgb(25, 25, 25) else Color.rgb(247, 247, 247))
+        val surface = host.tabGlass ?: TabGlassSurface(
+            host.strip, AeonLabStorage.preferences(ctx, GlassFeature.PREFS)
+        ).also { host.tabGlass = it }
+        surface.refresh()
         config.tabs.forEach { tab ->
             val button = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL

@@ -19,7 +19,7 @@ class GlassFeature : BaseFeature() {
 
     override fun onFeatureInit(context: FeatureContext) {
         registerSettingsProvider(object : SimpleFeatureSettingsProvider(
-            ID, "液态玻璃", "聊天气泡、长按菜单和悬浮栏的独立样式",
+            ID, "液态玻璃", "聊天气泡、长按菜单、悬浮栏和首页分组栏的独立样式",
             FeatureSettingsProvider.CATEGORY_PRACTICAL
         ) {})
     }

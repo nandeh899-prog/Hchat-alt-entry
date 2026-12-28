@@ -6,5 +6,6 @@ tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 java -cp "$K/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect \
   -cp "$K/kotlin-stdlib-2.4.0.jar" "$P"/ChatBar{Runtime,Targets,Surface}.kt \
-  scripts/tests/glass/bars/*.kt -d "$tmp/tests.jar" &&
-java -cp "$tmp/tests.jar:$K/*" com.aeonlab.toolkit.hooks.items.messagebubble.ChatBarRegressionKt
+  "$P"/../conversationtabs/TabGlassSurface.kt scripts/tests/glass/bars/*.kt -d "$tmp/tests.jar" &&
+java -cp "$tmp/tests.jar:$K/*" com.aeonlab.toolkit.hooks.items.messagebubble.ChatBarRegressionKt &&
+java -cp "$tmp/tests.jar:$K/*" com.aeonlab.toolkit.hooks.items.conversationtabs.TabGlassRegressionKt

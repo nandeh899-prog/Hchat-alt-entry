@@ -45,6 +45,8 @@ internal fun GlassMiuixPage(
                     InsetDivider()
                     SwitchRow(sp, "bubbles", "聊天气泡", "普通消息优先显示玻璃气泡，系统消息保持原设置。", true)
                     InsetDivider()
+                    SwitchRow(sp, "homeTabs", "首页分组栏", "为已启用的会话分组栏添加玻璃底色，不改变标签位置。", false)
+                    InsetDivider()
                     SwitchRow(sp, "chatTop", "悬浮标题栏", "仅美化聊天页内的标题栏，不改首页标题栏。", false)
                     InsetDivider()
                     SwitchRow(sp, "chatBottom", "悬浮输入栏", "为输入行添加内缩圆角背景，保留原有按钮位置。", false)

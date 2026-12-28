@@ -115,3 +115,6 @@ internal class MainQueueFixture {
     fun removeCallbacks(callback: Runnable) { pending.removeAll { it === callback } }
 }
 internal object ConversationTabsStore { const val PREFS_NAME = "conversation_tabs" }
+
+// The geometry harness excludes render(); the glass harness tests the real surface.
+internal class TabGlassSurface
