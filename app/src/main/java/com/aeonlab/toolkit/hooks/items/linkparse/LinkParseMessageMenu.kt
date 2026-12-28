@@ -1,5 +1,15 @@
 package com.aeonlab.toolkit.hooks.items.linkparse
 
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ContextWrapper
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.drawable.BitmapDrawable
+import android.os.Handler
+import android.os.Looper
 import android.view.MenuItem
 import android.view.View
 import com.aeonlab.toolkit.hooks.api.core.WeChatApis
@@ -23,8 +33,10 @@ internal class LinkParseMessageMenu(
 ) {
     private data class Binding(
         val id: Long, val talker: String,
-        val match: WorkLinkMatcher.Match, val action: LinkParseAction
+        val match: WorkLinkMatcher.Match, val view: WeakReference<View>
     )
+    private val main = Handler(Looper.getMainLooper())
+    private var chooser: WeakReference<AlertDialog>? = null
     private val bindings = HashMap<Int, Binding>()
     private var lastMenu: WeakReference<Any>? = null
     private var lastBase = 0
@@ -79,6 +91,10 @@ internal class LinkParseMessageMenu(
     @Synchronized
     fun destroy() {
         stopped = true
+        main.post {
+            runCatching { chooser?.get()?.dismiss() }
+            chooser = null
+        }
         ready = false
         synchronized(bindings) { bindings.clear() }
         hooks.values.forEach { handle ->
@@ -113,28 +129,21 @@ internal class LinkParseMessageMenu(
         val base = synchronized(bindings) {
             if (previous == null || previous.id != id || previous.talker != msg.talker ||
                 previous.match != match || lastMenu?.get() !== menu || lastBase == 0 ||
-                (KavaReflector.invokeMethod(menu, "findItem", lastBase) == null &&
-                 KavaReflector.invokeMethod(menu, "findItem", lastBase + 1) == null)) {
+                KavaReflector.invokeMethod(menu, "findItem", lastBase) == null) {
                 lastMenu = WeakReference(menu)
-                lastBase = nextBase.getAndAdd(2)
+                lastBase = nextBase.getAndIncrement()
             }
             lastBase
         }
-        val added = ArrayList<MenuItem>(2)
-        fun bind(itemId: Int, title: String, action: LinkParseAction) {
-            val item = addMenuItem(menu, view, itemId, title) ?: return
-            added.add(item)
-            synchronized(bindings) {
-                if (!stopped) bindings[itemId] = Binding(id, msg.talker, match, action)
-            }
+        val item = addMenuItem(menu, view, base, "解析") ?: run {
+            trace("菜单添加失败")
+            return
         }
-        if (rules.manualVideo) bind(base, "解析视频", LinkParseAction.VIDEO)
-        if (rules.manualAudio) bind(base + 1, "解析音频", LinkParseAction.AUDIO)
-        if (added.isEmpty()) log("解析菜单添加失败", null)
-        else {
-            trace("菜单已添加")
-            moveMessageItemsToFront(menu, added)
+        synchronized(bindings) {
+            if (!stopped) bindings[base] = Binding(id, msg.talker, match, WeakReference(view))
         }
+        trace("菜单已添加")
+        moveMessageItemsToFront(menu, listOf(item))
     }
 
     private fun click(param: XC_MethodHook.MethodHookParam) {
@@ -146,14 +155,65 @@ internal class LinkParseMessageMenu(
             bindings.clear()
             current
         }
-        if (stopped || !settings.permitsManual(binding.match.platform, binding.action)) return
+        main.post {
+            if (stopped) return@post
+            runCatching { showChooser(binding) }.onFailure {
+                log("打开解析选项失败", it)
+                notice("无法打开解析选项，请重新长按")
+            }
+        }
+    }
+
+    private fun activityOf(view: View?): Activity? {
+        var current = view?.context ?: return null
+        repeat(16) {
+            val owner = current as? Activity
+            if (owner != null) return owner.takeUnless { it.isFinishing || it.isDestroyed }
+            current = (current as? ContextWrapper)?.baseContext ?: return null
+        }
+        return null
+    }
+
+    private fun showChooser(binding: Binding) {
+        val activity = activityOf(binding.view.get()) ?: run {
+            notice("聊天页面已变化，请重新长按")
+            return
+        }
+        val options = listOf(
+            LinkParseAction.VIDEO to "提取视频",
+            LinkParseAction.AUDIO to "提取音频"
+        ).filter { settings.permitsManual(binding.match.platform, it.first) }
+        if (options.isEmpty()) return
+        chooser?.get()?.dismiss()
+        var selected = false
+        val dialog = AlertDialog.Builder(activity)
+            .setTitle("解析作品")
+            .setItems(options.map { it.second }.toTypedArray()) { source, index ->
+                if (!selected && !stopped && chooser?.get() === source &&
+                    !activity.isFinishing && !activity.isDestroyed && index in options.indices) {
+                    selected = true
+                    runCatching { choose(binding, options[index].first) }.onFailure {
+                        log("手动解析选择失败", it)
+                        notice("解析失败，请重新长按")
+                    }
+                }
+            }
+            .setNegativeButton("取消", null)
+            .create()
+        dialog.setOnDismissListener { if (chooser?.get() === it) chooser = null }
+        chooser = WeakReference(dialog)
+        dialog.show()
+    }
+
+    private fun choose(binding: Binding, action: LinkParseAction) {
+        if (stopped || !settings.permitsManual(binding.match.platform, action)) return
         val msg = WeChatApis.message().store()?.getMessageById(binding.id)
         if (msg == null || msg.msgId != binding.id || msg.talker != binding.talker ||
             WorkLinkMatcher.find(msg.bodyContent(), settings::enabled) != binding.match) {
             notice("消息已变化，请重新长按")
             return
         }
-        submit(binding.talker, binding.id, binding.match, binding.action)
+        submit(binding.talker, binding.id, binding.match, action)
     }
 
     private fun messageId(message: Any): Long {
@@ -284,8 +344,9 @@ internal class LinkParseMessageMenu(
         val item = (KavaReflector.invokeMethod(menu, "add", readMenuGroupId(menu), id, 0, title) as? MenuItem)
             ?: find() ?: return null
         runCatching { item.title = title }
-        val icon = menuIconResId(view)
-        if (icon != 0) runCatching { item.setIcon(icon) }
+        runCatching { item.setIcon(parseIcon(view)) }.onFailure {
+            runCatching { item.setIcon(android.R.drawable.stat_sys_download) }
+        }
         return item
     }
     private fun readMenuGroupId(menu: Any): Int {
@@ -297,16 +358,32 @@ internal class LinkParseMessageMenu(
         return 0
     }
 
-    private fun menuIconResId(view: View): Int {
-        val resources = view.context.resources
-        val packageName = view.context.packageName
-        for (type in arrayOf("raw", "drawable")) {
-            val id = resources.getIdentifier("icons_filled_download", type, packageName)
-            if (id != 0) return id
+    private fun parseIcon(view: View): BitmapDrawable {
+        val res = view.resources
+        val size = (24f * res.displayMetrics.density + 0.5f).toInt().coerceAtLeast(1)
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.scale(size / 24f, size / 24f)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE
+            strokeWidth = 1.8f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            style = Paint.Style.STROKE
         }
-        return 0
+        canvas.drawPath(Path().apply {
+            moveTo(11f, 19f); lineTo(5f, 19f); quadTo(2f, 19f, 2f, 16f)
+            lineTo(2f, 7f); quadTo(2f, 4f, 5f, 4f)
+            lineTo(19f, 4f); quadTo(22f, 4f, 22f, 7f); lineTo(22f, 10f)
+            moveTo(18f, 13f); lineTo(18f, 21f)
+            moveTo(14.5f, 17.5f); lineTo(18f, 21f); lineTo(21.5f, 17.5f)
+        }, paint)
+        paint.style = Paint.Style.FILL
+        canvas.drawPath(Path().apply {
+            moveTo(8f, 8f); lineTo(14f, 11.5f); lineTo(8f, 15f); close()
+        }, paint)
+        return BitmapDrawable(res, bitmap)
     }
-
 
     private companion object {
         val nextBase = java.util.concurrent.atomic.AtomicInteger(0x6A4C7100)

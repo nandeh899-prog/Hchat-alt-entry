@@ -95,9 +95,9 @@ internal fun LinkParseMainPage(
             item { SmallTitle(text = "聊天长按菜单") }
             item {
                 SettingsCard {
-                    SwitchRow(prefs, LinkParseSettings.KEY_MENU_VIDEO, "长按解析视频", "长按作品链接，选择「解析视频」发送到原聊天", false)
+                    SwitchRow(prefs, LinkParseSettings.KEY_MENU_VIDEO, "长按解析视频", "长按作品链接，选择「解析」→「提取视频」，发送到原聊天", false)
                     InsetDivider()
-                    SwitchRow(prefs, LinkParseSettings.KEY_MENU_AUDIO, "长按解析音频", "选择「解析音频」发送微信语音；手动操作不受自动规则和白名单限制", false)
+                    SwitchRow(prefs, LinkParseSettings.KEY_MENU_AUDIO, "长按解析音频", "选择「解析」→「提取音频」，发送微信语音；手动操作不受自动规则和白名单限制", false)
                 }
             }
         }
