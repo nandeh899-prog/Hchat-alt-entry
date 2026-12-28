@@ -13958,7 +13958,7 @@ private fun CustomNotificationRuleListPage(
                 it.label.lowercase(Locale.US).contains(lower) ||
                 it.talker.lowercase(Locale.US).contains(lower)
             )
-    }.sortedWith(compareBy<CustomNotificationRule> { !it.enabled }.thenBy { it.group }.thenBy { it.label.lowercase(Locale.US) })
+    }.sortedWith(compareBy<CustomNotificationRule> { it.group }.thenBy { it.label.lowercase(Locale.US) }.thenBy { it.talker })
     val visibleTalkers = visible.mapTo(LinkedHashSet()) { it.talker }
     val allVisibleSelected = visibleTalkers.isNotEmpty() && visibleTalkers.all { it in selectedTalkers }
     val selectedRules = rules.filter { it.talker in selectedTalkers }
@@ -14043,7 +14043,7 @@ private fun CustomNotificationRuleListPage(
                 rules.isEmpty() -> item { SettingsCard { EmptyText("暂无会话规则，点击底部“添加会话”。") } }
                 visible.isEmpty() -> item { SettingsCard { EmptyText("没有匹配结果") } }
                 else -> visible.forEach { rule ->
-                    item {
+                    item(key = "notification-rule:${rule.talker}") {
                         SettingsCard(modifier = Modifier.padding(bottom = 8.dp)) {
                             if (batchDeleteMode) {
                                 OptionChoiceRow(

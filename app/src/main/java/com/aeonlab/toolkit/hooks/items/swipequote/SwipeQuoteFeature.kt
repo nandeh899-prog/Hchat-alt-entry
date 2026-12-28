@@ -320,9 +320,8 @@ private class SwipeQuoteAdapter(
     }
 
     private fun showToast(message: String) {
-        val activity = WeChatApis.currentActivity()?.currentActivity()
-        val toastContext = activity ?: context.hostContext()
         mainHandler.post {
+            val toastContext = WeChatApis.currentActivity()?.currentActivity() ?: context.hostContext()
             Toast.makeText(toastContext, message, Toast.LENGTH_SHORT).show()
         }
     }
@@ -692,6 +691,9 @@ private class SwipeQuoteAdapter(
             val selection = repeatSelectionForTarget(target) ?: return false
             val message = selection.message
             if (isUnsupportedRepeatMessage(message)) return false
+            if (message.isVideo() || WeChatMessageTypes.normalize(message.type) == 62) {
+                return repeatLocalVideo(talker, target.msgId, selection)
+            }
             if (message.isQuote() && repeatQuoteMessage(talker, message)) return true
             if (message.isVoice() && repeatVoiceSilentlyAsync(
                     talker,
@@ -705,6 +707,99 @@ private class SwipeQuoteAdapter(
             startQuickRetransmit(talker, payload)
         }.getOrElse {
             logger("复读消息处理失败", it)
+            false
+        }
+    }
+
+    private val videoBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun repeatLocalVideo(talker: String, id: Long, selection: RepeatMessageSelection): Boolean {
+        if (id <= 0L || selection.message.talker != talker || selection.message.msgId != id) return false
+        if (Looper.myLooper() != Looper.getMainLooper()) return false
+        val page = WeChatApis.chatPage() ?: return false
+        val origin = java.lang.ref.WeakReference(WeChatApis.currentActivity()?.currentActivity() ?: return false)
+        if (!videoBusy.compareAndSet(false, true)) {
+            showToast("正在准备视频，请稍候")
+            return true
+        }
+        val changed = java.util.concurrent.atomic.AtomicBoolean(false)
+        val subscription = try {
+            page.subscribe { event ->
+                if (event.isExit() || event.talker != talker) changed.set(true)
+            }
+        } catch (e: Exception) {
+            videoBusy.set(false)
+            return false
+        }
+        fun finishVideo() {
+            try { subscription?.unsubscribe() } finally { videoBusy.set(false) }
+        }
+        val job = Runnable {
+            var posted = false
+            var scratch: java.io.File? = null
+            try {
+                val videos = WeChatApis.media()?.videos()
+                if (videos == null || !videos.canSendSilently()) {
+                    showToast("视频发送接口暂不可用")
+                    return@Runnable
+                }
+                val candidates = listOfNotNull(selection.message, selection.storedMessage, selection.nativeMessage).distinct()
+                    .filter { it.msgId == id && it.talker == talker &&
+                        (it.isVideo() || WeChatMessageTypes.normalize(it.type) == 62) }
+                val expected = candidates.maxOfOrNull { it.getVideoMsg()?.length ?: 0L } ?: 0L
+                val tmp = java.io.File.createTempFile("repeat_", ".mp4", context.hostContext().cacheDir)
+                scratch = tmp
+                val source = candidates.map { it.imagePath.trim() }.distinct().asSequence()
+                    .filter { it.isNotEmpty() }
+                    .map { videos.resolvePathToken(it, tmp) }
+                    .filter { it.isNotBlank() }
+                    .map { java.io.File(it) }
+                    .firstOrNull { it.isFile && it.canRead() && it.length() > 0L && it.length() >= expected }
+                if (source == null) {
+                    showToast("请先打开视频并下载完整后再复读")
+                    return@Runnable
+                }
+                val prepared = videos.prepareRepeat(source, expected)
+                if (prepared == null) {
+                    showToast("视频暂不可用，请确认已下载完整且可播放")
+                    return@Runnable
+                }
+                try {
+                    posted = mainHandler.post {
+                        try {
+                            val activity = origin.get()
+                            if (activity == null || activity.isFinishing || activity.isDestroyed ||
+                                activity !== WeChatApis.currentActivity()?.currentActivity() ||
+                                !activity.hasWindowFocus() || page !== WeChatApis.chatPage() ||
+                                page.currentTalker() != talker || changed.get()) {
+                                showToast("聊天页已切换或失去焦点，已取消视频复读")
+                            } else if (!prepared.submit(talker)) {
+                                showToast("视频复读提交失败")
+                            }
+                        } catch (e: Exception) {
+                            logger("视频复读提交异常：" + e.javaClass.simpleName, null)
+                            showToast("视频复读提交失败")
+                        } finally {
+                            try { prepared.close() } finally { finishVideo() }
+                        }
+                    }
+                    if (!posted) showToast("视频复读提交失败")
+                } finally {
+                    if (!posted) prepared.close()
+                }
+            } catch (e: Exception) {
+                logger("视频复读准备失败：" + e.javaClass.simpleName, null)
+                showToast("视频复读失败，请确认视频可播放")
+            } finally {
+                runCatching { scratch?.delete() }
+                if (!posted) finishVideo()
+            }
+        }
+        return try {
+            Thread(job, "AeonLab-RepeatVideo").apply { isDaemon = true }.start()
+            true
+        } catch (e: Exception) {
+            finishVideo()
             false
         }
     }

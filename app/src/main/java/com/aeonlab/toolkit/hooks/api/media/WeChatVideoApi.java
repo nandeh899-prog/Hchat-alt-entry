@@ -111,6 +111,11 @@ public final class WeChatVideoApi {
     }
 
     public String resolvePathToken(String token) {
+        return resolvePathToken(token, null);
+    }
+
+    /** Only the caller-owned scratch file may be overwritten; direct paths stay read-only. */
+    public String resolvePathToken(String token, File scratch) {
         if (TextUtils.isEmpty(token)) {
             return "";
         }
@@ -133,7 +138,7 @@ public final class WeChatVideoApi {
             String resolvedPath = (String) value;
             return materializeVideoPath(
                     resolvedPath,
-                    method.getDeclaringClass().getClassLoader());
+                    method.getDeclaringClass().getClassLoader(), scratch);
         } catch (Throwable e) {
             log("解析视频消息路径失败: " + e.getMessage());
             return "";
@@ -310,15 +315,15 @@ public final class WeChatVideoApi {
         }
     }
 
-    private synchronized String materializeVideoPath(String path, ClassLoader classLoader) {
+    private synchronized String materializeVideoPath(String path, ClassLoader classLoader, File scratch) {
         if (TextUtils.isEmpty(path)) return "";
         File direct = new File(path);
         if (direct.isFile()) return direct.getAbsolutePath();
 
         File dir = new File(hostContext.getCacheDir(), "AeonLab_message_video");
         if (!dir.isDirectory() && !dir.mkdirs()) return "";
-        File target = new File(dir, "video_" + Integer.toHexString(path.hashCode()) + ".mp4");
-        if (target.isFile() && target.length() > 0L) return target.getAbsolutePath();
+        File target = scratch != null ? scratch : new File(dir, "video_" + Integer.toHexString(path.hashCode()) + ".mp4");
+        if (scratch == null && target.isFile() && target.length() > 0L) return target.getAbsolutePath();
 
         InputStream input = openVfsInputStream(classLoader, path);
         if (input == null) {
@@ -378,19 +383,77 @@ public final class WeChatVideoApi {
             log("发送视频失败: API未就绪");
             return false;
         }
+        try (PreparedVideo prepared = prepare(file, thumbPath, -1L)) {
+            return prepared != null && prepared.submit(talker);
+        }
+    }
+
+    /** Worker thread only. A non-negative expected length enables repeat-specific checks. */
+    public PreparedVideo prepareRepeat(File file, long expected) {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper() || !isAvailable()) return null;
+        return prepare(file, "", Math.max(0L, expected));
+    }
+
+    private PreparedVideo prepare(File file, String thumbPath, long expected) {
         VideoSendSource source = null;
-        boolean submitted = false;
         try {
+            long before = file.length();
             source = VideoSendSource.copy(hostContext.getCacheDir(), file);
-            String ownedVideoPath = source.video.getAbsolutePath();
+            long bytes = source.video.length();
+            if (expected >= 0 && (bytes < expected || bytes != before || file.length() != before)) return null;
+            String path = source.video.getAbsolutePath();
             if (!TextUtils.isEmpty(thumbPath) && new File(thumbPath).isFile()) {
                 java.nio.file.Files.copy(new File(thumbPath).toPath(), source.thumbnail.toPath());
             }
-            String realThumbPath = ensureThumbPath(ownedVideoPath, source.thumbnail.getAbsolutePath(), source.thumbnail);
-            if (TextUtils.isEmpty(realThumbPath)) {
-                com.aeonlab.toolkit.utils.HLog.e("[AeonLab:Video] 视频无法解码或缩略图不可用，字节数=" + source.video.length());
-                return false;
+            String thumb = ensureThumbPath(path, source.thumbnail.getAbsolutePath(), source.thumbnail);
+            if (TextUtils.isEmpty(thumb)) return null;
+            int duration = videoDurationSeconds(path);
+            if (expected >= 0 && duration <= 0) return null;
+            PreparedVideo result = new PreparedVideo(source, thumb, duration, expected >= 0);
+            source = null;
+            return result;
+        } catch (Throwable e) {
+            com.aeonlab.toolkit.utils.HLog.e("[AeonLab:Video] 视频准备失败: " + e.getClass().getSimpleName());
+            return null;
+        } finally {
+            if (source != null) source.close();
+        }
+    }
+
+    /** One-shot ownership: close before submission, or transfer to the completion watcher. */
+    public final class PreparedVideo implements AutoCloseable {
+        private VideoSendSource pending;
+        private final String thumb;
+        private final int duration;
+        private final boolean repeat;
+
+        private PreparedVideo(VideoSendSource source, String thumb, int duration, boolean repeat) {
+            this.pending = source;
+            this.thumb = thumb;
+            this.duration = duration;
+            this.repeat = repeat;
+        }
+
+        public synchronized boolean submit(String talker) {
+            if (pending == null || TextUtils.isEmpty(talker)) return false;
+            if (repeat && android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) return false;
+            VideoSendSource source = pending;
+            pending = null;
+            return submitPrepared(talker, source, thumb, duration);
+        }
+
+        @Override public synchronized void close() {
+            if (pending != null) {
+                pending.close();
+                pending = null;
             }
+        }
+    }
+
+    private boolean submitPrepared(String talker, VideoSendSource source, String realThumbPath, int duration) {
+        boolean submitted = false;
+        try {
+            String ownedVideoPath = source.video.getAbsolutePath();
             Object task = newTask();
             if (task == null) return false;
 
@@ -398,7 +461,7 @@ public final class WeChatVideoApi {
             setField(task, "b", sendContext());
             setField(task, "c", false);
             setField(task, "d", 0);
-            setField(task, "e", videoDurationSeconds(ownedVideoPath));
+            setField(task, "e", duration);
             setField(task, "f", ownedVideoPath);
             setField(task, "g", realThumbPath);
             setField(task, "h", talker);
@@ -413,13 +476,12 @@ public final class WeChatVideoApi {
             executeTask(task);
             submitted = true;
             watchVideoTask((AsyncTask<?, ?, ?>) task, source);
-            com.aeonlab.toolkit.utils.HLog.i("[AeonLab:Video] 视频任务已提交，独立源字节数=" + source.video.length());
             return true;
         } catch (Throwable e) {
-            com.aeonlab.toolkit.utils.HLog.e("[AeonLab:Video] 发送视频异常", e);
-            return false;
+            com.aeonlab.toolkit.utils.HLog.e("[AeonLab:Video] 视频任务异常", e);
+            return submitted;
         } finally {
-            if (!submitted && source != null) source.close();
+            if (!submitted) source.close();
         }
     }
 
