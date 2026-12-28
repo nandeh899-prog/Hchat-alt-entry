@@ -2,6 +2,13 @@
     "channel": "stable",
     "versions": [
         {
+            "versionName": "5.6.1",
+            "versionCode": 1181,
+            "runId": 52253991914,
+            "size": 6686552,
+            "releaseNotes": "新增多平台作品链接解析，保留抖音、小红书内置兜底；长按「解析」可选择提取视频或音频。修复设置页重复进入闪退，改进消息与朋友圈视频发送兼容性。"
+        },
+        {
             "versionName": "5.6.0.1175-theme",
             "versionCode": 1175,
             "runId": 52047563546,
