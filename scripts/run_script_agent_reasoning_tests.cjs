@@ -31,12 +31,12 @@ function run(args) {
     process.stderr.write(result.stderr || '');
     if (result.error || result.status !== 0) throw result.error || new Error('JVM check failed: ' + result.status);
 }
-const source = 'app/src/main/java/h/Hchat/hooks/items/script/agent/';
+const source = 'app/src/main/java/com/aeonlab/toolkit/hooks/items/script/agent/';
 const tests = 'scripts/tests/script_agent_reasoning/';
 run(['-Xmx256m', '-cp', compiler.join(path.delimiter), 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
     '-no-stdlib', '-no-reflect', '-classpath', [stdlib, json].join(path.delimiter), '-d', artifact,
     ...['ScriptPluginAgentModels.kt', 'ScriptPluginAgentSettings.kt', 'ScriptPluginAgentProviderAdapter.kt',
-        'ScriptPluginAgentReasoning.kt'].map(file => source + file),
+        'ScriptPluginAgentReasoning.kt', 'ScriptPluginAgentRequestHeaders.kt'].map(file => source + file),
     ...fs.readdirSync(path.join(root, tests)).filter(file => file.endsWith('.kt')).map(file => tests + file)]);
 run(['-cp', [artifact, stdlib, json].join(path.delimiter), 'com.aeonlab.toolkit.hooks.items.script.agent.ReasoningRegressionKt']);
 console.log('Test artifacts: ' + output);

@@ -3,7 +3,7 @@ package com.aeonlab.toolkit.preferences
 import android.content.Context
 import android.content.SharedPreferences
 
-object HchatStorage {
+object AeonLabStorage {
     val store = MemoryPreferences()
     fun preferences(context: Context, name: String): SharedPreferences = store
 }
