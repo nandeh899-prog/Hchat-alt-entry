@@ -14,9 +14,12 @@ internal object MenuGlass {
         val original = card.background ?: return
         if (original is LiquidGlassDrawable || original.isStateful || card.backgroundTintList != null) return
         if (!card.isAttachedToWindow || card.width <= 0 || card.height <= 0) return
-        val first = cells.first() as? ViewGroup ?: return
-        val label = (0 until first.childCount).map { first.getChildAt(it) }
-            .filterIsInstance<TextView>().firstOrNull() ?: return
+        val label = when (val first = cells.first()) {
+            is TextView -> first
+            is ViewGroup -> (0 until first.childCount).map { first.getChildAt(it) }
+                .filterIsInstance<TextView>().firstOrNull() ?: return
+            else -> return
+        }
         val dark = Color.luminance(label.currentTextColor) > 0.45f
         val radius = if (round) 20f else 14f
         fun surface(alpha: Int) = (alpha shl 24) or (if (dark) 0x20242A else 0xFAFCFF)

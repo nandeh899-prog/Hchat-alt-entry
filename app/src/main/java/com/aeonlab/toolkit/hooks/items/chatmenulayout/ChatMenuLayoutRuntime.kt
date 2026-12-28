@@ -23,6 +23,7 @@ internal class ChatMenuLayoutRuntime(
     private val prefs = ChatMenuLayoutSettings.preferences(context.hostContext())
     private val glass = AeonLabStorage.preferences(context.hostContext(), GlassFeature.PREFS)
     private fun menuGlass() = glass.getBoolean("enabled", false) && glass.getBoolean("menu", false)
+    private fun homeGlass() = glass.getBoolean("enabled", false) && glass.getBoolean("homeMenu", false)
     @Volatile private var installed = false
     private val appliedSignatures = java.util.WeakHashMap<View, String>()
 
@@ -37,18 +38,21 @@ internal class ChatMenuLayoutRuntime(
                 runCatching {
                     HookRegistry.get().hook(method, object : XC_MethodHook() {
                         override fun afterHookedMethod(param: MethodHookParam) {
-                            if (!ChatMenuLayoutSettings.isEnabled(prefs) && !menuGlass()) return
+                            if (!ChatMenuLayoutSettings.isEnabled(prefs) && !menuGlass() && !homeGlass()) return
                             val popup = param.thisObject as? PopupWindow ?: return
                             val content = popup.contentView ?: return
                             content.postDelayed({
-                                runCatching {
-                                    if (popup.isShowing && popup.contentView === content && isChatMenu(content)) {
+                                runCatching inspect@{
+                                    if (!popup.isShowing || popup.contentView !== content) return@inspect
+                                    if ((ChatMenuLayoutSettings.isEnabled(prefs) || menuGlass()) && isChatMenu(content)) {
                                         if (ChatMenuLayoutSettings.isEnabled(prefs)) applyLayout(popup, content)
                                         if (menuGlass() && content.isAttachedToWindow) {
                                             val cells = ArrayList<View>()
                                             walk(content) { if (it.isShown && isItemRoot(it)) cells.add(it) }
                                             MenuGlass.apply(content, cells, glass.getBoolean("round", false))
                                         }
+                                    } else if (homeGlass()) {
+                                        HomeMenuGlass.apply(content, glass.getBoolean("round", false))
                                     }
                                 }.onFailure { logger("应用菜单布局失败", it) }
                             }, 60L)

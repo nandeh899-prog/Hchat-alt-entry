@@ -2894,3 +2894,7 @@ LayoutListenerView   1240..2480,0-2772   (第 2 页)
 ### 液态玻璃：首页分组栏
 独立子开关 homeTabs 默认关闭，需启用液态玻璃与会话分组栏。TabGlassSurface 仅管理模块创建的横向栏背景，绘制静态渐变和高光，不截图或采样列表。切换开关不重建标签，分离时撤销配置监听和待执行刷新。关闭恢复深浅底色；若其他组件已接管背景则不覆盖。
 回归：bash scripts/run_chat_bar_tests.sh；node scripts/run_conversation_tabs_lifecycle_tests.cjs。真机另验主题双开、横向滚动、空组下拉、关闭恢复。
+
+### 液态玻璃：首页右上角菜单
+homeMenu 默认关闭。复用既有弹窗回调，限定首页 Activity、所属窗口、右上区域和至少三条不同的简体中文菜单文案。只替换有背景的公共容器，不调用聊天菜单重排，不截图。分离时仅恢复仍由本功能持有的背景。
+bash scripts/run_menu_glass_tests.sh 验证两组定位策略，真实微信窗口命中及点击、关闭恢复需要真机检查。
