@@ -38,12 +38,14 @@ internal fun GlassMiuixPage(
                 bottom = padding.calculateBottomPadding() + 84.dp
             )
         ) {
-            item { SmallTitle(text = "独立美化 · 重新进入聊天后查看效果") }
+            item { SmallTitle(text = "独立美化 · 气泡重进聊天生效，菜单下次打开生效") }
             item {
                 SettingsCard {
                     SwitchRow(sp, "enabled", "启用液态玻璃", "不依赖主题美化。关闭后按原有图片气泡或微信默认样式显示。", false)
                     InsetDivider()
                     SwitchRow(sp, "bubbles", "聊天气泡", "普通消息优先显示玻璃气泡，系统消息保持原设置。", true)
+                    InsetDivider()
+                    SwitchRow(sp, "menu", "聊天长按菜单", "为可识别的图标菜单添加渐变和高光，不截屏，无需开启长按菜单布局。", false)
                     InsetDivider()
                     SwitchRow(sp, "tint", "区分发出消息", "为自己发出的气泡添加浅绿色调。", true)
                     InsetDivider()
