@@ -15,6 +15,7 @@ import com.aeonlab.toolkit.hooks.items.chattime.ChatTimeStyleFeature
 import com.aeonlab.toolkit.hooks.items.conversationgroup.ConversationGroupFeature
 import com.aeonlab.toolkit.hooks.items.conversationtabs.ConversationTabsFeature
 import com.aeonlab.toolkit.hooks.items.custombottombar.CustomBottomBarFeature
+import com.aeonlab.toolkit.hooks.items.homesidebar.HomeSidebarFeature
 import com.aeonlab.toolkit.hooks.items.customfriendavatar.CustomFriendAvatarFeature
 import com.aeonlab.toolkit.hooks.items.customnotify.CustomNotificationFeature
 import com.aeonlab.toolkit.hooks.items.editmsg.EditMessageFeature
@@ -113,6 +114,7 @@ object FeatureRegistry {
             .register(WechatApiFeature())
 
             .register(FloatingShortcutFeature())
+            .register(HomeSidebarFeature())
             .register(CustomBottomBarFeature())
             .register(RoundAvatarFeature())
             .register(ThemeFeature())

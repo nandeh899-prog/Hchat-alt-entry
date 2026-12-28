@@ -248,6 +248,7 @@ import com.aeonlab.toolkit.hooks.items.conversationgroup.ConversationGroupStore
 import com.aeonlab.toolkit.hooks.items.conversationtabs.ConversationTabsFeature
 import com.aeonlab.toolkit.hooks.items.conversationtabs.ConversationTabsStore
 import com.aeonlab.toolkit.hooks.items.custombottombar.CustomBottomBarFeature
+import com.aeonlab.toolkit.hooks.items.homesidebar.HomeSidebarFeature
 import com.aeonlab.toolkit.hooks.items.custombottombar.FloatingBottomBarSettings
 import com.aeonlab.toolkit.hooks.items.customnotify.CustomNotificationFeature
 import com.aeonlab.toolkit.hooks.items.customnotify.CustomNotificationRule
@@ -708,6 +709,7 @@ internal fun featureSubSearchTerms(featureId: String): List<String> {
         HomeTextColorFeature.ID -> listOf("首页文字颜色", "标题颜色", "副标题颜色", "渐变文字", "微信首页", "通讯录", "发现", "我")
         ChatTimeStyleFeature.ID -> listOf("会话时间样式", "聊天时间", "微信时间", "自定义时间", "隐藏时间", "时间格式")
         HideChatAvatarFeature.ID -> listOf("隐藏头像", "隐藏自己头像", "隐藏对方头像", "聊天头像", "群聊头像", "私聊头像")
+        HomeSidebarFeature.ID -> listOf("负一屏", "主页侧滑栏", "左侧抽屉", "文字签名", "快捷入口")
         CustomBottomBarFeature.ID -> listOf(
             "自定义底栏", "底部导航", "微信首页", "修改图标", "修改标题", "隐藏标题", "隐藏底栏"
         )

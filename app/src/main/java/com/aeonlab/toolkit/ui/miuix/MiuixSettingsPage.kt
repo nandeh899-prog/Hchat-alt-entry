@@ -256,6 +256,7 @@ import com.aeonlab.toolkit.hooks.items.conversationgroup.ConversationGroupStore
 import com.aeonlab.toolkit.hooks.items.conversationtabs.ConversationTabsFeature
 import com.aeonlab.toolkit.hooks.items.conversationtabs.ConversationTabsStore
 import com.aeonlab.toolkit.hooks.items.custombottombar.CustomBottomBarFeature
+import com.aeonlab.toolkit.hooks.items.homesidebar.HomeSidebarFeature
 import com.aeonlab.toolkit.hooks.items.custombottombar.FloatingBottomBarSettings
 import com.aeonlab.toolkit.hooks.items.customnotify.CustomNotificationFeature
 import com.aeonlab.toolkit.hooks.items.customnotify.CustomNotificationRule
@@ -3244,6 +3245,7 @@ private fun practicalFeatureGroups(
                 ThemeFeature.ID,
                 InputHintFeature.ID,
                 CustomFriendAvatarFeature.ID,
+                HomeSidebarFeature.ID,
                 CustomBottomBarFeature.ID,
                 FloatingBottomBarSettings.FEATURE_ID
             )
@@ -4607,6 +4609,7 @@ internal fun FeatureSettingsPage(
         LegacyChatInputFeature.ID -> LegacyChatInputMiuixPage(context, provider, onBack)
         LinkParseFeature.ID -> LinkParseMiuixPage(context, provider, onBack)
         HideChatAvatarFeature.ID -> HideChatAvatarMiuixPage(context, provider, onBack)
+        HomeSidebarFeature.ID -> HomeSidebarMiuixPage(context, provider, onBack)
         CustomBottomBarFeature.ID -> CustomBottomBarMiuixPage(context, provider, onBack)
         FloatingBottomBarSettings.FEATURE_ID -> FloatingBottomBarMiuixPage(context, provider, onBack)
         RoundAvatarFeature.ID -> RoundAvatarMiuixPage(context, provider, onBack)
