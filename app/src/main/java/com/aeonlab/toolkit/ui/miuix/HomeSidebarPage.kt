@@ -49,8 +49,12 @@ internal fun HomeSidebarMiuixPage(
                 SettingsCard {
                     SwitchRow(
                         sp, "enabled", "启用负一屏",
-                        "在首页会话列表左侧向右滑动并松手打开。避开系统返回手势区，聊天页不触发。", false
+                        "在微信首页打开卡片面板，聊天页不触发。", false
                     )
+                    InsetDivider()
+                    SwitchRow(sp, "titleEntry", "首页标题栏入口", "点击首页左上角按钮打开负一屏。", true)
+                    InsetDivider()
+                    SwitchRow(sp, "swipe", "右滑打开负一屏", "与系统返回手势冲突时请关闭。", false)
                     InsetDivider()
                     SwitchRow(
                         sp, "wideEdge", "加宽触发区域",
