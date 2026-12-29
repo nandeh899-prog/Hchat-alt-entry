@@ -1,6 +1,8 @@
 package com.aeonlab.toolkit.hooks.items.secretfriend
 
 import android.content.Context
+import android.content.ContextWrapper
+import android.app.Activity
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -42,15 +44,23 @@ object SecretFriendGesture {
     private var tapCount = 0
     private var lastTapAt = 0L
     private var lastEventTime = -1L
+    private var lastEventAction = -1
+    private var lastEventView: WeakReference<View>? = null
 
     @Synchronized
     fun install(cl: ClassLoader): String {
         if (installed) return "已安装"
         classLoader = cl
+        val fallback = installTitleTouchFallback()
         val homeUi = SecretFriendHooks.loadClass(cl, HOME_UI)
-            ?: throw IllegalStateException("HomeUI 未找到")
-        val method = KavaReflector.findMethodRecursive(homeUi, TITLE_METHOD, Boolean::class.javaPrimitiveType!!)
-            ?: throw IllegalStateException("HomeUI#$TITLE_METHOD(boolean) 未找到")
+        val method = homeUi?.let {
+            KavaReflector.findMethodRecursive(it, TITLE_METHOD, Boolean::class.javaPrimitiveType!!)
+        }
+        if (method == null) {
+            check(fallback) { "标题触摸入口与 HomeUI 标题锚点均不可用" }
+            installed = true
+            return "LauncherUI 标题触摸兼容入口"
+        }
         if (!SecretFriendHooks.hook(method, object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
                     runCatching {
@@ -65,13 +75,43 @@ object SecretFriendGesture {
                 }
             })
         ) {
-            throw IllegalStateException("HomeUI#$TITLE_METHOD 挂载失败")
+            check(fallback) { "HomeUI#$TITLE_METHOD 挂载失败" }
         }
         installed = true
         SecretFriendLog.i("$TAG: 挂载 HomeUI#$TITLE_METHOD（长按 2s / 双击切换密友显隐）")
         return "HomeUI#$TITLE_METHOD"
     }
 
+    /** Observe delivery without replacing WeChat's own click/touch listeners. */
+    private fun installTitleTouchFallback(): Boolean {
+        val dispatch = KavaReflector.findMethodRecursive(
+            View::class.java, "dispatchTouchEvent", MotionEvent::class.java
+        ) ?: return false
+        return SecretFriendHooks.hook(dispatch, object : XC_MethodHook() {
+            override fun beforeHookedMethod(param: MethodHookParam) {
+                val title = param.thisObject as? TextView ?: return
+                if (!SecretFriendState.masterOn() || !title.isShown) return
+                val text = title.text?.toString()?.trim().orEmpty()
+                if (mainTitles.none { text.equals(it, true) ||
+                    text.startsWith("$it(", true) || text.startsWith("$it（", true) }) return
+                var context: Context = title.context
+                repeat(12) {
+                    if (context is Activity || context !is ContextWrapper) return@repeat
+                    val next = (context as ContextWrapper).baseContext
+                    if (next === context) return@repeat
+                    context = next
+                }
+                val activity = context as? Activity ?: return
+                if (activity.javaClass.name != "com.tencent.mm.ui.LauncherUI") return
+                val position = IntArray(2)
+                title.getLocationOnScreen(position)
+                if (position[1] < 0 || position[1] > (200 * title.resources.displayMetrics.density).toInt()) return
+                val event = param.args.firstOrNull() as? MotionEvent ?: return
+                runCatching { onTouch(title, event) }
+                    .onFailure { SecretFriendLog.w("$TAG: 标题触摸兼容入口失败 ${it.message}") }
+            }
+        })
+    }
     @JvmStatic
     fun installEarly(context: Context, cl: ClassLoader) {
         SecretFriendRuntime.init(context)
@@ -98,8 +138,11 @@ object SecretFriendGesture {
         if (!SecretFriendPrefs.getBool(SecretFriendKeys.SF_TRIPLE_TAP, SecretFriendKeys.DEFAULT_TRIPLE_TAP)) {
             return
         }
-        if (event.eventTime == lastEventTime) return
+        if (event.eventTime == lastEventTime &&
+            event.actionMasked == lastEventAction && lastEventView?.get() === view) return
         lastEventTime = event.eventTime
+        lastEventAction = event.actionMasked
+        lastEventView = WeakReference(view)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 pressed = true

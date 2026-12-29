@@ -44,6 +44,35 @@ internal object ConversationGroupHomeProjection {
     private val tabRefreshPending = AtomicBoolean(false)
     private var delayedTabRefresh: Runnable? = null
 
+    private val diagnosticLock = Any()
+    private var diagnosticUntil = 0L
+    private var diagnosticBudget = 0
+    /** Temporary count-only diagnostics; no SQL, identifiers, row contents or exception messages. */
+    fun beginTabDiagnostics() {
+        synchronized(diagnosticLock) {
+            diagnosticUntil = android.os.SystemClock.uptimeMillis() + 8000L
+            diagnosticBudget = 24
+        }
+        traceTabQuery("selected")
+    }
+    private fun takeDiagnosticSlot(): Boolean = synchronized(diagnosticLock) {
+        if (diagnosticBudget <= 0 || android.os.SystemClock.uptimeMillis() > diagnosticUntil) {
+            false
+        } else {
+            diagnosticBudget--
+            true
+        }
+    }
+    private fun traceTabQuery(stage: String, rows: Int = -1, flags: Int = 0) {
+        if (!takeDiagnosticSlot()) return
+        writeTabDiagnostic(stage, rows, flags)
+    }
+    private fun writeTabDiagnostic(stage: String, rows: Int, flags: Int) {
+        runCatching {
+            val kind = tabFilter()?.tab?.kind?.name ?: "NONE"
+            HLog.i("$TAG tab-diagnostic stage=$stage kind=$kind rows=$rows flags=$flags")
+        }
+    }
     fun setTabFilter(provider: () -> ConversationTabFilter?) = synchronized(lifecycleLock) { tabFilter = provider }
     fun hasTabFilterInQuery(): Boolean = queryScopes.get()?.lastOrNull()
         ?.takeIf { isActive(it.installation) }?.filter?.active == true
@@ -119,7 +148,9 @@ internal object ConversationGroupHomeProjection {
                 val filter = scope.filter ?: return
                 if (!filter.active || scope.rootApplied) return
                 val original = param.args.firstOrNull() as? String ?: return
-                param.args[0] = filter.query(original)
+                val rewritten = filter.query(original)
+                param.args[0] = rewritten
+                traceTabQuery("sql-constructor", flags = if (rewritten != original) 1 else 0)
             }
         }, installation) }
         true
@@ -191,6 +222,19 @@ internal object ConversationGroupHomeProjection {
                 }
                 override fun afterHookedMethod(param: MethodHookParam) {
                     if (queryScopes.get()?.lastOrNull()?.installation != installation) return
+                    // Count without moving or closing the native cursor. Reserve before reading.
+                    if (takeDiagnosticSlot()) {
+                        val result = param.result
+                        val count = if (param.hasThrowable()) -2 else runCatching {
+                            when (result) {
+                                is Cursor -> result.count
+                                is Array<*> -> result.size
+                                else -> -1
+                            }
+                        }.getOrDefault(-3)
+                        writeTabDiagnostic(if (result is Cursor) "legacy-cursor" else "legacy-changes",
+                            count, if (queryScopes.get()?.lastOrNull()?.rootApplied == true) 1 else 0)
+                    }
                     val depth = (legacyDepth.get() ?: 1) - 1
                     if (depth <= 0) legacyDepth.remove() else legacyDepth.set(depth)
                     leaveQuery(installation)
@@ -212,6 +256,7 @@ internal object ConversationGroupHomeProjection {
                     if (filter?.active == true) {
                         param.result = filter.rootWhere(original)
                         markQueryFilterApplied()
+                        traceTabQuery("root-filter")
                     } else {
                         param.result = ConversationGroupHomeVisibility.rootWhere(original, hiddenIds())
                     }
@@ -361,8 +406,11 @@ internal object ConversationGroupHomeProjection {
                     refreshPending.set(false)
                     synchronized(refreshers) { refreshers.entries.map { it.key to it.value } }
                 }
+                traceTabQuery("refresh-targets", current.size, if (legacyStorage?.get() != null) 1 else 0)
                 current.forEach { (owner, refresh) ->
                     if (!isActive(installation)) return
+                    traceTabQuery("refresh-target", refresh.method.parameterTypes.size,
+                        if (refresh.argument?.get() != null) 1 else 0)
                     runCatching {
                         val types = refresh.method.parameterTypes
                         when {
@@ -387,6 +435,10 @@ internal object ConversationGroupHomeProjection {
 
     fun resetAfterUnhookAll() = synchronized(lifecycleLock) {
         lifecycleGeneration++
+        synchronized(diagnosticLock) {
+            diagnosticUntil = 0L
+            diagnosticBudget = 0
+        }
         installed.clear()
         refreshers.clear()
         legacyStorage = null

@@ -76,5 +76,23 @@ fun main() {
     expect("COALESCE(rconversation.parentRef,'')<>'officialaccounts'" in officialSql, "official tab hides subscription child rows")
     expect("service_officialaccounts" in officialSql, "official tab keeps service account folders")
     expect("rconversation.username NOT GLOB 'wxid_hchat_group_*'" in officialSql, "official tab still hides virtual groups")
+    val privateTab = ConversationTabFilter(ConversationTab("p", "私聊", ConversationTabKind.PRIVATE))
+    expect(privateTab.accepts("alice", 0, 0, 0), "ordinary private contact is included")
+    expect(privateTab.accepts("wxid_bob", 2, 0, 0, "message_fold"), "folded private contact is included")
+    expect(!privateTab.accepts("room@chatroom", 0, 0, 0), "private tab excludes groups")
+    expect(!privateTab.accepts("room@im.chatroom", 0, 0, 0), "private tab excludes enterprise groups")
+    expect(!privateTab.accepts("gh_service", 0, 0, 0), "private tab excludes official IDs")
+    expect(!privateTab.accepts("verified", 0, 0, 24), "private tab excludes verified official contacts")
+    expect(!privateTab.accepts("officialaccounts", 0, 0, 0), "private tab excludes containers")
+    expect(!privateTab.accepts("weixin", 0, 0, 0), "private tab excludes system contacts")
+    expect(!privateTab.accepts("wxid_hchat_group_root", 0, 0, 0), "private tab excludes virtual groups")
+    if (System.getenv("AEONLAB_SQL_FIXTURES") == "1") {
+        val queries = listOf(
+            privateTab.query("SELECT username FROM rconversation WHERE parentRef IS NULL ORDER BY conversationTime DESC"),
+            privateTab.query("SELECT c.username FROM rconversation AS c WHERE c.parentRef IS NULL ORDER BY c.conversationTime DESC"),
+            "SELECT username FROM rconversation WHERE " + privateTab.rootWhere("parentRef IS NULL") + " ORDER BY conversationTime DESC"
+        )
+        queries.forEach { println("PRIVATE_SQL_FIXTURE\\t$it") }
+    }
     println("ConversationTabs: $checks checks passed")
 }

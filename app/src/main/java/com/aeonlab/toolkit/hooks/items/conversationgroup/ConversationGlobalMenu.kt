@@ -393,8 +393,8 @@ internal object ConversationGlobalMenu {
                 val host = entryGuardRoot?.get() as? ViewGroup
                 if (current != null && host != null) {
                     val entry = overlayEntry?.get()
-                    if (com.aeonlab.toolkit.ui.miuix.MiuixSettingsPage.isShowing(current)) {
-                        // 设置页也是 decor 子层，不能再把首页入口提到它上面。
+                    if (com.aeonlab.toolkit.ui.miuix.MiuixSettingsPage.isShowing(current) || hasVisibleSidebar(host)) {
+                        // 设置页和侧栏都是 decor 子层，不能再把首页入口提到它们上面。
                         ownEntryRef?.get()?.visibility = View.INVISIBLE
                         entry?.visibility = View.INVISIBLE
                     } else if (entry != null && entry.parent === host) {
@@ -636,8 +636,18 @@ internal object ConversationGlobalMenu {
      * 空间不够（例如通讯录页 ＋ 号就贴着屏幕右边缘）时把它设成 INVISIBLE ——
      * 既不会遮挡宿主的按钮，也不会触发任何重建，所以不会闪。
      */
+    /** Include closing animation: isOpen becomes false before the panel becomes GONE. */
+    private fun hasVisibleSidebar(host: ViewGroup): Boolean {
+        for (index in 0 until host.childCount) {
+            val child = host.getChildAt(index)
+            if (child is com.aeonlab.toolkit.hooks.items.homesidebar.HomeSidebarPanel &&
+                child.visibility == View.VISIBLE) return true
+        }
+        return false
+    }
+
     private fun positionOverlayEntry(activity: Activity, host: ViewGroup, entry: View) {
-        if (com.aeonlab.toolkit.ui.miuix.MiuixSettingsPage.isShowing(activity)) {
+        if (com.aeonlab.toolkit.ui.miuix.MiuixSettingsPage.isShowing(activity) || hasVisibleSidebar(host)) {
             if (entry.visibility != View.INVISIBLE) entry.visibility = View.INVISIBLE
             return
         }

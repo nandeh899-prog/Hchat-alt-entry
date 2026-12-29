@@ -75,6 +75,16 @@ class ThemeFeature : BaseFeature() {
  * 找不到就写一条带具体落点的日志，绝不静默跳过。
  */
 private class ThemeRuntime(private val context: FeatureContext) {
+    // Shared preferences are live; do not cache the toggle across settings changes.
+    private val homeGlassPrefs by lazy {
+        com.aeonlab.toolkit.hooks.items.homelistcard.HomeListCardSettings.preferences(context.hostContext())
+    }
+    private fun homeGlassEnabled(): Boolean {
+        val settings = com.aeonlab.toolkit.hooks.items.homelistcard.HomeListCardSettings
+        return homeGlassPrefs.getBoolean(settings.KEY_ENABLE, settings.DEFAULT_ENABLE) &&
+            homeGlassPrefs.getBoolean(settings.KEY_GLASS, settings.DEFAULT_GLASS)
+    }
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private val hiddenViews: MutableSet<View> = Collections.newSetFromMap(WeakHashMap<View, Boolean>())
     private val originalHeights: MutableMap<View, Int> =
@@ -1549,6 +1559,7 @@ private class ThemeRuntime(private val context: FeatureContext) {
         isHome: Boolean
     ) {
         if (inChatTree1088(view)) return
+        if (insideGlassSurface(view)) return
         var scrimmed = underScrim
         if (view !== page && insideTaskBar(view, page)) return
         if (view !== page && !pageDrawables.containsKey(view)) {
@@ -2401,7 +2412,23 @@ private class ThemeRuntime(private val context: FeatureContext) {
      * enforce 里的重压（[reassertRowScrims] / [reassertClearedBackgrounds]）全部只读这里，
      * 不再各自维护一套判断，杜绝「两个登记表给出相反答案 → 每帧互写」的死循环。
      */
+    /** Glass owns its card background and inner surfaces; wallpaper remains below it. */
+    private fun isGlassBackground(drawable: Drawable?): Boolean =
+        drawable is com.aeonlab.toolkit.ui.miuix.liquid.LiquidGlassCardDrawable ||
+            drawable is com.aeonlab.toolkit.ui.miuix.liquid.LiquidGlassDrawable
+
+    private fun insideGlassSurface(view: View): Boolean {
+        var current: View? = view
+        var depth = 0
+        while (current != null && depth++ < 32) {
+            if (isGlassBackground(current.background)) return true
+            current = current.parent as? View
+        }
+        return false
+    }
+
     private fun desiredBackgroundFor(view: View): Drawable? {
+        if (insideGlassSurface(view)) return null
         if (inChatTree1088(view) || chatPausedDecors1088.contains(view.rootView)) return null
         pageDrawables[view]?.let { return it }
         homeImageDrawables[view]?.let { return it }
@@ -2438,6 +2465,7 @@ private class ThemeRuntime(private val context: FeatureContext) {
         return false
     }
     private fun guardedBackgroundFor(view: View, incoming: Drawable): Drawable? {
+        if (isGlassBackground(incoming) || insideGlassSurface(view)) return null
         if (inChatTree1088(view) || chatPausedDecors1088.contains(view.rootView)) return null
         if (gateWrite702()) return null
         // 676：叠加页在前台时壁纸层已撤下，这段时间放行宿主自己写背景，别把壁纸又拉回来。
@@ -9767,8 +9795,11 @@ private class ThemeRuntime(private val context: FeatureContext) {
         val original = strip?.let { (replacedBackgrounds[it] as? ColorDrawable)?.color }
             ?.takeIf { Color.alpha(it) != 0 && it != 0 }
         val pageColor = (chat!!.background as? ColorDrawable)?.color?.takeIf { Color.alpha(it) != 0 }
-        val target = original ?: pageColor ?: 0xFFEDEDED.toInt()
+        val iconBackground = original ?: pageColor ?: 0xFFEDEDED.toInt()
+        val glass = homeGlassEnabled()
+        val target = if (glass) Color.TRANSPARENT else iconBackground
         val source = when {
+            glass -> "玻璃透明状态栏"
             original != null -> "宿主原色"
             pageColor != null -> "聊天页底色"
             else -> "兜底#EDEDED"
@@ -9783,7 +9814,7 @@ private class ThemeRuntime(private val context: FeatureContext) {
                 }
             }
             // 亮底必须配深色图标，否则 #EDEDED 上的白色状态栏文字看不见。
-            val light = ((Color.red(target) * 299 + Color.green(target) * 587 + Color.blue(target) * 114) / 1000) >= 140
+            val light = ((Color.red(iconBackground) * 299 + Color.green(iconBackground) * 587 + Color.blue(iconBackground) * 114) / 1000) >= 140
             val flags = decor.systemUiVisibility
             val want = if (light) flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
             else flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()

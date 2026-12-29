@@ -173,6 +173,12 @@ class HomeSidebarPanel(private val act: Activity) : FrameLayout(act) {
         buildPage()
     }
 
+    override fun onApplyWindowInsets(insets: android.view.WindowInsets): android.view.WindowInsets {
+        val bottom = insets.systemWindowInsetBottom.coerceAtLeast(0)
+        sheet.setPadding(sheet.paddingLeft, sheet.paddingTop, sheet.paddingRight, bottom)
+        return super.onApplyWindowInsets(insets)
+    }
+
     private val ticker = object : Runnable {
         override fun run() {
             if (!isOpen || page != PAGE_CARDS) return
@@ -186,6 +192,9 @@ class HomeSidebarPanel(private val act: Activity) : FrameLayout(act) {
     fun show() {
         if (isOpen) return
         isOpen = true
+        bringToFront()
+        elevation = dp(64f).toFloat()
+        requestApplyInsets()
         visibility = View.VISIBLE
         runCatching {
             if (!editMode) {

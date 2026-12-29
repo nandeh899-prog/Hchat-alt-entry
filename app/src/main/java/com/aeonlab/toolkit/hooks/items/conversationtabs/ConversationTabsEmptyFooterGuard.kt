@@ -123,8 +123,7 @@ internal object ConversationTabsEmptyFooterGuard {
         state.wasHeaderOpenBeforeLayout = wasOpen
         state.expectedMinFooterHeight = 0
         state.shouldReanchorAfterLayout = false
-
-        val realCount = readInt(methods.getRealCount, list).coerceAtLeast(0)
+        val realCount = resolveRealCount(list, methods) ?: return
         if (wasOpen) {
             state.lastRealCount = realCount
             return
@@ -194,7 +193,7 @@ internal object ConversationTabsEmptyFooterGuard {
     private fun onAfterLayout(list: ViewGroup) {
         val methods = methodsFor(list.javaClass)
         val state = synchronized(states) { states[list] } ?: return
-        val realCount = readInt(methods.getRealCount, list).coerceAtLeast(0)
+        val realCount = resolveRealCount(list, methods) ?: return
         val countChanged = state.lastRealCount >= 0 && realCount != state.lastRealCount
         state.lastRealCount = realCount
         if (state.wasHeaderOpenBeforeLayout) return
@@ -354,6 +353,17 @@ internal object ConversationTabsEmptyFooterGuard {
         )
     }
 
+    /** Missing native APIs must never turn a populated list into an empty-list estimate. */
+    private fun resolveRealCount(list: ViewGroup, methods: ClassMethods): Int? {
+        val native = methods.getRealCount?.let { method ->
+            runCatching { KavaReflector.invoke(method, list) as? Int }.getOrNull()
+        }
+        if (native != null && native >= 0) return native
+        if (list !is ListView) return null
+        return runCatching {
+            (list.count - list.headerViewsCount - list.footerViewsCount).coerceAtLeast(0)
+        }.getOrNull()
+    }
     private fun readInt(method: Method?, target: Any): Int =
         if (method == null) 0 else (KavaReflector.invoke(method, target) as? Int) ?: 0
 

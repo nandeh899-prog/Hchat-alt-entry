@@ -1,0 +1,153 @@
+import java.lang.ref.WeakReference
+import java.util.WeakHashMap
+
+// JVM fixtures only: not Android attachment, Compose rendering, or UI integration.
+open class View {
+    companion object { const val INVISIBLE = 4; const val GONE = 8 }
+    var parent: ViewGroup? = null
+    var visibility = 0
+    var isAttachedToWindow = true
+    val viewTreeObserver = ViewTreeObserver()
+    var removedListeners = 0
+    val tags = mutableMapOf<Int, Any?>()
+    fun setTag(key: Int, value: Any?) { tags[key] = value }
+    fun removeOnAttachStateChangeListener(listener: Any) { removedListeners++ }
+}
+open class ViewGroup : View() {
+    val children = mutableListOf<View>()
+    fun addView(view: View) { children.add(view); view.parent = this }
+    fun removeView(view: View) { children.remove(view); view.parent = null }
+}
+class ViewTreeObserver {
+    fun interface OnGlobalLayoutListener { fun onGlobalLayout() }
+    fun interface OnPreDrawListener { fun onPreDraw(): Boolean }
+    var isAlive = true
+    val layouts = mutableListOf<OnGlobalLayoutListener>()
+    val draws = mutableListOf<OnPreDrawListener>()
+    fun addOnGlobalLayoutListener(l: OnGlobalLayoutListener) { layouts.add(l) }
+    fun removeOnGlobalLayoutListener(l: OnGlobalLayoutListener) { layouts.remove(l) }
+    fun addOnPreDrawListener(l: OnPreDrawListener) { draws.add(l) }
+    fun removeOnPreDrawListener(l: OnPreDrawListener) { draws.remove(l) }
+}
+class Owner {
+    var clears = 0
+    var destroys = 0
+    fun clear(view: View) { clears++ }
+    fun destroy() { destroys++ }
+}
+object HLog {
+    fun e(message: String, error: Throwable) { throw AssertionError(message, error) }
+}
+object Runtime {
+    const val TAG = "test"
+    const val HOST_TAG_ID = 17
+    data class Host(
+        val root: ViewGroup, val fixedParent: ViewGroup, val strip: ViewGroup,
+        val composeView: View = View(), val composeOwner: Owner = Owner(),
+        var enabled: Boolean = false, var dirty: Boolean = false,
+        var list: View? = null, var observer: ViewTreeObserver? = null,
+        var layoutListener: ViewTreeObserver.OnGlobalLayoutListener? = null,
+        var drawListener: ViewTreeObserver.OnPreDrawListener? = null,
+        var attachListener: Any? = Any()
+    )
+    private val hosts = WeakHashMap<Any, WeakReference<Host>>()
+    var attaches = 0
+    private fun findFixedParent(root: View): ViewGroup? = root.parent
+    private fun attach(root: View): Host? {
+        val p = findFixedParent(root) ?: return null
+        if (root !is ViewGroup) return null
+        val strip = ViewGroup()
+        p.addView(strip)
+        attaches++
+        return Host(root, p, strip).also { strip.setTag(HOST_TAG_ID, it) }
+    }
+    private fun render(host: Host) { setHostEnabled(host, true) }
+    private fun collapseListSpacer(view: View?) = Unit
+    private fun updateGeometry(host: Host): Boolean = true
+    // PRODUCTION_METHODS
+    fun ensure(owner: Any, root: View) = ensureHost(owner, root)
+    fun host(owner: Any) = hosts[owner]?.get()
+    fun count() = liveHosts().size
+    fun enable(host: Host, value: Boolean) = setHostEnabled(host, value)
+    fun observe(host: Host) = observeGeometry(host)
+    fun remove(owner: Any) { hosts.remove(owner)?.get()?.let(::removeHost) }
+    fun deadEntry(owner: Any) {
+        hosts[owner] = WeakReference<Host>(hosts.values.first().get()).apply { clear() }
+    }
+}
+fun main() {
+    var passed = 0
+    fun scenario(name: String, block: () -> Unit) {
+        block(); passed++; println("PASS: $name")
+    }
+    val owner = Any()
+    val root = ViewGroup()
+    val parent = ViewGroup()
+    scenario("early layout retries after parent exists") {
+        Runtime.ensure(owner, root)
+        check(Runtime.host(owner) == null)
+        parent.addView(root)
+        Runtime.ensure(owner, root)
+        check(Runtime.host(owner) != null)
+    }
+    val first = checkNotNull(Runtime.host(owner))
+    scenario("same root and parent reuse host") {
+        val n = Runtime.attaches
+        Runtime.ensure(owner, root)
+        check(Runtime.host(owner) === first && Runtime.attaches == n && first.dirty)
+    }
+    scenario("observer registration is idempotent") {
+        repeat(4) { Runtime.observe(first) }
+        check(root.viewTreeObserver.layouts.size == 1)
+        check(root.viewTreeObserver.draws.size == 1)
+    }
+    val nextRoot = ViewGroup().also(parent::addView)
+    scenario("new root destroys old host and observers") {
+        Runtime.ensure(owner, nextRoot)
+        check(Runtime.host(owner) !== first)
+        check(Runtime.host(owner)?.root === nextRoot)
+        check(first.composeOwner.destroys == 1 && first.composeOwner.clears == 2)
+        check(first.strip.parent == null && first.strip.tags[Runtime.HOST_TAG_ID] == null)
+        check(root.viewTreeObserver.layouts.isEmpty() && root.viewTreeObserver.draws.isEmpty())
+        check(root.removedListeners == 1)
+    }
+    scenario("same root reparented rebuilds host") {
+        val old = checkNotNull(Runtime.host(owner))
+        parent.removeView(nextRoot)
+        ViewGroup().addView(nextRoot)
+        Runtime.ensure(owner, nextRoot)
+        check(Runtime.host(owner) !== old && old.composeOwner.destroys == 1)
+    }
+    scenario("removed overlay is rebuilt") {
+        val old = checkNotNull(Runtime.host(owner))
+        old.fixedParent.removeView(old.strip)
+        Runtime.ensure(owner, nextRoot)
+        check(Runtime.host(owner) !== old && old.composeOwner.destroys == 1)
+    }
+    val current = checkNotNull(Runtime.host(owner))
+    scenario("disable hides overlay and removes observers") {
+        Runtime.enable(current, false)
+        check(current.strip.visibility == View.GONE && current.observer == null)
+        check(nextRoot.viewTreeObserver.layouts.isEmpty() && nextRoot.viewTreeObserver.draws.isEmpty())
+    }
+    scenario("detached observation waits for attachment") {
+        nextRoot.isAttachedToWindow = false
+        Runtime.enable(current, true)
+        check(current.strip.visibility == View.INVISIBLE && current.observer == null)
+        nextRoot.isAttachedToWindow = true
+        Runtime.observe(current)
+        check(current.observer === nextRoot.viewTreeObserver)
+    }
+    scenario("dead weak hosts are pruned") {
+        val deadOwner = Any()
+        Runtime.deadEntry(deadOwner)
+        check(Runtime.count() == 1)
+    }
+    scenario("destroy releases resources") {
+        Runtime.remove(owner)
+        check(Runtime.count() == 0 && current.composeOwner.destroys == 1)
+        check(current.strip.parent == null)
+        check(nextRoot.viewTreeObserver.layouts.isEmpty() && nextRoot.viewTreeObserver.draws.isEmpty())
+    }
+    println("Host lifecycle: $passed production-method scenarios passed")
+}

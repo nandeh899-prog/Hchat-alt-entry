@@ -25,6 +25,15 @@ const compiler = [
 ];
 const output = fs.mkdtempSync(path.join(os.tmpdir(), 'hchat-conversation-tabs-tests-'));
 const artifact = path.join(output, 'tabs.jar');
+// Extract real icon keys without compiling the Android/Compose renderers.
+const iconSource = fs.readFileSync(path.join(root,
+    'app/src/main/java/com/aeonlab/toolkit/hooks/items/conversationtabs/ConversationTabIcons.kt'), 'utf8');
+const iconConstants = iconSource.match(/    const val KEY_[A-Z_]+ = "[^"]*"/g);
+if (!iconConstants || iconConstants.length < 6) throw new Error('Icon key extraction failed');
+const iconKeys = path.join(output, 'ConversationTabIcons.kt');
+fs.writeFileSync(iconKeys, 'package com.aeonlab.toolkit.hooks.items.conversationtabs\n' +
+    'internal object ConversationTabIcons {\n' + iconConstants.join('\n') + '\n}\n');
+
 function run(args) {
     const result = spawnSync(process.env.JAVA || 'java', args, {
         cwd: root,
@@ -38,7 +47,7 @@ function run(args) {
 run([
     '-Xmx256m', '-cp', compiler.join(path.delimiter),
     'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
-    '-no-stdlib', '-no-reflect', '-classpath', stdlib, '-d', artifact,
+    '-no-stdlib', '-no-reflect', '-classpath', stdlib, '-d', artifact, iconKeys,
     'app/src/main/java/com/aeonlab/toolkit/hooks/items/conversationtabs/ConversationTab.kt',
     'app/src/main/java/com/aeonlab/toolkit/hooks/items/conversationtabs/ConversationTabFilter.kt',
     'scripts/tests/conversation_tabs/ConversationTabsRegression.kt'

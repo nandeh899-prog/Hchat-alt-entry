@@ -798,6 +798,7 @@ internal object ConversationTabsRuntime {
         if (id == selectedId || config.tabs.none { it.id == id }) return
         selectedId = id
         publish()
+        ConversationGroupHomeProjection.beginTabDiagnostics()
         liveHosts().forEach { host ->
             ConversationTabsEmptyFooterGuard.markTabSwitching(host.list)
             highlight(host)

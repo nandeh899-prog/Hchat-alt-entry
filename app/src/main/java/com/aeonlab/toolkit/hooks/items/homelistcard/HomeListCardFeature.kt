@@ -473,7 +473,8 @@ private class HomeListCardRuntime(
 
     private fun isLauncherActivity(activity: Activity): Boolean {
         val name = activity.javaClass.name
-        return name == "com.tencent.mm.ui.LauncherUI" || name == "com.tencent.mm.ui.HomeUI"
+        return name == "com.tencent.mm.ui.LauncherUI" || name == "com.tencent.mm.ui.HomeUI" ||
+            name == "com.tencent.mm.ui.conversation.ConvBoxServiceConversationUI"
     }
 
     private fun isContactProfileActivity(activity: Activity): Boolean {
@@ -1841,7 +1842,7 @@ private class LauncherListCardController(
         val window = activity.window ?: return
         val density = activity.resources.displayMetrics.density
         val hasWallpaper = hasNonColorBackgroundAncestor(meList, isDark)
-        val targetColor = if (hasWallpaper) {
+        val targetColor = if (hasWallpaper || config.profileGlassEnabled) {
             AndroidColor.TRANSPARENT
         } else {
             resolveMePageBackgroundColor(meList, isDark)
@@ -3222,7 +3223,7 @@ private class ContactProfileCardController(
         val window = activity.window ?: return
         val density = activity.resources.displayMetrics.density
         val hasWallpaper = mainList != null && hasNonColorBackgroundAncestor(mainList, isDark)
-        val targetColor = if (hasWallpaper) {
+        val targetColor = if (hasWallpaper || config.contactProfileGlassEnabled) {
             AndroidColor.TRANSPARENT
         } else {
             resolvePageBgColor(mainList, isDark)
