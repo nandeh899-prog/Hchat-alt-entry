@@ -49,10 +49,14 @@ internal class ChatMenuLayoutRuntime(
                                         if (menuGlass() && content.isAttachedToWindow) {
                                             val cells = ArrayList<View>()
                                             walk(content) { if (it.isShown && isItemRoot(it)) cells.add(it) }
-                                            MenuGlass.apply(content, cells, glass.getBoolean("round", false))
+                                            MenuGlass.apply(content, cells, glass.getBoolean("round", false)) {
+                                                menuGlass() && glass.getBoolean("wallpaper", true)
+                                            }
                                         }
                                     } else if (homeGlass()) {
-                                        HomeMenuGlass.apply(content, glass.getBoolean("round", false))
+                                        HomeMenuGlass.apply(content, glass.getBoolean("round", false)) {
+                                            homeGlass() && glass.getBoolean("wallpaper", true)
+                                        }
                                     }
                                 }.onFailure { logger("应用菜单布局失败", it) }
                             }, 60L)

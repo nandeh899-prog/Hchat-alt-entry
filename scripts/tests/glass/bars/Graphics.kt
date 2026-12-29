@@ -25,3 +25,5 @@ class Canvas {
         lines.add(listOf(x,y,r,b,rx,ry,p.strokeWidth))
     }
 }
+
+class Bitmap

@@ -18,7 +18,7 @@ internal object HomeMenuGlass {
         return null
     }
 
-    fun apply(root: View, round: Boolean) {
+    fun apply(root: View, round: Boolean, allowWallpaper: () -> Boolean) {
         if (!root.isShown || !root.isAttachedToWindow) return
         val owner = activity(root.context) ?: return
         if (owner.isFinishing || owner.isDestroyed) return
@@ -49,7 +49,7 @@ internal object HomeMenuGlass {
             return true
         }
         if (visit(root, 0) && HomeMenuPolicy.matches(labels)) {
-            MenuGlass.apply(root, targets, round)
+            MenuGlass.apply(root, targets, round, allowWallpaper)
         }
     }
 }

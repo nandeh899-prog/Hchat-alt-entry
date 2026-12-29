@@ -11,3 +11,5 @@ class ListView: ViewGroup() {
     var headerViewsCount=0
     var footerViewsCount=0
 }
+
+class TextView: View() { var currentTextColor = -1 }
