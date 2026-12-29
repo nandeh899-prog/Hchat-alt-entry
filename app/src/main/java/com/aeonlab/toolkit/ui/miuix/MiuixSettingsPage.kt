@@ -2890,7 +2890,7 @@ private object AeonLabConfigBackup {
 }
 
 @Composable
-private fun Modifier.responsiveTap(
+internal fun Modifier.responsiveTap(
     onClick: () -> Unit,
     onPressedChange: (Boolean) -> Unit = {}
 ): Modifier {
@@ -2910,7 +2910,7 @@ private fun Modifier.responsiveTap(
 }
 
 @Composable
-private fun rememberPressFeedbackColor(pressed: Boolean): Color {
+internal fun rememberPressFeedbackColor(pressed: Boolean): Color {
     var feedbackVisible by remember { mutableStateOf(false) }
     LaunchedEffect(pressed) {
         if (pressed) {
@@ -2974,7 +2974,7 @@ private fun MainSettingsPage(
             it.featureId() != ScriptPluginFeature.ID
     }
     val secretFriendHidden = SecretFriendState.active()
-    val practicalGroups = remember(practicalProviders, enhanceProviders) {
+    val practicalGroups = remember(practicalProviders, enhanceProviders, secretFriendHidden) {
         practicalFeatureGroups(practicalProviders, enhanceProviders)
     }
     val entertainmentGroups = remember(entertainmentProviders) {
@@ -3249,6 +3249,9 @@ private fun practicalFeatureGroups(
         FeatureGroupEntry(
             title = "美化",
             providers = practicalProviders.filterByIds(
+                com.aeonlab.toolkit.hooks.items.homelistcard.HomeListCardFeature.ID,
+                com.aeonlab.toolkit.hooks.items.hometopmenu.HomeTopMenuFeature.ID,
+                com.aeonlab.toolkit.hooks.items.liquidglassmenu.LiquidGlassMenuFeature.ID,
                 QuickToolbarFeature.ID,
                 FloatingChatFooterFeature.ID,
                 FloatingChatTopBarFeature.ID,
@@ -3259,6 +3262,10 @@ private fun practicalFeatureGroups(
                 CustomBottomBarFeature.ID,
                 FloatingBottomBarSettings.FEATURE_ID
             )
+        ),
+        FeatureGroupEntry(
+            title = "密友",
+            providers = practicalProviders.filterByIds(SecretFriendFeature.ID)
         ),
         FeatureGroupEntry(
             title = "界面",
@@ -3295,7 +3302,10 @@ private fun practicalFeatureGroups(
                 SkipWebRiskSettingsProvider.FEATURE_ID
             )
         )
-    ).filter { it.providers.isNotEmpty() }
+    ).filter {
+        it.providers.isNotEmpty() &&
+            !(SecretFriendState.active() && it.providers.any { provider -> provider.featureId() == SecretFriendFeature.ID })
+    }
 }
 
 private fun entertainmentFeatureGroups(
@@ -3363,11 +3373,12 @@ private fun SettingsSearchPage(
         it.category() == FeatureSettingsProvider.CATEGORY_ENHANCE &&
             it.featureId() != ScriptPluginFeature.ID
     }
-    val groups = remember(practicalProviders, enhanceProviders, entertainmentProviders) {
+    val secretFriendHidden = SecretFriendState.active()
+    val groups = remember(practicalProviders, enhanceProviders, entertainmentProviders, secretFriendHidden) {
         practicalFeatureGroups(practicalProviders, enhanceProviders) +
             entertainmentFeatureGroups(entertainmentProviders)
     }
-    val featureResults = remember(query, groups, providers) {
+    val featureResults = remember(query, groups, providers, secretFriendHidden) {
         filterFeatureSearchResults(query, groups, providers)
     }
     val plugins = remember(pluginListVersion) {
@@ -3817,7 +3828,8 @@ private fun filterFeatureSearchResults(
     val grouped = LinkedHashSet<String>()
     val results = ArrayList<FeatureSearchResult>()
     groups.forEach { group ->
-        group.providers.forEach { provider ->
+        group.providers.forEach providerLoop@ { provider ->
+            if (SecretFriendState.active() && provider.featureId() == SecretFriendFeature.ID) return@providerLoop
             val matchedTerms = matchedFeatureSubTerms(keyword, provider)
             if (matchesFeature(keyword, provider, group.title) || matchedTerms.isNotEmpty()) {
                 grouped.add(provider.featureId())
@@ -3830,6 +3842,7 @@ private fun filterFeatureSearchResults(
         }
     }
     allProviders.forEach { provider ->
+        if (SecretFriendState.active() && provider.featureId() == SecretFriendFeature.ID) return@forEach
         val matchedTerms = matchedFeatureSubTerms(keyword, provider)
         if (provider.featureId() !in grouped && (matchesFeature(keyword, provider, null) || matchedTerms.isNotEmpty())) {
             results += FeatureSearchResult(
@@ -4514,6 +4527,14 @@ internal fun FeatureSettingsPage(
     onOpenScriptPluginManager: () -> Unit = {}
 ) {
     when (provider.featureId()) {
+        com.aeonlab.toolkit.hooks.items.homelistcard.HomeListCardFeature.ID -> HomeListCardMiuixPage(context, provider, onBack)
+        com.aeonlab.toolkit.hooks.items.hometopmenu.HomeTopMenuFeature.ID -> HomeTopMenuMiuixPage(context, provider, onBack)
+        FloatingChatFooterFeature.ID -> FloatingChatFooterMiuixPage(context, provider, onBack)
+        FloatingChatTopBarFeature.ID -> FloatingChatTopBarMiuixPage(context, provider, onBack)
+        com.aeonlab.toolkit.hooks.items.liquidglassmenu.LiquidGlassMenuFeature.ID -> LiquidGlassMenuMiuixPage(context, provider, onBack)
+        QuickToolbarFeature.ID -> QuickToolbarMiuixPage(context, provider, onBack)
+        HomeSidebarFeature.ID -> HomeSidebarMiuixPage(context, provider, onBack)
+        SecretFriendFeature.ID -> SecretFriendMiuixPage(context, provider, onBack)
         AutoRedPacketFeature.ID -> RedPacketMiuixPage(context, provider, onBack)
         AutoGiftFeature.ID -> GiftMiuixPage(context, provider, onBack)
         AutoTransferFeature.ID -> AutoTransferMiuixPage(context, provider, onBack)

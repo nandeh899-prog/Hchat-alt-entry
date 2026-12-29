@@ -1,8 +1,8 @@
 package com.aeonlab.toolkit.hooks.items.secretfriend
 
 import android.app.Application
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedHelpers
+import com.aeonlab.toolkit.xposed.compat.XC_MethodHook
+import com.aeonlab.toolkit.utils.KavaReflector
 import de.robv.android.xposed.callbacks.XC_LoadPackage
 import com.aeonlab.toolkit.hooks.core.HookRegistry
 
@@ -18,10 +18,10 @@ object SecretFriendPushEntry {
         val process = lpparam.processName ?: return
         if (!process.contains(":push")) return
         runCatching {
-            HookRegistry.get().add(
-                XposedHelpers.findAndHookMethod(
-                    Application::class.java,
-                    "onCreate",
+            val onCreate = KavaReflector.findMethodRecursive(Application::class.java, "onCreate")
+                ?: error("Application.onCreate not found")
+            HookRegistry.get().hook(
+                    onCreate,
                     object : XC_MethodHook() {
                         override fun afterHookedMethod(param: MethodHookParam) {
                             val app = param.thisObject as? Application ?: return
@@ -33,7 +33,6 @@ object SecretFriendPushEntry {
                             }
                         }
                     }
-                )
             )
         }.onFailure {
             SecretFriendLog.e("$TAG Application Hook 安装失败", it)

@@ -1,6 +1,6 @@
 package com.aeonlab.toolkit.hooks.items.secretfriend
 
-import de.robv.android.xposed.XC_MethodHook
+import com.aeonlab.toolkit.xposed.compat.XC_MethodHook
 import com.aeonlab.toolkit.hooks.core.HookRegistry
 import com.aeonlab.toolkit.utils.KavaReflector
 import java.lang.reflect.Method

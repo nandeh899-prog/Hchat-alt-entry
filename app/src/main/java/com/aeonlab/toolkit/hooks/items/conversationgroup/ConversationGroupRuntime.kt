@@ -38,20 +38,7 @@ import com.aeonlab.toolkit.preferences.AeonLabStorage
 import com.aeonlab.toolkit.utils.HLog
 import com.aeonlab.toolkit.utils.KavaReflector
 
-import com.aeonlab.toolkit.dexkit.DexMethodCache
-import com.aeonlab.toolkit.hooks.api.core.WeChatApis
-import com.aeonlab.toolkit.hooks.api.conversation.WeChatConversationChangeApi
-import com.aeonlab.toolkit.hooks.api.contact.WeChatChatroomChangeApi
-import com.aeonlab.toolkit.hooks.api.contact.WeChatContactChangeApi
-import com.aeonlab.toolkit.hooks.core.ConversationMenuExtensionRegistry
-import com.aeonlab.toolkit.hooks.core.ConversationMenuExtensionTarget
-import com.aeonlab.toolkit.hooks.core.FeatureContext
-import com.aeonlab.toolkit.hooks.core.HookRegistry
-import com.aeonlab.toolkit.hooks.items.quickcontactedit.ConversationMenuLocator
 import com.aeonlab.toolkit.hooks.items.secretfriend.SecretFriendState
-import com.aeonlab.toolkit.preferences.AeonLabStorage
-import com.aeonlab.toolkit.utils.HLog
-import com.aeonlab.toolkit.utils.KavaReflector
 import org.json.JSONObject
 import org.luckypray.dexkit.query.FindMethod
 import org.luckypray.dexkit.query.enums.StringMatchType

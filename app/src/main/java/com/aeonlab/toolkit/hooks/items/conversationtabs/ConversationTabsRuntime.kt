@@ -8,6 +8,7 @@ import android.graphics.drawable.ColorDrawable
 import android.os.Handler
 import android.os.Looper
 import android.util.LruCache
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
@@ -21,7 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
-import de.robv.android.xposed.XC_MethodHook
+import com.aeonlab.toolkit.xposed.compat.XC_MethodHook
 import com.aeonlab.toolkit.hooks.api.core.WeChatApis
 import com.aeonlab.toolkit.hooks.api.runtime.WeChatDatabaseListenerApi
 import com.aeonlab.toolkit.hooks.core.DexInstallScheduler
@@ -44,7 +45,9 @@ internal object ConversationTabsRuntime {
     private const val TAG = "[Hchat:ConversationTabs]"
     private const val ROOT_TAG = "hchat:conversation-tabs-root"
     private const val HOST_TAG_ID = 0x48435401
-    private const val SPACER_TAG_ID = 0x48435402
+    // Keep the baseline wallpaper key separate from the upstream header-state key.
+    internal const val WALLPAPER_Y_TAG = 0x48435402
+    private const val SPACER_TAG_ID = 0x48435403
     private const val MAIN_VIEW_CLASS = "com.tencent.mm.ui.conversation.MainUIView"
     private const val CONTENT_ID_NAME = "jlt"
     private const val ACTION_BAR_ID_NAME = "ei"
@@ -78,6 +81,12 @@ internal object ConversationTabsRuntime {
     private val bitmaps = object : LruCache<String, Bitmap>(2 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
+    fun clearBitmapCache() {
+        synchronized(reloadLock) {
+            bitmaps.evictAll()
+        }
+    }
+
     @Volatile private var context: FeatureContext? = null
     private var hookedMainUi: Class<*>? = null
     private var listener: SharedPreferences.OnSharedPreferenceChangeListener? = null
@@ -244,6 +253,22 @@ internal object ConversationTabsRuntime {
                 composeOwner.install(this)
                 composeOwner.install(composeView)
                 composeOwner.installComposition(composeView)
+            }
+
+            override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        parent?.requestDisallowInterceptTouchEvent(false)
+                    }
+                }
+                val handled = super.dispatchTouchEvent(ev)
+                if (!handled && ev.actionMasked == MotionEvent.ACTION_DOWN) {
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                }
+                return handled
             }
         }.apply {
             composeOwner.install(this)

@@ -1,7 +1,7 @@
 package com.aeonlab.toolkit.hooks.items.secretfriend
 
 import android.content.Context
-import de.robv.android.xposed.XC_MethodHook
+import com.aeonlab.toolkit.xposed.compat.XC_MethodHook
 import com.aeonlab.toolkit.hooks.core.FeatureContext
 import com.aeonlab.toolkit.utils.KavaReflector
 import org.luckypray.dexkit.query.FindClass

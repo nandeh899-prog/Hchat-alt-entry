@@ -4,7 +4,7 @@ import android.app.Activity
 import android.content.ContextWrapper
 import android.content.Intent
 import com.aeonlab.toolkit.hooks.items.secretfriend.SecretFriendState
-import de.robv.android.xposed.XC_MethodHook
+import com.aeonlab.toolkit.xposed.compat.XC_MethodHook
 import java.util.concurrent.atomic.AtomicInteger
 
 /**

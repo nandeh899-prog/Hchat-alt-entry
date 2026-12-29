@@ -2,7 +2,7 @@ package com.aeonlab.toolkit.hooks.items.secretfriend
 
 import com.aeonlab.toolkit.hooks.items.secretfriend.SecretFriendHostNames
 import com.aeonlab.toolkit.hooks.items.secretfriend.SecretFriendState
-import de.robv.android.xposed.XC_MethodHook
+import com.aeonlab.toolkit.xposed.compat.XC_MethodHook
 import java.util.concurrent.atomic.AtomicInteger
 
 /**

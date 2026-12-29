@@ -20,13 +20,14 @@ import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.PopupWindow
 import android.widget.TextView
-import de.robv.android.xposed.XC_MethodHook
+import com.aeonlab.toolkit.xposed.compat.XC_MethodHook
 import com.aeonlab.toolkit.dexkit.DexMethodCache
 import com.aeonlab.toolkit.hooks.api.core.WeChatApis
 import com.aeonlab.toolkit.hooks.core.BaseFeature
 import com.aeonlab.toolkit.hooks.core.DexInstallScheduler
 import com.aeonlab.toolkit.hooks.core.FeatureContext
 import com.aeonlab.toolkit.hooks.core.HookRegistry
+import com.aeonlab.toolkit.hooks.items.floatingchatfooter.PopupGlassOwnership
 import com.aeonlab.toolkit.ui.miuix.liquid.LiquidGlassBackdropCapturer
 import com.aeonlab.toolkit.ui.miuix.liquid.LiquidGlassDrawable
 import com.aeonlab.toolkit.ui.miuix.liquid.LiquidGlassDrawableStyle
@@ -117,12 +118,12 @@ private class LiquidGlassMenuController(
         sourceRoot: View?,
         config: LiquidGlassMenuConfig
     ) {
+        val contentView = popupWindow.contentView ?: return
+        if (PopupGlassOwnership.isClaimed(contentView)) return
         runCatching {
             popupWindow.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             popupWindow.elevation = 0f
         }
-
-        val contentView = popupWindow.contentView ?: return
         val density = contentView.resources.displayMetrics.density
         val isDarkMode = isDarkMode(contentView.context)
         val useDarkGlass = isDarkMode || !config.adaptiveLightMode
@@ -168,7 +169,7 @@ private class LiquidGlassMenuController(
         var captured = false
 
         fun captureAndApply() {
-            if (captured) return
+            if (captured || PopupGlassOwnership.isClaimed(contentView)) return
             val card = cardRef.get() ?: return
             if (!card.isAttachedToWindow || card.width <= 0 || card.height <= 0) return
             val win = windowRef?.get()
@@ -188,7 +189,7 @@ private class LiquidGlassMenuController(
             ) { backdrop ->
                 if (backdrop == null) return@captureAsync
                 val currentCard = cardRef.get()
-                if (currentCard == null || !currentCard.isAttachedToWindow) {
+                if (currentCard == null || !currentCard.isAttachedToWindow || PopupGlassOwnership.isClaimed(contentView)) {
                     if (!backdrop.isRecycled) backdrop.recycle()
                     return@captureAsync
                 }

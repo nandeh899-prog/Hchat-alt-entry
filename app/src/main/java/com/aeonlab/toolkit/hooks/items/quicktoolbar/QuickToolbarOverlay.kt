@@ -317,7 +317,7 @@ internal class QuickToolbarOverlay(
         detachListeners()
         ChatFooterChromeCoordinator.clearToolbar(chatFooter)
         restoreFooterDivider()
-        (host.parent as? ViewGroup)?.removeView(host)
+        com.aeonlab.toolkit.utils.removeViewAfterDetach(host)
         attachedParentRef = null
         backdropSourceState = null
         scrollTrackState = null
