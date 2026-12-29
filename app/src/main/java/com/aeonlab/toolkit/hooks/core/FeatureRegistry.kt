@@ -26,6 +26,9 @@ import com.aeonlab.toolkit.hooks.items.floatingshortcut.FloatingShortcutFeature
 import com.aeonlab.toolkit.hooks.items.homesidebar.HomeSidebarFeature
 import com.aeonlab.toolkit.hooks.items.secretfriend.SecretFriendFeature
 import com.aeonlab.toolkit.hooks.items.screenshotmenu.ScreenShotMenuBlockFeature
+import com.aeonlab.toolkit.hooks.items.quicktoolbar.QuickToolbarFeature
+import com.aeonlab.toolkit.hooks.items.floatingchatfooter.FloatingChatFooterFeature
+import com.aeonlab.toolkit.hooks.items.floatingchattopbar.FloatingChatTopBarFeature
 import com.aeonlab.toolkit.hooks.items.forwardlimit.RemoveForwardLimitFeature
 import com.aeonlab.toolkit.hooks.items.gameemoji.GameEmojiFeature
 import com.aeonlab.toolkit.hooks.items.groupadmin.GroupAdminFeature
@@ -167,6 +170,9 @@ object FeatureRegistry {
             .register(HomeSidebarFeature())
             .register(SecretFriendFeature())
             .register(ScreenShotMenuBlockFeature())
+            .register(QuickToolbarFeature())
+            .register(FloatingChatFooterFeature())
+            .register(FloatingChatTopBarFeature())
             .register(LinkParseFeature())
             .register(MessageBubbleFeature())
             .register(MessageTextColorFeature())

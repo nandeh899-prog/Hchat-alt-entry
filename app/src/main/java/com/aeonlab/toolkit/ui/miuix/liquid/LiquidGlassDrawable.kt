@@ -1,4 +1,4 @@
-package h.Hchat.ui.miuix.liquid
+package com.aeonlab.toolkit.ui.miuix.liquid
 
 import android.graphics.Bitmap
 import android.graphics.BitmapShader

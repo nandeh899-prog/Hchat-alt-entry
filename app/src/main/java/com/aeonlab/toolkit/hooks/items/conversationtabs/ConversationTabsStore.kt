@@ -1,9 +1,9 @@
-package h.Hchat.hooks.items.conversationtabs
+package com.aeonlab.toolkit.hooks.items.conversationtabs
 
 import android.content.Context
-import h.Hchat.hooks.items.conversationgroup.ConversationGroupStore
-import h.Hchat.preferences.HchatStorage
-import h.Hchat.utils.HLog
+import com.aeonlab.toolkit.hooks.items.conversationgroup.ConversationGroupStore
+import com.aeonlab.toolkit.preferences.AeonLabStorage
+import com.aeonlab.toolkit.utils.HLog
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -15,7 +15,7 @@ object ConversationTabsStore {
         val account = accountKey()
         if (account.isBlank()) return ConversationTabsConfig()
         return runCatching {
-            val raw = HchatStorage.preferences(context, PREFS_NAME).getString(account, null)
+            val raw = AeonLabStorage.preferences(context, PREFS_NAME).getString(account, null)
                 ?: return ConversationTabsConfig()
             val json = JSONObject(raw)
             val array = json.optJSONArray("tabs") ?: JSONArray()
@@ -54,7 +54,7 @@ object ConversationTabsStore {
                     .put("icon", tab.icon).put("iconPath", tab.iconPath).put("display", tab.display.name)
                     .put("conversations", JSONArray(tab.conversationIds.toList())))
             }
-            HchatStorage.preferences(context, PREFS_NAME).edit().putString(
+            AeonLabStorage.preferences(context, PREFS_NAME).edit().putString(
                 account,
                 JSONObject()
                     .put("version", 1)

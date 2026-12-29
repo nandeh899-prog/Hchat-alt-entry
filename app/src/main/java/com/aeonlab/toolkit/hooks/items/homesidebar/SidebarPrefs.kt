@@ -9,7 +9,7 @@ import com.aeonlab.toolkit.preferences.AeonLabStorage
  * SidebarStore/SidebarData/SidebarGold 没有 Context 参数，因此由功能安装时初始化一次。
  */
 object SidebarPrefs {
-    const val PREFS_NAME = "Hchat_home_sidebar"
+    const val PREFS_NAME = "AeonLab_home_sidebar"
     const val KEY_ENABLE = "enabled"
     const val DEFAULT_ENABLE = true
 

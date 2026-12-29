@@ -1,6 +1,6 @@
 // Adapted from compose-miuix-ui example (IosLiquidGlassNavigationBar) — Apache 2.0.
 
-package h.Hchat.ui.miuix
+package com.aeonlab.toolkit.ui.miuix
 
 import android.os.Build
 import androidx.compose.animation.core.Animatable
@@ -64,13 +64,13 @@ import androidx.compose.ui.util.fastRoundToInt
 import androidx.compose.ui.util.lerp
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import h.Hchat.ui.miuix.liquid.InnerShadow
-import h.Hchat.ui.miuix.liquid.innerShadow
-import h.Hchat.ui.miuix.lens
-import h.Hchat.ui.miuix.liquid.rememberCombinedBackdrop
-import h.Hchat.ui.miuix.vibrancy
-import h.Hchat.ui.miuix.animation.DampedDragAnimation
-import h.Hchat.ui.miuix.animation.InteractiveHighlight
+import com.aeonlab.toolkit.ui.miuix.liquid.InnerShadow
+import com.aeonlab.toolkit.ui.miuix.liquid.innerShadow
+import com.aeonlab.toolkit.ui.miuix.lens
+import com.aeonlab.toolkit.ui.miuix.liquid.rememberCombinedBackdrop
+import com.aeonlab.toolkit.ui.miuix.vibrancy
+import com.aeonlab.toolkit.ui.miuix.animation.DampedDragAnimation
+import com.aeonlab.toolkit.ui.miuix.animation.InteractiveHighlight
 import androidx.compose.foundation.isSystemInDarkTheme
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.blur

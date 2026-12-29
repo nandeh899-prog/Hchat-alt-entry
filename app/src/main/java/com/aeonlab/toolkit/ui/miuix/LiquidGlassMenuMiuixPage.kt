@@ -1,4 +1,4 @@
-package h.Hchat.ui.miuix
+package com.aeonlab.toolkit.ui.miuix
 
 import android.content.Context
 import android.os.Build
@@ -19,8 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import h.Hchat.hooks.items.liquidglassmenu.LiquidGlassMenuSettings
-import h.Hchat.ui.FeatureSettingsProvider
+import com.aeonlab.toolkit.hooks.items.liquidglassmenu.LiquidGlassMenuSettings
+import com.aeonlab.toolkit.ui.FeatureSettingsProvider
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.SmallTitle

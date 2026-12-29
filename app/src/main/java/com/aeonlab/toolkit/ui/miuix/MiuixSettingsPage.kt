@@ -50,6 +50,9 @@ import com.aeonlab.toolkit.hooks.items.homesidebar.HomeSidebarFeature
 import com.aeonlab.toolkit.hooks.items.secretfriend.SecretFriendFeature
 import com.aeonlab.toolkit.hooks.items.secretfriend.SecretFriendState
 import com.aeonlab.toolkit.hooks.items.screenshotmenu.ScreenShotMenuBlockFeature
+import com.aeonlab.toolkit.hooks.items.quicktoolbar.QuickToolbarFeature
+import com.aeonlab.toolkit.hooks.items.floatingchatfooter.FloatingChatFooterFeature
+import com.aeonlab.toolkit.hooks.items.floatingchattopbar.FloatingChatTopBarFeature
 import com.aeonlab.toolkit.hooks.items.script.market.PluginMarketClient
 import com.aeonlab.toolkit.hooks.items.script.market.PluginMarketSettings
 import com.aeonlab.toolkit.hooks.items.floatingshortcut.FloatingShortcutGlyph
@@ -3246,6 +3249,9 @@ private fun practicalFeatureGroups(
         FeatureGroupEntry(
             title = "美化",
             providers = practicalProviders.filterByIds(
+                QuickToolbarFeature.ID,
+                FloatingChatFooterFeature.ID,
+                FloatingChatTopBarFeature.ID,
                 HomeSidebarFeature.ID,
                 ThemeFeature.ID,
                 InputHintFeature.ID,
