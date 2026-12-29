@@ -24,7 +24,7 @@ import com.aeonlab.toolkit.hooks.items.messagetextcolor.MessageTextColorSettings
 import com.aeonlab.toolkit.preferences.AeonLabStorage
 import com.aeonlab.toolkit.utils.HLog
 import com.aeonlab.toolkit.utils.KavaReflector
-import com.aeonlab.toolkit.preferences.HchatStorage
+import com.aeonlab.toolkit.preferences.AeonLabStorage
 import com.aeonlab.toolkit.ui.miuix.liquid.LiquidGlassDrawable
 import com.aeonlab.toolkit.ui.miuix.liquid.LiquidGlassDrawableStyle
 import org.luckypray.dexkit.query.FindMethod
