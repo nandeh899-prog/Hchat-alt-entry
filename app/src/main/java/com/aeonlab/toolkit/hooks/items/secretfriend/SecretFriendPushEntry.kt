@@ -3,7 +3,7 @@ package com.aeonlab.toolkit.hooks.items.secretfriend
 import android.app.Application
 import com.aeonlab.toolkit.xposed.compat.XC_MethodHook
 import com.aeonlab.toolkit.utils.KavaReflector
-import de.robv.android.xposed.callbacks.XC_LoadPackage
+import com.aeonlab.toolkit.xposed.compat.XC_LoadPackage
 import com.aeonlab.toolkit.hooks.core.HookRegistry
 
 /**
@@ -17,6 +17,7 @@ object SecretFriendPushEntry {
     fun install(lpparam: XC_LoadPackage.LoadPackageParam) {
         val process = lpparam.processName ?: return
         if (!process.contains(":push")) return
+        val classLoader = lpparam.classLoader ?: return
         runCatching {
             val onCreate = KavaReflector.findMethodRecursive(Application::class.java, "onCreate")
                 ?: error("Application.onCreate not found")
@@ -27,7 +28,7 @@ object SecretFriendPushEntry {
                             val app = param.thisObject as? Application ?: return
                             runCatching {
                                 SecretFriendRuntime.init(app)
-                                SecretFriendNotify.install(lpparam.classLoader)
+                                SecretFriendNotify.install(classLoader)
                             }.onFailure {
                                 SecretFriendLog.e("$TAG 通知抑制安装失败", it)
                             }
