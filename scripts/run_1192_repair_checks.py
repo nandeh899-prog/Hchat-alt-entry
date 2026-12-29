@@ -5,6 +5,10 @@ import subprocess
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 LOG = pathlib.Path("/sdcard/Download/工具箱/glass-port-repair/unified1192-tests.log")
 JOBS = [
+    ["node", "scripts/run_theme_surface_boundary_tests.cjs"],
+    ["node", "scripts/run_backdrop_sample_tests.cjs"],
+    ["node", "scripts/run_backdrop_readiness_tests.cjs"],
+
     ["node", "scripts/run_conversation_group_home_tests.cjs"],
     ["node", "scripts/run_conversation_tabs_tests.cjs"],
     ["python3", "scripts/run_conversation_tabs_sql_tests.py"],

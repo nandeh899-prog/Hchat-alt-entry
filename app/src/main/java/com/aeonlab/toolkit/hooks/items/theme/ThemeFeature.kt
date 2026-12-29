@@ -1559,7 +1559,7 @@ private class ThemeRuntime(private val context: FeatureContext) {
         isHome: Boolean
     ) {
         if (inChatTree1088(view)) return
-        if (insideGlassSurface(view)) return
+        if (insideIndependentSurface(view)) return
         var scrimmed = underScrim
         if (view !== page && insideTaskBar(view, page)) return
         if (view !== page && !pageDrawables.containsKey(view)) {
@@ -1870,6 +1870,7 @@ private class ThemeRuntime(private val context: FeatureContext) {
         anchored(page, bitmap)
         var painted = 0
         hosts.forEach { host ->
+            if (insideIndependentSurface(host)) return@forEach
             if (!homeImageHosts.containsKey(host)) homeImageHosts[host] = host.background
             val drawable = anchored(host, bitmap)
             if (host.background !== drawable) {
@@ -1882,6 +1883,7 @@ private class ThemeRuntime(private val context: FeatureContext) {
     }
 
     private fun collectBigContainers(view: View, pageWidth: Int, pageHeight: Int, out: MutableList<View>) {
+        if (insideIndependentSurface(view)) return
         // 页面本身由 pageDrawables 负责，这里只管页面内的容器，避免两套 BitmapDrawable 互相覆盖（5.5.64 的 31/25 次来回刷）
         if (view is ViewGroup) {
             val width = view.width.coerceAtLeast(view.measuredWidth)
@@ -1900,6 +1902,7 @@ private class ThemeRuntime(private val context: FeatureContext) {
     private fun repaintHomeHosts(log: Boolean) {
         if (homeImageDrawables.isEmpty()) return
         homeImageHosts.keys.toList().forEach { host ->
+            if (insideIndependentSurface(host)) return@forEach
             val drawable = homeImageDrawables[host] ?: return@forEach
             if (host.background !== drawable) {
                 runCatching { host.background = drawable }
@@ -2412,23 +2415,25 @@ private class ThemeRuntime(private val context: FeatureContext) {
      * enforce 里的重压（[reassertRowScrims] / [reassertClearedBackgrounds]）全部只读这里，
      * 不再各自维护一套判断，杜绝「两个登记表给出相反答案 → 每帧互写」的死循环。
      */
-    /** Glass owns its card background and inner surfaces; wallpaper remains below it. */
+    /** Glass cards and the module sidebar own their surfaces; theme wallpaper stays below. */
     private fun isGlassBackground(drawable: Drawable?): Boolean =
         drawable is com.aeonlab.toolkit.ui.miuix.liquid.LiquidGlassCardDrawable ||
             drawable is com.aeonlab.toolkit.ui.miuix.liquid.LiquidGlassDrawable
 
-    private fun insideGlassSurface(view: View): Boolean {
+    private fun insideIndependentSurface(view: View): Boolean {
         var current: View? = view
         var depth = 0
         while (current != null && depth++ < 32) {
-            if (isGlassBackground(current.background)) return true
+            if (isGlassBackground(current.background) ||
+                current is com.aeonlab.toolkit.hooks.items.homesidebar.HomeSidebarPanel
+            ) return true
             current = current.parent as? View
         }
         return false
     }
 
     private fun desiredBackgroundFor(view: View): Drawable? {
-        if (insideGlassSurface(view)) return null
+        if (insideIndependentSurface(view)) return null
         if (inChatTree1088(view) || chatPausedDecors1088.contains(view.rootView)) return null
         pageDrawables[view]?.let { return it }
         homeImageDrawables[view]?.let { return it }
@@ -2465,7 +2470,7 @@ private class ThemeRuntime(private val context: FeatureContext) {
         return false
     }
     private fun guardedBackgroundFor(view: View, incoming: Drawable): Drawable? {
-        if (isGlassBackground(incoming) || insideGlassSurface(view)) return null
+        if (isGlassBackground(incoming) || insideIndependentSurface(view)) return null
         if (inChatTree1088(view) || chatPausedDecors1088.contains(view.rootView)) return null
         if (gateWrite702()) return null
         // 676：叠加页在前台时壁纸层已撤下，这段时间放行宿主自己写背景，别把壁纸又拉回来。
@@ -2924,6 +2929,11 @@ private class ThemeRuntime(private val context: FeatureContext) {
         var i = 0
         while (i < queue.size && i < 1200 && !hit) {
             val v = queue[i]; i++
+            // Independent module overlays are not native settings pages. Prune the
+            // whole subtree, including hidden native pages retained by LauncherUI.
+            if (!v.isShown ||
+                v is com.aeonlab.toolkit.hooks.items.homesidebar.HomeSidebarPanel
+            ) continue
             if (v is TextView && v.visibility == View.VISIBLE) {
                 val t = v.text?.toString()?.trim()
                 if (t != null && t.isNotEmpty() && t.length <= 10) {

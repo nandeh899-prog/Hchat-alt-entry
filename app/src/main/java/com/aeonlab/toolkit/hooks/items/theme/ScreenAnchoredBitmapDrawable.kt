@@ -317,6 +317,22 @@ class ScreenAnchoredBitmapDrawable(
         drawWindowBitmap(canvas, staticLocation, paint)
     }
 
+    /**
+     * Offscreen backdrop capture already supplies sample scaling and host translation.
+     * Keep that Canvas matrix intact; ordinary drawWindowBitmap intentionally cancels it.
+     * windowX/Y identify the drawable host in the same window coordinates as capture.
+     */
+    internal fun drawBackdropSample(canvas: Canvas, windowX: Int, windowY: Int): Boolean {
+        if (anchorWidth <= 0 || anchorHeight <= 0 || bitmap.isRecycled) return false
+        val saved = canvas.save()
+        try {
+            canvas.translate(-windowX.toFloat(), -windowY.toFloat())
+            canvas.drawBitmap(bitmap, matrix, paint)
+        } finally {
+            canvas.restoreToCount(saved)
+        }
+        return true
+    }
     internal fun drawListSlice(view: View, canvas: Canvas, brush: Paint): Boolean {
         if (anchorWidth <= 0 || anchorHeight <= 0 || bitmap.isRecycled) return false
         val offset = IntArray(2)

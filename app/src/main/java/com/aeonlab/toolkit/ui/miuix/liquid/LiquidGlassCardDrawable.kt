@@ -18,6 +18,8 @@ import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.LayerDrawable
+import com.aeonlab.toolkit.hooks.items.theme.ScreenAnchoredBitmapDrawable
 import android.os.Build
 import android.os.SystemClock
 import android.view.View
@@ -763,13 +765,29 @@ internal object SharedBackdropBlurCache {
                 System.identityHashCode(wallpaperView.background)
             else -> System.identityHashCode(wallpaperView)
         }
+        sourceView.getLocationInWindow(tmpSourceLoc)
+        wallpaperView.getLocationInWindow(tmpWallLoc)
+        val offsetX = tmpWallLoc[0] - tmpSourceLoc[0]
+        val offsetY = tmpWallLoc[1] - tmpSourceLoc[1]
         var key = w
         key = 31 * key + h
+        key = 31 * key + offsetX
+        key = 31 * key + offsetY
+        // Anchored images depend on the source window origin as well.
+        key = 31 * key + tmpSourceLoc[0]
+        key = 31 * key + tmpSourceLoc[1]
         key = 31 * key + blurRadiusDp
         key = 31 * key + if (isDark) 1 else 0
         key = 31 * key + System.identityHashCode(wallpaperView)
         key = 31 * key + contentToken
-
+        val currentWallpaper = if (wallpaperView is ImageView) {
+            wallpaperView.drawable ?: wallpaperView.background
+        } else wallpaperView.background
+        if (currentWallpaper == null || !isWallpaperReady(currentWallpaper)) {
+            cache.remove(sourceView)
+            return null
+        }
+        key = 31 * key + wallpaperGeometryToken(currentWallpaper)
         val existing = cache[sourceView]
         if (existing != null && existing.key == key) {
             return existing.snapshot
@@ -784,24 +802,28 @@ internal object SharedBackdropBlurCache {
             val canvas = Canvas(bmp)
             canvas.drawColor(if (isDark) AndroidColor.rgb(17, 17, 17) else AndroidColor.rgb(237, 237, 237))
 
-            sourceView.getLocationInWindow(tmpSourceLoc)
-            wallpaperView.getLocationInWindow(tmpWallLoc)
-            val offsetX = (tmpWallLoc[0] - tmpSourceLoc[0]).toFloat()
-            val offsetY = (tmpWallLoc[1] - tmpSourceLoc[1]).toFloat()
-
             val saveCount = canvas.save()
             canvas.scale(scaleX, scaleY)
-            canvas.translate(offsetX, offsetY)
-            if (wallpaperView === sourceView) {
-                val bg = sourceView.background
-                if (bg != null) {
-                    val prev = Rect(bg.bounds)
-                    bg.setBounds(0, 0, w, h)
-                    bg.draw(canvas)
-                    bg.bounds = prev
-                }
+            canvas.translate(offsetX.toFloat(), offsetY.toFloat())
+            // Capture only wallpaper, never a container's rows/overlays (or glass itself).
+            val wallpaper = if (wallpaperView is ImageView) {
+                wallpaperView.drawable ?: wallpaperView.background
             } else {
+                wallpaperView.background
+            }
+            if (wallpaperView is ImageView && wallpaper != null &&
+                !containsAnchoredWallpaper(wallpaper)
+            ) {
+                // ImageView has no child views. Preserve its scaleType, padding and imageMatrix.
                 wallpaperView.draw(canvas)
+            } else if (wallpaper != null) {
+                val previousBounds = Rect(wallpaper.bounds)
+                try {
+                    wallpaper.setBounds(0, 0, wallpaperView.width, wallpaperView.height)
+                    drawWallpaperOnly(wallpaper, canvas, tmpWallLoc[0], tmpWallLoc[1])
+                } finally {
+                    wallpaper.bounds = previousBounds
+                }
             }
             canvas.restoreToCount(saveCount)
 
@@ -812,10 +834,55 @@ internal object SharedBackdropBlurCache {
             BlurredBackdropSnapshot(bmp, w, h)
         }.getOrNull()
 
-        cache[sourceView] = CacheEntry(key, snapshot)
+        // Failed capture is retryable; never pin null until a layout/content change.
+        if (snapshot != null) cache[sourceView] = CacheEntry(key, snapshot)
+        else cache.remove(sourceView)
         return snapshot
     }
 
+    private fun isWallpaperReady(drawable: Drawable): Boolean = when (drawable) {
+        is ScreenAnchoredBitmapDrawable -> {
+            val size = drawable.anchorDims()
+            size[0] > 0 && size[1] > 0 && !drawable.sourceBitmap().isRecycled
+        }
+        is LayerDrawable -> (0 until drawable.numberOfLayers).all {
+            isWallpaperReady(drawable.getDrawable(it))
+        }
+        else -> true
+    }
+    private fun wallpaperGeometryToken(drawable: Drawable): Int = when (drawable) {
+        is ScreenAnchoredBitmapDrawable -> {
+            val size = drawable.anchorDims()
+            31 * size[0] + size[1]
+        }
+        is LayerDrawable -> (0 until drawable.numberOfLayers).fold(1) { token, i ->
+            31 * token + wallpaperGeometryToken(drawable.getDrawable(i))
+        }
+        else -> 0
+    }
+    private fun containsAnchoredWallpaper(drawable: Drawable): Boolean = when (drawable) {
+        is ScreenAnchoredBitmapDrawable -> true
+        is LayerDrawable -> (0 until drawable.numberOfLayers).any {
+            containsAnchoredWallpaper(drawable.getDrawable(it))
+        }
+        else -> false
+    }
+    private fun drawWallpaperOnly(
+        drawable: Drawable, canvas: Canvas, windowX: Int, windowY: Int
+    ) {
+        when (drawable) {
+            is ScreenAnchoredBitmapDrawable ->
+                drawable.drawBackdropSample(canvas, windowX, windowY)
+            is LayerDrawable -> {
+                if (containsAnchoredWallpaper(drawable)) {
+                    for (i in 0 until drawable.numberOfLayers) {
+                        drawWallpaperOnly(drawable.getDrawable(i), canvas, windowX, windowY)
+                    }
+                } else drawable.draw(canvas)
+            }
+            else -> drawable.draw(canvas)
+        }
+    }
     fun clear() {
         cache.clear()
         wallpaperProbeCache.clear()
@@ -872,6 +939,9 @@ internal object SharedBackdropBlurCache {
         fun walk(v: View, depth: Int) {
             if (bestImage != null || depth > 5) return
             if (v.visibility != View.VISIBLE || v.alpha <= 0.01f) return
+            if (v is com.aeonlab.toolkit.hooks.items.homesidebar.HomeSidebarPanel ||
+                v.background is LiquidGlassCardDrawable || v.background is LiquidGlassDrawable
+            ) return
             val tag = v.tag as? String
             if (tag != null && tag.startsWith("Hchat_")) return
             if (v !== sourceView && (v is AbsListView || isRecyclerView(v))) return
