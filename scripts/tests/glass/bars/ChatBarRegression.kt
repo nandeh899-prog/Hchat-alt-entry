@@ -54,8 +54,45 @@ fun main() {
     expect(input.background == null)
     expect(outside.background == null)
     expect(title.isPaddingRelative && title.paddingStart==7 && title.paddingEnd==9)
+    val tree=footer.viewTreeObserver
+    expect(tree.globals.isEmpty() && tree.draws.isEmpty())
+    footer.children.clear()
     p["chatBottom"]=true
+    expect(tree.globals.size==1 && tree.draws.size==1)
+    tree.frame()
+    expect(input.background == null)
+    footer.add(input)
+    tree.frame(true)
     expect(input.background is LiquidGlassDrawable)
+    val stableTitle=title.background
+    val stableInput=input.background
+    repeat(120) { tree.frame(it%4==0) }
+    expect(input.background===stableInput && title.background===stableTitle)
+    expect(input.listeners.size==1)
+    val resetBackground=Drawable()
+    input.background=resetBackground
+    tree.frame()
+    expect(input.background is LiquidGlassDrawable)
+    expect(title.background===stableTitle)
+    footer.children.clear()
+    val replacement=row()
+    tree.frame(true)
+    expect(input.background===resetBackground && input.listeners.isEmpty())
+    expect(replacement.background is LiquidGlassDrawable)
+    footer.children.clear()
+    footer.add(input)
+    footer.isShown=false
+    tree.frame(true)
+    expect(input.background===resetBackground)
+    footer.isShown=true
+    tree.frame()
+    expect(input.background is LiquidGlassDrawable)
+    expect(replacement.background == null && replacement.listeners.isEmpty())
+    p["chatBottom"]=false
+    expect(tree.globals.isEmpty() && tree.draws.isEmpty())
+    expect(input.background===resetBackground)
+    p["chatBottom"]=true
+    expect(tree.globals.size==1 && tree.draws.size==1)
     p["round"]=true
     expect((input.background as LiquidGlassDrawable).style.topLeftRadiusDp==20f)
     p["chatTop"]=false

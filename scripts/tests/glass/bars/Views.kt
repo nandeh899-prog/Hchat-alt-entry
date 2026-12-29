@@ -1,6 +1,22 @@
 package android.view
 import android.graphics.drawable.Drawable
+class ViewTreeObserver {
+    fun interface OnGlobalLayoutListener { fun onGlobalLayout() }
+    fun interface OnPreDrawListener { fun onPreDraw(): Boolean }
+    var isAlive = true
+    val globals = mutableListOf<OnGlobalLayoutListener>()
+    val draws = mutableListOf<OnPreDrawListener>()
+    fun addOnGlobalLayoutListener(l: OnGlobalLayoutListener) { globals.add(l) }
+    fun removeOnGlobalLayoutListener(l: OnGlobalLayoutListener) { globals.remove(l) }
+    fun addOnPreDrawListener(l: OnPreDrawListener) { draws.add(l) }
+    fun removeOnPreDrawListener(l: OnPreDrawListener) { draws.remove(l) }
+    fun frame(layout: Boolean = false) {
+        if (layout) globals.toList().forEach { it.onGlobalLayout() }
+        draws.toList().forEach { check(it.onPreDraw()) }
+    }
+}
 open class View {
+    val viewTreeObserver = ViewTreeObserver()
     companion object { const val VISIBLE = 0; const val GONE = 8 }
     interface OnAttachStateChangeListener {
         fun onViewAttachedToWindow(v: View)

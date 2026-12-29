@@ -43,12 +43,55 @@ internal class ChatBarRuntime(
         private var top: ChatBarSurface? = null
         private var bottom: ChatBarSurface? = null
         private var disposed = false
-
+        private var tree: android.view.ViewTreeObserver? = null
+        private var dirty = false
+        private var bottomRound = false
+        private val layout = android.view.ViewTreeObserver.OnGlobalLayoutListener { dirty = true }
+        private val beforeDraw = android.view.ViewTreeObserver.OnPreDrawListener {
+            if (!disposed && !closed && (dirty || bottom?.intact() == false) &&
+                footer.isAttachedToWindow && footer.isShown) {
+                dirty = false
+                syncBottom()
+            }
+            true
+        }
+        private fun unwatch() {
+            tree?.takeIf { it.isAlive }?.let {
+                it.removeOnGlobalLayoutListener(layout)
+                it.removeOnPreDrawListener(beforeDraw)
+            }
+            tree = null
+            dirty = false
+        }
+        private fun watch() {
+            val current = footer.viewTreeObserver
+            if (!current.isAlive || tree === current) return
+            unwatch()
+            tree = current
+            current.addOnGlobalLayoutListener(layout)
+            current.addOnPreDrawListener(beforeDraw)
+            dirty = true
+        }
+        private fun syncBottom() {
+            runCatching {
+                val target = if (ChatBarTargets.chat(footer) != null)
+                    ChatBarTargets.bottom(footer) else null
+                if (bottom?.owns(target) == true) return
+                val previous = bottom
+                bottom = null
+                previous?.restore()
+                if (target != null) bottom = ChatBarSurface.applyTo(target, bottomRound)
+            }.onFailure {
+                unwatch()
+                logger("聊天输入栏布局同步失败", it)
+            }
+        }
         override fun onViewAttachedToWindow(v: View) = Unit
         override fun onViewDetachedFromWindow(v: View) = dispose()
         override fun run() = refresh()
 
         private fun clear() {
+            unwatch()
             val previous = listOfNotNull(top, bottom)
             top = null
             bottom = null
@@ -74,10 +117,16 @@ internal class ChatBarRuntime(
                 val showTop = prefs.getBoolean("chatTop", false)
                 val showBottom = prefs.getBoolean("chatBottom", false)
                 if (!showTop && !showBottom) return
-                val chat = ChatBarTargets.chat(footer) ?: return
                 val round = prefs.getBoolean("round", false)
-                if (showTop) top = ChatBarTargets.top(chat)?.let { ChatBarSurface.applyTo(it, round) }
-                if (showBottom) bottom = ChatBarTargets.bottom(footer)?.let { ChatBarSurface.applyTo(it, round) }
+                if (showTop) {
+                    val chat = ChatBarTargets.chat(footer)
+                    if (chat != null) top = ChatBarTargets.top(chat)?.let { ChatBarSurface.applyTo(it, round) }
+                }
+                if (showBottom) {
+                    bottomRound = round
+                    watch()
+                    syncBottom()
+                }
             }.onFailure {
                 clear()
                 logger("聊天悬浮栏应用失败", it)

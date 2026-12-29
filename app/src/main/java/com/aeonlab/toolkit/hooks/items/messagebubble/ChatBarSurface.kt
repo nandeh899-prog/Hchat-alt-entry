@@ -18,6 +18,8 @@ internal class ChatBarSurface private constructor(
     override fun onViewAttachedToWindow(v: View) = Unit
     override fun onViewDetachedFromWindow(v: View) = restore()
 
+    fun owns(target: View?) = target === view && intact()
+    fun intact() = view.isAttachedToWindow && view.background === effect
     fun restore() {
         view.removeOnAttachStateChangeListener(this)
         if (view.background === effect) replace(original)
