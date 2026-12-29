@@ -91,7 +91,7 @@ object SecretFriendNotify {
                 if (debug && calls.incrementAndGet() <= 40) {
                     val m = param.method
                     SecretFriendLog.i(
-                        "$TAG: call ${m.declaringClass.simpleName}#${m.name} " +
+                        "$TAG: call ${m?.declaringClass?.simpleName}#${m?.name} " +
                             "args=${param.args.joinToString(",") { (it as? String ?: it?.javaClass?.simpleName ?: "null").toString().take(28) }}",
                     )
                 }
@@ -106,7 +106,7 @@ object SecretFriendNotify {
                     val s = a as? String ?: continue
                     if (s in hidden) {
                         param.result = null
-                        SecretFriendLog.i("$TAG: 已抑制通知 ${param.method.name} talker=${s.take(24)}")
+                        SecretFriendLog.i("$TAG: 已抑制通知 ${param.method?.name} talker=${s.take(24)}")
                         return
                     }
                 }

@@ -174,20 +174,22 @@ internal object ConversationTabsRuntime {
         return runCatching {
             hooks += HookRegistry.get().hook(layout, object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
-                    if (param.hasThrowable() || !clazz.isInstance(param.thisObject)) return
+                    val mainUi = param.thisObject ?: return
+                    if (param.hasThrowable() || !clazz.isInstance(mainUi)) return
                     val original = param.result as? View ?: return
                     clearChangedAccount()
-                    ensureHost(param.thisObject, original)
+                    ensureHost(mainUi, original)
                     reload()
                 }
             })
             hooks += HookRegistry.get().hook(resume, object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
-                    if (param.hasThrowable() || !clazz.isInstance(param.thisObject)) return
+                    val mainUi = param.thisObject ?: return
+                    if (param.hasThrowable() || !clazz.isInstance(mainUi)) return
                     clearChangedAccount()
                     // getLayoutView inflates a NEW root. Read the existing native root instead.
-                    val root = KavaReflector.readField(rootField, param.thisObject) as? View
-                    if (root != null) ensureHost(param.thisObject, root)
+                    val root = KavaReflector.readField(rootField, mainUi) as? View
+                    if (root != null) ensureHost(mainUi, root)
                     reload()
                 }
             })
