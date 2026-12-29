@@ -1,4 +1,4 @@
-package h.Hchat.ui.miuix
+package com.aeonlab.toolkit.ui.miuix
 
 import android.content.Context
 import androidx.compose.foundation.layout.PaddingValues
@@ -10,8 +10,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
-import h.Hchat.hooks.items.homesidebar.SidebarPrefs
-import h.Hchat.ui.FeatureSettingsProvider
+import com.aeonlab.toolkit.hooks.items.homesidebar.SidebarPrefs
+import com.aeonlab.toolkit.ui.FeatureSettingsProvider
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
 

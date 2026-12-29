@@ -46,6 +46,10 @@ import com.aeonlab.toolkit.crash.CrashReportSettings
 import com.aeonlab.toolkit.crash.CrashReportSettingsProvider
 import com.aeonlab.toolkit.hooks.api.ui.AeonLabAgentIconDrawable
 import com.aeonlab.toolkit.hooks.items.floatingshortcut.FloatingShortcutFeature
+import com.aeonlab.toolkit.hooks.items.homesidebar.HomeSidebarFeature
+import com.aeonlab.toolkit.hooks.items.secretfriend.SecretFriendFeature
+import com.aeonlab.toolkit.hooks.items.secretfriend.SecretFriendState
+import com.aeonlab.toolkit.hooks.items.screenshotmenu.ScreenShotMenuBlockFeature
 import com.aeonlab.toolkit.hooks.items.script.market.PluginMarketClient
 import com.aeonlab.toolkit.hooks.items.script.market.PluginMarketSettings
 import com.aeonlab.toolkit.hooks.items.floatingshortcut.FloatingShortcutGlyph
@@ -2966,6 +2970,7 @@ private fun MainSettingsPage(
         it.category() == FeatureSettingsProvider.CATEGORY_ENHANCE &&
             it.featureId() != ScriptPluginFeature.ID
     }
+    val secretFriendHidden = SecretFriendState.active()
     val practicalGroups = remember(practicalProviders, enhanceProviders) {
         practicalFeatureGroups(practicalProviders, enhanceProviders)
     }
@@ -3241,6 +3246,7 @@ private fun practicalFeatureGroups(
         FeatureGroupEntry(
             title = "美化",
             providers = practicalProviders.filterByIds(
+                HomeSidebarFeature.ID,
                 ThemeFeature.ID,
                 InputHintFeature.ID,
                 CustomFriendAvatarFeature.ID,
@@ -3251,6 +3257,7 @@ private fun practicalFeatureGroups(
         FeatureGroupEntry(
             title = "界面",
             providers = practicalProviders.filterByIds(
+                ScreenShotMenuBlockFeature.ID,
                 SettingsFeature.ID,
                 PluginAgentEntryProvider.ID,
                 FloatingShortcutFeature.ID,

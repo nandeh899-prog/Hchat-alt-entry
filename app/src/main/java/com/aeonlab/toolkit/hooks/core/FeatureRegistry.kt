@@ -23,6 +23,9 @@ import com.aeonlab.toolkit.hooks.items.fakelocation.FakeLocationFeature
 import com.aeonlab.toolkit.hooks.items.fakescancamera.FakeScanCameraFeature
 import com.aeonlab.toolkit.hooks.items.fakevoiceduration.FakeVoiceDurationFeature
 import com.aeonlab.toolkit.hooks.items.floatingshortcut.FloatingShortcutFeature
+import com.aeonlab.toolkit.hooks.items.homesidebar.HomeSidebarFeature
+import com.aeonlab.toolkit.hooks.items.secretfriend.SecretFriendFeature
+import com.aeonlab.toolkit.hooks.items.screenshotmenu.ScreenShotMenuBlockFeature
 import com.aeonlab.toolkit.hooks.items.forwardlimit.RemoveForwardLimitFeature
 import com.aeonlab.toolkit.hooks.items.gameemoji.GameEmojiFeature
 import com.aeonlab.toolkit.hooks.items.groupadmin.GroupAdminFeature
@@ -161,6 +164,9 @@ object FeatureRegistry {
             .register(ChatTimeStyleFeature())
             .register(InputHintFeature())
             .register(LegacyChatInputFeature())
+            .register(HomeSidebarFeature())
+            .register(SecretFriendFeature())
+            .register(ScreenShotMenuBlockFeature())
             .register(LinkParseFeature())
             .register(MessageBubbleFeature())
             .register(MessageTextColorFeature())
