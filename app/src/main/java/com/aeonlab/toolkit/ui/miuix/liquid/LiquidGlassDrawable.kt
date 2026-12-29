@@ -244,7 +244,8 @@ internal class LiquidGlassDrawable(
     private val density: Float,
     private val staticBackdrop: Bitmap? = null,
     private val contentPadding: Rect? = null,
-    private val insetPx: Rect? = null
+    private val insetPx: Rect? = null,
+    private val viewport: BackdropViewport? = null
 ) : Drawable() {
 
     private val rectF = RectF()
@@ -376,10 +377,19 @@ internal class LiquidGlassDrawable(
 
         if (staticBackdrop != null && !staticBackdrop.isRecycled) {
             bmp = staticBackdrop
-            offsetX = 0f
-            offsetY = 0f
-            scaleX = w.toFloat() / bmp.width.toFloat()
-            scaleY = h.toFloat() / bmp.height.toFloat()
+            val frame = viewport
+            if (frame == null) {
+                offsetX = 0f
+                offsetY = 0f
+                scaleX = w.toFloat() / bmp.width.toFloat()
+                scaleY = h.toFloat() / bmp.height.toFloat()
+            } else {
+                if (frame.width <= 0 || frame.height <= 0) return
+                offsetX = frame.x
+                offsetY = frame.y
+                scaleX = frame.scaleX(bmp.width)
+                scaleY = frame.scaleY(bmp.height)
+            }
         } else {
             val host = hostViewRef?.get() ?: return
             val content = cachedChattingContentRef?.get()?.takeIf { it.isAttachedToWindow }

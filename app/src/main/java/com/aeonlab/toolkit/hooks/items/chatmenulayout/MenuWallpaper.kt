@@ -41,7 +41,7 @@ internal object MenuWallpaper {
         return null
     }
 
-    private fun source(decor: View): ScreenAnchoredBitmapDrawable? {
+    internal fun source(decor: View): ScreenAnchoredBitmapDrawable? {
         val layer = decor.findViewWithTag<View>("hchat_home_image_layer")
         if (layer is ImageView && layer.isShown && layer.alpha > 0.1f) {
             (layer.drawable as? ScreenAnchoredBitmapDrawable)?.let { return it }

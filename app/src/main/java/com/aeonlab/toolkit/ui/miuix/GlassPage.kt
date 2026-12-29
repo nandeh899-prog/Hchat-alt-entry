@@ -47,7 +47,7 @@ internal fun GlassMiuixPage(
                     InsetDivider()
                     SwitchRow(sp, "homeMenu", "首页右上角菜单", "为可识别的简体中文「＋」菜单添加玻璃背景，下次打开生效。", false)
                     InsetDivider()
-                    SwitchRow(sp, "homeRows", "首页会话行高光", "为传统会话列表添加圆角双线高光，不改变行距或背景。", false)
+                    SwitchRow(sp, "homeRows", "首页四页玻璃卡片", "为微信、通讯录、发现和我的可识别列表行添加玻璃背景，不改变行距。", false)
                     InsetDivider()
                     SwitchRow(sp, "homeTabs", "首页分组栏", "为已启用的会话分组栏添加玻璃底色，不改变标签位置。", false)
                     InsetDivider()
@@ -59,7 +59,7 @@ internal fun GlassMiuixPage(
                     InsetDivider()
                     SwitchRow(sp, "tint", "区分发出消息", "为自己发出的气泡添加浅绿色调。", true)
                     InsetDivider()
-                    SwitchRow(sp, "wallpaper", "壁纸折射", "气泡使用聊天壁纸，菜单使用工具箱主题壁纸。没有可用壁纸时显示渐变高光，不截屏。", true)
+                    SwitchRow(sp, "wallpaper", "壁纸折射", "气泡使用聊天壁纸，首页卡片和菜单使用工具箱主题壁纸。没有可用壁纸时显示渐变高光，不截屏。", true)
                     InsetDivider()
                     SwitchRow(sp, "round", "较大圆角", "圆角半径由 14 dp 调整为 20 dp。", false)
                 }
