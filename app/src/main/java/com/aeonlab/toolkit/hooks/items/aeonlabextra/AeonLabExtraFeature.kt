@@ -116,7 +116,8 @@ private class AeonLabExtraHooker(
         nativeTimeLabel: TextView?,
         holder: Any,
         nativeMessage: Any?,
-        val details: MessageDetails
+        val details: MessageDetails,
+        val messageIdSnapshot: Long
     ) {
         private val rootRef = WeakReference(root)
         private val nativeTimeLabelRef = nativeTimeLabel?.let(::WeakReference)
@@ -566,7 +567,7 @@ private class AeonLabExtraHooker(
                     override fun beforeHookedMethod(param: MethodHookParam) {
                         // The payload method belongs to a shared base adapter. Only chat rows apply.
                         if (bind in adapterBinds && adapterClass?.isInstance(param.thisObject) != true) return
-                        val state = runCatching { captureMessageDetailsBindState(param.args) }
+                        val state = runCatching { captureMessageDetailsBindState(param.thisObject, param.args) }
                             .getOrElse {
                                 logger("消息显示时间绑定前状态读取失败", it)
                                 MessageDetailsBindState(null)
@@ -583,7 +584,11 @@ private class AeonLabExtraHooker(
                         val outer = stack?.lastOrNull { state.root != null && it.root === state.root }
                         if (outer != null && state.message != null) outer.message = state.message
                         if (stack?.isEmpty() == true) messageDetailsBindStates.remove()
-                        if (outer != null || !messageDetailsConfig.enabled || param.hasThrowable()) return
+                        if (outer != null) return
+                        if (!messageDetailsConfig.enabled || param.hasThrowable()) {
+                            state.root?.let(::clearExcludedMessageDetails)
+                            return
+                        }
                         runCatching {
                             bindBottomMessageDetails(param.thisObject, param.args, 0, state.holder, state.message)
                         }.onFailure { logger("消息显示时间绑定失败", it) }
@@ -607,13 +612,15 @@ private class AeonLabExtraHooker(
         return usable
     }
 
-    private fun captureMessageDetailsBindState(args: Array<Any?>?): MessageDetailsBindState {
+    private fun captureMessageDetailsBindState(bindObject: Any?, args: Array<Any?>?): MessageDetailsBindState {
         val adapterHolder = messageBindHolder(args) ?: return MessageDetailsBindState(null)
         val holderRoot = findRootView(adapterHolder) ?: return MessageDetailsBindState(null)
         if (isScrollingContainer(holderRoot)) return MessageDetailsBindState(null)
         val root = messageRowRoot(holderRoot)
         val holder = holderRoot.tag?.takeIf { isMessageDetailsHolder(it, root) }
-        val state = MessageDetailsBindState(holder, root, resolveMessageFromBindArgs(args))
+        val message = resolveMessageFromBindArgs(args)
+            ?: resolveMessageFromAdapter(bindObject, messageBindPosition(args))
+        val state = MessageDetailsBindState(holder, root, message)
         // A full/payload adapter bind invokes the item hook synchronously. Clean each row
         // once and mount from its outermost hook after all native mutations finish.
         if (messageDetailsBindStates.get()?.any { it.root === root } == true) return state
@@ -621,8 +628,24 @@ private class AeonLabExtraHooker(
         messageDetailsLayoutCallbacks.cancel(root)
         synchronized(messageDetailsBindTokens) { messageDetailsBindTokens[root] = Any() }
         messageDetailsRetryListeners.cancel(root)
-        removeTaggedMessageDetailsViews(root)
+        // Retain geometry only with a positive bind-time identity snapshot.
+        if (!canRetainMessageDetailsLabel(root, holder, message)) {
+            removeTaggedMessageDetailsViews(root)
+        }
         return state
+    }
+    private fun canRetainMessageDetailsLabel(root: View, holder: Any?, message: Any?): Boolean {
+        if (!messageDetailsConfig.enabled || holder == null || message == null) return false
+        val id = messageId(message)
+        if (id <= 0L) return false
+        return synchronized(messageDetailsBindings) {
+            messageDetailsBindings.entries.any { (label, binding) ->
+                binding.root === root && binding.holder === holder &&
+                    binding.messageIdSnapshot == id &&
+                    label.tag == TAG_MESSAGE_DETAILS_VIEW && label.parent != null &&
+                    isViewWithinRoot(label, root)
+            }
+        }
     }
 
     private fun hookOnce(method: Method, block: (XC_MethodHook.MethodHookParam) -> Unit): Boolean {
@@ -1395,7 +1418,10 @@ private class AeonLabExtraHooker(
         details: MessageDetails
     ) {
         synchronized(messageDetailsBindings) {
-            messageDetailsBindings[label] = MessageDetailsBinding(root, nativeTimeLabel, holder, nativeMessage, details)
+            messageDetailsBindings[label] = MessageDetailsBinding(
+                root, nativeTimeLabel, holder, nativeMessage, details,
+                nativeMessage?.let(::messageId) ?: 0L
+            )
         }
     }
 
