@@ -64,13 +64,13 @@ object SecretFriendSql {
         Rule(
             "conversation-list", SecretFriendState.Surface.CONVERSATIONS,
             { l ->
-                l.contains("select") && l.contains("from rconversation") &&
+                l.contains("select") && SecretFriendSqlPolicy.outerFromTable(l) == "rconversation" &&
                     l.contains("conversationtime") && l.contains("unreadcount") && l.contains("digestuser") &&
                     !l.contains("username = ?") && !l.contains("username=?") &&
                     !l.contains("username = '") && !l.contains("username='") &&
-                    !l.contains("username not in")
+                    !l.contains("/* aeonlab:sf-conversation */")
             },
-        ) { "rconversation.username NOT IN (${it.toSqlList()})" },
+        ) { "rconversation.username NOT IN (${it.toSqlList()}) /* aeonlab:sf-conversation */" },
 
         Rule(
             "conversation-search", SecretFriendState.Surface.SEARCH,
@@ -90,7 +90,7 @@ object SecretFriendSql {
             { l ->
                 // 8.0.79 通讯录列表实测形状：select rcontact.username from rcontact where ... order by showHead, ...
                 // （pyInitial/quanPin 只出现在 ORDER BY 里，不保证一定有 select 列，所以按 showhead/order by 认）
-                l.contains("select") && l.contains("from rcontact") &&
+                l.contains("select") && SecretFriendSqlPolicy.outerFromTable(l) == "rcontact" &&
                     l.contains(" order by ") &&
                     !l.contains("where rowid=") && !l.contains("encryptusername=") &&
                     !l.contains("username = ?") && !l.contains("username=?") &&

@@ -3,6 +3,11 @@ package com.aeonlab.toolkit.hooks.items.secretfriend
 import com.aeonlab.toolkit.hooks.items.secretfriend.SecretFriendHostNames
 import com.aeonlab.toolkit.hooks.items.secretfriend.SecretFriendState
 import com.aeonlab.toolkit.xposed.compat.XC_MethodHook
+import android.os.Handler
+import android.os.Looper
+import com.aeonlab.toolkit.utils.KavaReflector
+import java.lang.reflect.Method
+import java.util.WeakHashMap
 import java.lang.reflect.Field
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -30,6 +35,23 @@ object SecretFriendContacts {
     private const val TAG = "sf-contacts"
 
     private val filtered = AtomicInteger(0)
+    private val liveLists = WeakHashMap<Any, Boolean>()
+    private val main = Handler(Looper.getMainLooper())
+    @Volatile
+    private var refreshMethod: Method? = null
+
+    /** Only invoke the refresh entry verified in the installed 8.0.49 bytecode. */
+    fun refresh() {
+        val method = refreshMethod ?: return
+        val targets = synchronized(liveLists) { liveLists.keys.toList() }
+        if (targets.isEmpty()) return
+        main.post {
+            for (target in targets) {
+                runCatching { KavaReflector.invoke(method, target) }
+                    .onFailure { SecretFriendLog.w("$TAG: 通讯录重新加载失败") }
+            }
+        }
+    }
 
     @Volatile
     private var contactField: Field? = null
@@ -57,6 +79,11 @@ object SecretFriendContacts {
                 List::class.java.isAssignableFrom(it.parameterTypes[0]) &&
                 List::class.java.isAssignableFrom(it.returnType)
         } ?: throw IllegalStateException("AddressLiveList#(List)List 未找到")
+        refreshMethod = if (item.name == "kd4.g" && contact.name == "com.tencent.mm.storage.k4" && m.name == "d") {
+            live.superclass?.declaredMethods?.firstOrNull {
+                it.name == "o" && it.parameterCount == 0 && it.returnType == Void.TYPE
+            }?.apply { isAccessible = true }
+        } else null
         if (!SecretFriendHooks.hook(m, hook)) throw IllegalStateException("hook AddressLiveList#${m.name} 失败")
         SecretFriendLog.i("$TAG: 通讯录 MVVM 过滤已挂 ${live.simpleName}#${m.name}")
         return "通讯录 LiveList 过滤"
@@ -77,6 +104,9 @@ object SecretFriendContacts {
     private val hook = object : XC_MethodHook() {
         override fun afterHookedMethod(param: MethodHookParam) {
             try {
+                param.thisObject?.let { target ->
+                    synchronized(liveLists) { liveLists[target] = true }
+                }
                 if (!SecretFriendState.active()) return
                 if (!SecretFriendState.surfaceOn(SecretFriendState.Surface.CONTACTS)) return
                 @Suppress("UNCHECKED_CAST")

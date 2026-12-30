@@ -1499,6 +1499,7 @@ private class ThemeRuntime(private val context: FeatureContext) {
             return t
         }
         fun walk(v: View) {
+            if (insideIndependentSurface(v)) return
             val name = v.javaClass.simpleName
             // 5.5.88：AppBrandDesktopContainerView 面板打开时 top=0 全屏盖在图标区上层（14:35 日志实锤），
             // 它的壁纸底色让图标「看不见但可点」——清透明并禁止再铺图。
@@ -3534,6 +3535,7 @@ private class ThemeRuntime(private val context: FeatureContext) {
      */
     private fun clearDesktopWallpaper1092(panel: View) {
         fun walk(view: View) {
+            if (insideIndependentSurface(view)) return
             val registeredImage = homeImageDrawables.remove(view)
             val registeredPage = pageDrawables[view]
             val ownedWallpaper = registeredImage != null ||
@@ -3564,6 +3566,18 @@ private class ThemeRuntime(private val context: FeatureContext) {
         walk(panel)
     }
 
+    /** 同一窗口可能保留多个桌面实例；不能让首个屏外实例遮蔽后续实例。 */
+    private fun clearDesktopPanels1092(root: View) {
+        if (insideIndependentSurface(root)) return
+        if (root.javaClass.simpleName == "AppBrandDesktopContainerView") {
+            clearDesktopWallpaper1092(root)
+            return
+        }
+        if (root is ViewGroup) {
+            for (index in 0 until root.childCount) clearDesktopPanels1092(root.getChildAt(index))
+        }
+    }
+
     /** 1092：按实际视口准备页面；布局改变时补处理深层延迟创建的内容。 */
     private fun prepareVisiblePages1092(activity: Activity, decor: ViewGroup, layoutChanged: Boolean) {
         if (gateWrite702() || wallpaperHidden || settingsLikeHidden710.get()) return
@@ -3583,9 +3597,7 @@ private class ThemeRuntime(private val context: FeatureContext) {
             prepPageNow(activity, page, index, "可见页绘制前", beforeDraw = true, contentChanged = layoutChanged)
         }
         if (layoutChanged && !paths.firstOrNull().isNullOrBlank()) {
-            findViewByClassName(decor, "AppBrandDesktopContainerView")?.let {
-                clearDesktopWallpaper1092(it)
-            }
+            clearDesktopPanels1092(decor)
         }
     }
 
@@ -9018,6 +9030,7 @@ private class ThemeRuntime(private val context: FeatureContext) {
     }
 
     private fun collectWhiteTopViews(root: View, out: MutableList<View>) {
+        if (insideIndependentSurface(root)) return
         val w = root.width
         val top = root.top
         if (w >= 800 && top <= 300) {

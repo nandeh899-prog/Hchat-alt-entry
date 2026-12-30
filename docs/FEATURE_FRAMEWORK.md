@@ -1,5 +1,17 @@
 # Hchat 功能框架
 
+## 1196 候选修补：密友查询、通讯录重取与主题表面边界
+
+状态：本地候选，尚未完成 Android 构建及 user 999 真机验收，不是稳定版结论。
+
+- 密友 SQL 规则按外层 FROM 表区分会话与通讯录查询，避免 PRIVATE 查询内的 rcontact 子查询触发错误的外层过滤；会话规则以专属注释去重，不再把 PRIVATE 自身的 NOT IN 当成已经执行过密友过滤。不放宽 PRIVATE 分类。
+- 通讯录观察已进入投影入口的 LiveList，使用弱键保存实例；显隐切换时，在原刷新链之前通过主线程请求重新加载。刷新入口只对已静态核对的微信 8.0.49 形状启用：AddressLiveList.d(List)、kd4.g、storage.k4，以及其父类无参 o():void。其他版本未完成横向验证，不据此宣称适配通过。
+- 标题触摸 fallback 在首次 ACTION_DOWN 先补挂标题监听，保留原有 2 秒长按、500ms 双击和事件去重语义，不添加第二条切换动作。
+- 主题的标题清底、小程序壁纸清理和额外窗口白底筛选，在递归入口跳过侧栏与玻璃独立表面；保留这些表面的自有背景，不修改动画、尺寸和布局。
+- 小程序布局更新不再只清理第一个同名桌面实例，而是遍历全部实例，继续调用原有壁纸撤销逻辑，并跳过独立表面。此项是覆盖缺口修补，尚未证明它就是首次展开多余图层的现场根因。
+- 可复现本地检查：`python3 scripts/run_1196_repair_checks.py`，包含原 18 组与新增 4 组密友专项。主题边界测试另支持 `--mutate-whites` 与 `--mutate-panels`，分别验证独立表面保护和多实例遍历的退化能被运行时断言识别。这些测试使用生产方法抽取或宿主桩，不等同 Android/Xposed 集成验收。
+- 尚未闭环：侧栏丢背景、小程序首次展开多余图层、服务号／小程序／收款助手消息卡片进入时抖动。普通会话列表已通过用户验收，本轮不改其逻辑；也不以关闭主题、玻璃、动画或密友功能掩盖问题。现场录屏、截图、帧数据及日志只保存在本地，不进入 Git。
+
 ## 协作与发布规则
 
 - 提交信息、推送说明、Release notes 和工作流说明统一使用中文。
@@ -20,7 +32,7 @@
 - 工作流每次构建都会同时拉取 `main` 和 `alt-entry` 两个分支，使用同一个 `versionName/versionCode` 分别构建主线包和 `alt-entry` 包，然后按当前最高 `v*` tag 创建下一个 Release。版本名三段都按 0-9 进位，`patch` 超过 9 进到 `minor`，`minor` 超过 9 进到 `major`，避免生成 `1.10.x` 这类未归一化版本。Release 标题只显示模块版本号并标记为 GitHub Latest；资产里同时包含 `Hchat-release-signed.apk` 和 `Hchat-alt-entry-release-signed.apk`。APK `versionCode` 使用 GitHub Actions 构建编号。
 - 除了双频道工作流 `.github/workflows/android.yml` 外，还提供单频道工作流 `.github/workflows/android-single.yml`。单频道工作流只拉取当前触发分支并只构建当前频道 APK：`main` 产物是 `Hchat-release-signed.apk`，`alt-entry` 产物是 `Hchat-alt-entry-release-signed.apk`。单频道版本以本地已使用的 `5.5.6 (490)` 和该工作流运行号 `294` 为对齐锚点；计算 `versionName` 时会把 `5.5.6` 与现有 Release/tag 一并取最高版本后递增，`versionCode` 按锚点后的单频道运行次数递增，因此下一次单频道构建为 `5.5.7 (491)`。签名、Release notes 和 Telegram 推送规则保持不变；双频道与无 R8 测试工作流的版本计算不受此锚点影响。
 - 日常安装验证使用 `.github/workflows/android-test.yml` 的“安卓测试构建（无 R8）”。它只构建当前触发分支，临时关闭 release build type 的代码压缩混淆和资源压缩，并跳过 release lint，因此不会执行 R8；测试包仍使用正式证书签名，并使用 GitHub Actions 构建编号作为 `versionCode`。`main` 产物是 `Hchat-test-signed.apk`，`alt-entry` 产物是 `Hchat-alt-entry-test-signed.apk`。测试工作流只上传 Actions Artifact，不创建 tag、GitHub Release 或 Telegram 消息；正式发布仍必须使用保留 R8 的单频道或双频道构建工作流。
-- 分身实机自测使用 `.github/workflows/theme-999-test.yml`：它用正式证书签名并固定 `HCAT_APP_ID_SUFFIX=.coexist`，因此产物 `com.aeonlab.toolkit.coexist` 与工作资料（user 999）里已装的共存包签名主体、包名完全一致，可直接 `pm install -r` 覆盖安装，既不触发卸载（不会重置 LSPosed 的模块启用与作用域），也不与主空间的正式包冲突；同样关闭 R8、只上传 Artifact，`versionCode` 取 Actions 运行号，产物名为 `Toolbox-coexist-test-signed.apk`。
+- 分身实机自测使用 `.github/workflows/theme-999-test.yml`：它用正式证书签名并固定 `HCAT_APP_ID_SUFFIX=.coexist`，产物为 `com.aeonlab.toolkit.coexist`，用于 ColorOS 系统分身 user 999 保留数据覆盖安装；安装前须核对最终产物包名与签名，安装后回读版本及各 user 状态，禁止通过卸载或清数据处理问题。该通道启用 R8 与资源收缩，只上传 Artifact，不创建 Release/tag；`versionCode` 为 `1000 + GITHUB_RUN_NUMBER`，产物名为 `Toolbox-coexist-test-signed.apk`。
 - GitHub Actions 工作流通过 `gradle/actions/setup-gradle` 复用 Gradle 用户目录与 build cache；手动触发的 `main` 和 `alt-entry` 均允许写入缓存，且因仓库现有 wrapper JAR 不在 action 已知哈希清单中而关闭该 action 的重复 wrapper 校验，并以 `--build-cache --parallel` 执行构建；双频道工作流在同一 runner 中并行执行主线和 `alt-entry` 的 assemble，完成后再统一发布。首次运行需要填充缓存，后续运行通常收益更明显。
 - Release notes 只列出上一个发行版之后的提交标题列表，不显示模块版本、版本 Code、构建提交、构建编号或提交哈希；模块关于页和脚本变量 `moduleVer` 只显示 `versionName`，不主动拼接 `versionCode`。
 - 首次打开模块设置页必须弹出使用协议与免责声明，确认按钮显示 30 秒倒计时，倒计时结束且用户输入“我同意”后才写入同意状态；取消只关闭配置页，不写入同意状态，下次打开仍需弹出协议。未同意前普通功能不安装，只保留设置入口，避免用户绕过协议直接启用模块。协议状态必须同步提交并立即回读；如果用户在微信进程存活期间从外部删除 FastKV 配置文件，确认时要关闭旧映射、重建配置实例后再写入，不能只更新已脱离磁盘文件的内存实例。协议内容变更需要提升 `TermsGate.TERMS_VERSION`，让旧用户重新确认。

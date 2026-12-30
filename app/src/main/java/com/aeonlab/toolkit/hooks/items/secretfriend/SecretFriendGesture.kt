@@ -110,6 +110,9 @@ object SecretFriendGesture {
                 title.getLocationOnScreen(position)
                 if (position[1] < 0 || position[1] > (200 * title.resources.displayMetrics.density).toInt()) return
                 val event = param.args.firstOrNull() as? MotionEvent ?: return
+                // Fallback must also consume the native long-click menu, otherwise
+                // it can cancel delivery before our two-second hold completes.
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) attachTitle(title)
                 runCatching { onTouch(title, event) }
                     .onFailure { SecretFriendLog.w("$TAG: 标题触摸兼容入口失败 ${it.message}") }
             }

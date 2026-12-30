@@ -30,6 +30,8 @@ object SecretFriendRuntime {
      * (int eventType, storage, Object) 通知方法。失败只记录，不影响配置落盘。
      */
     fun refreshHome(classLoader: ClassLoader?) {
+        runCatching { SecretFriendContacts.refresh() }
+            .onFailure { SecretFriendLog.w("sf: 刷新通讯录失败") }
         runCatching { ConversationGroupHomeProjection.refresh() }
             .onFailure { SecretFriendLog.w("sf: 刷新分组投影失败 ${it.message}") }
         runCatching { notifyNativeConversationStorage() }

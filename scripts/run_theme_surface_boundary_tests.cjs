@@ -36,6 +36,21 @@ console.log('Recursive surface pruning: 3 production-source structural checks pa
 let scan = method('settingsLikeVisible710');
 let surface = method('insideIndependentSurface');
 let repaint = method('repaintHomeHosts');
+let panels = method('clearDesktopPanels1092');
+if (process.argv.includes('--mutate-panels')) panels = panels.replace(
+  'for (index in 0 until root.childCount)', 'for (index in 0 until minOf(1, root.childCount))');
+if (!method('prepareVisiblePages1092').includes('clearDesktopPanels1092(decor)')) {
+  throw new Error('Layout preparation does not use all-instance desktop cleanup');
+}
+let whites = method('collectWhiteTopViews').replaceAll('android.graphics.drawable.GradientDrawable', 'GradientDrawable');
+if (process.argv.includes('--mutate-whites')) whites = whites.replace(
+  'if (insideIndependentSurface(root)) return', '');
+for (const [name, marker] of [
+  ['headerHousekeeping', 'fun walk(v: View) {\n            if (insideIndependentSurface(v)) return'],
+  ['clearDesktopWallpaper1092', 'fun walk(view: View) {\n            if (insideIndependentSurface(view)) return']
+]) {
+  if (!method(name).includes(marker)) throw new Error('Missing cleanup boundary: ' + name);
+}
 if (process.argv.includes('--mutate-repaint')) repaint = repaint.replace(
  'if (insideIndependentSurface(host)) return@forEach', 'if (false) return@forEach');
 if (process.argv.includes('--mutate-hidden')) scan = scan.replace('!v.isShown ||', 'false ||');
@@ -47,8 +62,9 @@ fs.writeFileSync(fixture, `
 package com.aeonlab.toolkit.hooks.items.homesidebar
 open class View(var visibility: Int = VISIBLE, var top: Int = 0, var background: Any? = null) {
  companion object { const val VISIBLE = 0; const val GONE = 8 }
- var parent: View? = null
- val isShown: Boolean get() = visibility == VISIBLE && (parent?.isShown ?: true)
+  var parent: View? = null
+  var width = 1000
+  val isShown: Boolean get() = visibility == VISIBLE && (parent?.isShown ?: true)
 }
 open class ViewGroup: View() {
  val children = ArrayList<View>()
@@ -57,8 +73,23 @@ open class ViewGroup: View() {
  fun add(v: View) { v.parent = this; children.add(v) }
 }
 class HomeSidebarPanel: ViewGroup()
+class AppBrandDesktopContainerView: ViewGroup()
+val cleanedDesktops = ArrayList<View>()
+fun clearDesktopWallpaper1092(view: View) { cleanedDesktops.add(view) }
+${panels}
 class TextView(val text: String): View()
 class Glass
+class ColorDrawable(val color: Int)
+class ColorState(val defaultColor: Int)
+class GradientDrawable(value: Int) { val color: ColorState? = ColorState(value) }
+object Color {
+ const val TRANSPARENT = 0
+ fun alpha(c: Int) = c ushr 24
+ fun red(c: Int) = (c ushr 16) and 255
+ fun green(c: Int) = (c ushr 8) and 255
+ fun blue(c: Int) = c and 255
+}
+${whites}
 val settingsTitles710 = arrayOf("设置", "聊天")
 val settingsOnlyTitles710 = arrayOf("关于微信", "朋友权限")
 fun absTopOfView(v: View) = v.top
@@ -124,7 +155,46 @@ fun main() {
  host.background = null
  repaintHomeHosts(true)
  expect(host.background === wallpaper)
- println("Theme surface boundary: $checks production-method checks passed")
+  val window = ViewGroup()
+  val nativeWhite = View(background = ColorDrawable(0xFFF2F6FF.toInt()))
+  val nativeGradient = View(background = GradientDrawable(0xFFFFFFFF.toInt()))
+  val narrow = View(background = ColorDrawable(-1)).apply { width = 799 }
+  val lower = View(background = ColorDrawable(-1)).apply { top = 301 }
+  val transparent = View(background = ColorDrawable(0x00FFFFFF))
+  val panel = HomeSidebarPanel()
+  val sheet = ViewGroup().apply { background = GradientDrawable(0xFFF2F6FF.toInt()) }
+  val nestedWhite = View(background = ColorDrawable(-1))
+  sheet.add(nestedWhite)
+  panel.add(sheet)
+  val glassPanel = ViewGroup().apply {
+   background = Glass()
+   add(View(background = ColorDrawable(-1)))
+  }
+  listOf(nativeWhite, nativeGradient, narrow, lower, transparent, panel, glassPanel).forEach { window.add(it) }
+  val found = ArrayList<View>()
+  collectWhiteTopViews(window, found)
+  expect(found.size == 2)
+  expect(found.contains(nativeWhite) && found.contains(nativeGradient))
+  expect(!found.contains(sheet) && !found.contains(nestedWhite))
+  val direct = ArrayList<View>()
+  collectWhiteTopViews(nestedWhite, direct)
+  expect(direct.isEmpty())
+  expect((sheet.background as GradientDrawable).color?.defaultColor == 0xFFF2F6FF.toInt())
+  val desktopRoot = ViewGroup()
+  val offscreenDesktop = AppBrandDesktopContainerView().apply { top = -2000 }
+  val visibleDesktop = AppBrandDesktopContainerView()
+  desktopRoot.add(offscreenDesktop)
+  desktopRoot.add(ViewGroup().apply { add(visibleDesktop) })
+  desktopRoot.add(HomeSidebarPanel().apply { add(AppBrandDesktopContainerView()) })
+  desktopRoot.add(ViewGroup().apply { background = Glass(); add(AppBrandDesktopContainerView()) })
+  desktopRoot.add(View())
+  clearDesktopPanels1092(desktopRoot)
+  expect(cleanedDesktops.size == 2)
+  expect(cleanedDesktops[0] === offscreenDesktop && cleanedDesktops[1] === visibleDesktop)
+  cleanedDesktops.clear()
+  clearDesktopPanels1092(visibleDesktop)
+  expect(cleanedDesktops.single() === visibleDesktop)
+  println("Theme surface boundary: $checks production-method checks passed")
 }
 `);
 function run(args) {
