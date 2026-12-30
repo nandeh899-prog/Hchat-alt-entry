@@ -20,6 +20,7 @@ def main():
             "run_global_menu_anchor_tests.cjs",
             "run_conversation_tabs_filter_restore_tests.cjs",
             "run_global_menu_lifecycle_tests.cjs",
+            "run_theme_settle_chat_tests.cjs",
         ]
     ]
     code = runner()

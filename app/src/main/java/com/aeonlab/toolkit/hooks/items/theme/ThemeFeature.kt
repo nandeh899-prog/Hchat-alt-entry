@@ -1837,7 +1837,14 @@ private class ThemeRuntime(private val context: FeatureContext) {
             settleReRecordRunnable = null
             return
         }
-        val list = homeImageDrawables.values.toList()
+        // 排队后可能已进入聊天；每次执行（含重试）都重新按宿主窗口检查保护。
+        val list = homeImageDrawables.entries.toList()
+            .filter { (host, _) -> !inChatTree1088(host) && !chatPausedDecors1088.contains(host.rootView) }
+            .map { it.value }
+        if (list.isEmpty()) {
+            settleReRecordRunnable = null
+            return
+        }
         val busy = list.any { runCatching { it.driftNow() }.getOrDefault(-1) > 2 }
         if (busy) {
             if (attempt >= SETTLE_RERECORD_MAX_RETRY) {
