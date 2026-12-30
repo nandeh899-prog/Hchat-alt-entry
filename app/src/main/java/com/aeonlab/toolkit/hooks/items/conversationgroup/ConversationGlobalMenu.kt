@@ -603,7 +603,9 @@ internal object ConversationGlobalMenu {
     private fun mountOverlayEntry(activity: Activity): Boolean {
         val host = activity.window?.decorView as? ViewGroup ?: return false
         return runCatching {
-            val entry: TextView = overlayEntry?.get()
+            // Context 和点击回调都绑定创建时的 Activity；仅同一 Activity 内复用，
+            // 避免重建后把旧窗口的入口及回调搬进新 decor。
+            val entry: TextView = overlayEntry?.get()?.takeIf { it.context === activity }
                 ?: buildEntryView(activity).also { overlayEntry = java.lang.ref.WeakReference(it) }
             if (entry.parent !== host) {
                 (entry.parent as? ViewGroup)?.removeView(entry)
