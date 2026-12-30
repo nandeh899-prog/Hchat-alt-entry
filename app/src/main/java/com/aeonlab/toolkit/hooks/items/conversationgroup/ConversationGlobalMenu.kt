@@ -1187,6 +1187,8 @@ private fun hasOwnEntry(activity: Activity): Boolean {
     }
 
     private fun findViewByDesc(view: View, desc: String): View? {
+        // 1197：预建或隐藏页面也可能带同名按钮，不能用它定位首页覆盖层入口。
+        if (!view.isShown) return null
         if (desc.contentEquals(view.contentDescription ?: "")) return view
         if (view is ViewGroup) {
             for (index in 0 until view.childCount) {

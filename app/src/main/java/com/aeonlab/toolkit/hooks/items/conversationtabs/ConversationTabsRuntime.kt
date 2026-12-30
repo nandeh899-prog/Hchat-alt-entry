@@ -723,6 +723,7 @@ internal object ConversationTabsRuntime {
                                 account = nextAccount
                                 unreadCounts = emptyMap()
                             }
+                            val previousTab = filter?.tab
                             val changed = config != next
                             config = next
                             loadedIcons = images
@@ -761,7 +762,9 @@ internal object ConversationTabsRuntime {
                             } else if (!config.enabled) {
                                 bitmaps.evictAll()
                             }
-                            if (changed) {
+                            // A recreated page can load native rows before its filter is restored.
+                            // Compare tab values: reload builds new filter objects even when unchanged.
+                            if (changed || previousTab != filter?.tab) {
                                 liveHosts().forEach { ConversationTabsEmptyFooterGuard.markTabSwitching(it.list) }
                                 requestRefresh()
                             }

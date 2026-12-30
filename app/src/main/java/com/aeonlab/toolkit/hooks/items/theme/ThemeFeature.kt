@@ -8291,6 +8291,9 @@ private class ThemeRuntime(private val context: FeatureContext) {
         while (stack.isNotEmpty()) {
             val v = stack.removeAt(stack.size - 1)
             if (inChatTree1088(v)) continue
+            // 1197：侧栏 sheet 和玻璃表面拥有自己的背景，不能当作宿主顶部白底清除。
+            // 必须在读背景和压入子节点前剪枝，避免清掉独立表面的内部浅色面板。
+            if (insideIndependentSurface(v)) continue
             if (!whiteClearedViews1088.contains(v)) {
                 var absTop = 0
                 runCatching {

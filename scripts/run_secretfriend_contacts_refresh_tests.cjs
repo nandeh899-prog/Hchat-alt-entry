@@ -10,7 +10,19 @@ const sources = [];
 function put(name, content) {const p = path.join(dir, name); fs.writeFileSync(p, content); sources.push(p);}
 put('Android.kt', `package android.os
 class Looper { companion object { fun getMainLooper() = Looper() } }
-class Handler(looper: Looper) { fun post(task: Runnable): Boolean { task.run(); return true } }
+class Handler(looper: Looper) {
+ companion object {
+  private val tasks = java.util.ArrayDeque<Runnable>()
+  fun drain() {
+   var count = 0
+   while (tasks.isNotEmpty()) {
+    check(++count < 100) { "Unbounded refresh queue" }
+    tasks.removeFirst().run()
+   }
+  }
+ }
+ fun post(task: Runnable): Boolean { tasks.addLast(task); return true }
+}
 `);
 put('Hook.kt', `package com.aeonlab.toolkit.xposed.compat
 open class XC_MethodHook {
@@ -35,8 +47,10 @@ class g(@JvmField val d: com.tencent.mm.storage.k4)
 put('Mvvm.kt', `package com.tencent.mm.plugin.mvvmlist
 open class MvvmList {
  var refreshes = 0
+ var attempts = 0
+ var loading = false
  var onRefresh: (() -> Unit)? = null
- fun o() { refreshes++; onRefresh?.invoke() }
+ fun o() { attempts++; if (loading) return; refreshes++; onRefresh?.invoke() }
 }
 `);
 put('Live.kt', `package com.tencent.mm.ui.contact.address
@@ -80,6 +94,7 @@ import com.aeonlab.toolkit.xposed.compat.XC_MethodHook
 import com.tencent.mm.ui.contact.address.AddressLiveList
 import com.tencent.mm.storage.k4
 fun main(args: Array<String>) {
+ fun refresh() { SecretFriendContacts.refresh(); android.os.Handler.drain() }
  val modern = args.firstOrNull() == "unknown"
  SecretFriendHooks.modern = modern
  SecretFriendContacts.install(AddressLiveList::class.java.classLoader)
@@ -92,13 +107,38 @@ fun main(args: Array<String>) {
   visible = p.result as List<*>
  }
  live.onRefresh = { emit() }
- SecretFriendContacts.refresh()
+ refresh()
  check(live.refreshes == 0) { "Unobserved list must not be refreshed" }
  emit()
  check(visible.size == 1)
  check(raw.size == 2) { "Input snapshot mutated" }
+ if (args.firstOrNull() == "busy") {
+  live.loading = true
+  SecretFriendState.hiding = false
+  refresh()
+  check(live.attempts == 1 && live.refreshes == 0 && visible.size == 1) { "Busy request was not skipped" }
+  // Model the verified ordering: loading=false, then projection uses current policy.
+  live.loading = false
+  emit()
+  check(visible.size == 2) { "Load completion did not restore shown contact" }
+  live.loading = true
+  SecretFriendState.hiding = true
+  refresh()
+  check(live.attempts == 2 && live.refreshes == 0)
+  live.loading = false
+  emit()
+  check(visible.size == 1) { "Load completion did not hide contact" }
+  SecretFriendState.hiding = false
+  SecretFriendContacts.refresh()
+  check(visible.size == 1) { "Handler must not execute synchronously" }
+  android.os.Handler.drain()
+  check(live.refreshes == 1 && visible.size == 2)
+  check(raw.size == 2)
+  println("Contacts: queued refresh and busy-load completion hide/show checks passed")
+  return
+ }
  SecretFriendState.hiding = false
- SecretFriendContacts.refresh()
+ refresh()
  if (modern) {
   check(live.refreshes == 0) { "Unverified version invoked obfuscated refresh" }
   emit(); check(visible.size == 2)
@@ -107,12 +147,12 @@ fun main(args: Array<String>) {
  }
  check(live.refreshes == 1 && visible.size == 2) { "Shown contact not restored through reload" }
  SecretFriendState.hiding = true
- SecretFriendContacts.refresh()
+ refresh()
  check(live.refreshes == 2 && visible.size == 1)
- SecretFriendContacts.refresh()
+ refresh()
  check(live.refreshes == 3 && visible.size == 1)
  SecretFriendState.surface = false
- SecretFriendContacts.refresh()
+ refresh()
  check(visible.size == 2)
  check(raw.size == 2)
  println("Contacts: hide/show/reload/repeat/surface/input-preservation checks passed")
@@ -129,3 +169,5 @@ const artifact = path.join(dir,'contacts.jar');
 run(['-Xmx256m','-cp',compiler.join(path.delimiter),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',stdlib,'-d',artifact,...sources]);
 run(['-cp',[artifact,stdlib].join(path.delimiter),'com.aeonlab.toolkit.hooks.items.secretfriend.MainKt']);
 run(['-cp',[artifact,stdlib].join(path.delimiter),'com.aeonlab.toolkit.hooks.items.secretfriend.MainKt','unknown']);
+
+run(['-cp',[artifact,stdlib].join(path.delimiter),'com.aeonlab.toolkit.hooks.items.secretfriend.MainKt','busy']);

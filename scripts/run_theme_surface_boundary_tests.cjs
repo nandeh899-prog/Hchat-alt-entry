@@ -56,6 +56,19 @@ if (process.argv.includes('--mutate-repaint')) repaint = repaint.replace(
 if (process.argv.includes('--mutate-hidden')) scan = scan.replace('!v.isShown ||', 'false ||');
 if (process.argv.includes('--mutate-sidebar')) scan = scan.replace('v is com.aeonlab.toolkit.hooks.items.homesidebar.HomeSidebarPanel', 'false');
 if (process.argv.includes('--mutate-owner')) surface = surface.replace('current is com.aeonlab.toolkit.hooks.items.homesidebar.HomeSidebarPanel', 'false');
+// 1197: the periodic white-background cleaner must prune independent surfaces
+// before reading/replacing backgrounds, and before pushing their children.
+let neutralizer = method('neutralizeWhiteNinePatch');
+if (process.argv.includes('--mutate-neutralizer')) neutralizer = neutralizer.replace(
+  'if (insideIndependentSurface(v)) continue', '');
+const popAt = neutralizer.indexOf('val v = stack.removeAt(');
+const boundaryAt = neutralizer.indexOf('if (insideIndependentSurface(v)) continue', popAt);
+const backgroundAt = neutralizer.indexOf('whiteClearedViews1088.contains(v)', popAt);
+const recurseAt = neutralizer.indexOf('if (v is ViewGroup)', popAt);
+if (popAt < 0 || boundaryAt < popAt || boundaryAt > backgroundAt || boundaryAt > recurseAt) {
+  throw new Error('Periodic white-background cleaner lacks early independent-surface pruning');
+}
+console.log('Periodic white-background cleaner: early surface boundary passed');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'theme-surface-'));
 const fixture = path.join(dir, 'Surface.kt');
 fs.writeFileSync(fixture, `
