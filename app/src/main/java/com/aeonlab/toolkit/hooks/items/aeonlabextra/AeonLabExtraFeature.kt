@@ -1827,7 +1827,7 @@ private class AeonLabExtraHooker(
             if (label.visibility != expectedVisibility) label.visibility = expectedVisibility
             if (!alreadyAttached) {
                 parent.addView(label, expectedParams)
-            } else if (!sameRelativeLayoutParams(label.layoutParams, expectedParams)) {
+            } else if (!sameRelativeLayoutParams(label.layoutParams, expectedParams, label.layoutDirection)) {
                 label.layoutParams = expectedParams
             }
             if (avatarHidden) {
@@ -1885,7 +1885,7 @@ private class AeonLabExtraHooker(
                         val insertAt = parent.indexOfChild(content).takeIf { it >= 0 }?.plus(1)
                             ?: parent.childCount
                         parent.addView(label, insertAt, linearParams)
-                    } else if (!sameLinearLayoutParams(label.layoutParams, linearParams)) {
+                    } else if (!sameLinearLayoutParams(label.layoutParams, linearParams, label.layoutDirection)) {
                         label.layoutParams = linearParams
                     }
                 }
@@ -1974,8 +1974,15 @@ private class AeonLabExtraHooker(
         }
     }
 
-    private fun sameRelativeLayoutParams(current: ViewGroup.LayoutParams?, expected: RelativeLayout.LayoutParams): Boolean {
+    private fun sameRelativeLayoutParams(
+        current: ViewGroup.LayoutParams?,
+        expected: RelativeLayout.LayoutParams,
+        layoutDirection: Int
+    ): Boolean {
         val value = current as? RelativeLayout.LayoutParams ?: return false
+        // Android resolves START/END rules and margins in attached parameters. Compare
+        // in the same direction without mutating the parameters owned by the view.
+        expected.resolveLayoutDirection(layoutDirection)
         return value.width == expected.width &&
             value.height == expected.height &&
             value.leftMargin == expected.leftMargin &&
@@ -1987,8 +1994,13 @@ private class AeonLabExtraHooker(
             value.rules.contentEquals(expected.rules)
     }
 
-    private fun sameLinearLayoutParams(current: ViewGroup.LayoutParams?, expected: LinearLayout.LayoutParams): Boolean {
+    private fun sameLinearLayoutParams(
+        current: ViewGroup.LayoutParams?,
+        expected: LinearLayout.LayoutParams,
+        layoutDirection: Int
+    ): Boolean {
         val value = current as? LinearLayout.LayoutParams ?: return false
+        expected.resolveLayoutDirection(layoutDirection)
         return value.width == expected.width &&
             value.height == expected.height &&
             value.leftMargin == expected.leftMargin &&
