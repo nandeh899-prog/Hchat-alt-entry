@@ -31,8 +31,12 @@ class PagerStripWallpaperDrawable(private val host: ViewGroup) : Drawable() {
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
     private val matrix = Matrix()
 
+    private var contentRevision = 0
+    internal fun backdropToken(): Int = 31 * (31 * contentRevision + host.scrollX) + host.width
     fun setSlot(index: Int, bitmap: Bitmap?, overlay: Int = 0) {
         if (index !in slots.indices) return
+        if (slots[index] === bitmap && overlays[index] == overlay) return
+        contentRevision++
         slots[index] = bitmap
         overlays[index] = overlay
         invalidateSelf()
@@ -42,6 +46,7 @@ class PagerStripWallpaperDrawable(private val host: ViewGroup) : Drawable() {
 
     /** 676：叠加页在前台时把壁纸格全部清掉（连着 fill 一起），离开后再由主题重铺。 */
     fun clearSlots() {
+        contentRevision++
         for (i in slots.indices) slots[i] = null
         invalidateSelf()
     }

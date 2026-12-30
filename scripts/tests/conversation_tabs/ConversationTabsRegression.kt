@@ -87,12 +87,31 @@ fun main() {
     expect(!privateTab.accepts("weixin", 0, 0, 0), "private tab excludes system contacts")
     expect(!privateTab.accepts("wxid_hchat_group_root", 0, 0, 0), "private tab excludes virtual groups")
     if (System.getenv("AEONLAB_SQL_FIXTURES") == "1") {
+        // 8.0.49 APK: v4.P(), q3.d(), e2.a(false,1), e2.k()/p().
+        // Query structure only; all executed rows remain synthetic.
+        val nativeSuffix = " and ( 1 != 1 " +
+            " or rconversation.username like '%@im.chatroom'" +
+            " or rconversation.username like '%@chatroom'" +
+            " or rconversation.username like '%@openim'" +
+            " or rconversation.username not like '%@%' ) "
+        val nativeRoots = listOf(
+            "((parentRef is null) or (parentRef in ('', 'message_fold')))",
+            "((parentRef is null) or (parentRef=''))"
+        )
+        val nativeQueries = nativeRoots.flatMap { nativeRoot ->
+            listOf(
+                "SELECT username FROM rconversation WHERE " +
+                    privateTab.rootWhere(nativeRoot) + nativeSuffix + " order by flag desc",
+                privateTab.query("SELECT username FROM rconversation WHERE " +
+                    nativeRoot + nativeSuffix + " order by flag desc")
+            )
+        }
         val queries = listOf(
             privateTab.query("SELECT username FROM rconversation WHERE parentRef IS NULL ORDER BY conversationTime DESC"),
             privateTab.query("SELECT c.username FROM rconversation AS c WHERE c.parentRef IS NULL ORDER BY c.conversationTime DESC"),
             "SELECT username FROM rconversation WHERE " + privateTab.rootWhere("parentRef IS NULL") + " ORDER BY conversationTime DESC"
         )
-        queries.forEach { println("PRIVATE_SQL_FIXTURE\\t$it") }
+        (queries + nativeQueries).forEach { println("PRIVATE_SQL_FIXTURE\\t$it") }
     }
     println("ConversationTabs: $checks checks passed")
 }

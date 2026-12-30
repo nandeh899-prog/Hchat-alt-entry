@@ -222,16 +222,15 @@ internal object ConversationGroupHomeProjection {
                 }
                 override fun afterHookedMethod(param: MethodHookParam) {
                     if (queryScopes.get()?.lastOrNull()?.installation != installation) return
-                    // Count without moving or closing the native cursor. Reserve before reading.
+                    // Never evaluate a native Cursor here: even getCount() can cache a count
+                    // before the host enables its specialized row cache (F(true)).
+                    // Let the host initialize it in its own order; -1 means not observed.
                     if (takeDiagnosticSlot()) {
                         val result = param.result
-                        val count = if (param.hasThrowable()) -2 else runCatching {
-                            when (result) {
-                                is Cursor -> result.count
-                                is Array<*> -> result.size
-                                else -> -1
-                            }
-                        }.getOrDefault(-3)
+                        val count = if (param.hasThrowable()) -2 else when (result) {
+                            is Array<*> -> result.size
+                            else -> -1
+                        }
                         writeTabDiagnostic(if (result is Cursor) "legacy-cursor" else "legacy-changes",
                             count, if (queryScopes.get()?.lastOrNull()?.rootApplied == true) 1 else 0)
                     }

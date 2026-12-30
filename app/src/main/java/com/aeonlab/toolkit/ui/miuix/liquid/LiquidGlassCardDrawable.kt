@@ -20,6 +20,7 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.LayerDrawable
 import com.aeonlab.toolkit.hooks.items.theme.ScreenAnchoredBitmapDrawable
+import com.aeonlab.toolkit.hooks.items.theme.PagerStripWallpaperDrawable
 import android.os.Build
 import android.os.SystemClock
 import android.view.View
@@ -81,6 +82,8 @@ internal class LiquidGlassCardDrawable(
     private val shaderMatrix = Matrix()
 
     private var hasVisualBackdrop = false
+    private var pendingBackdropRetries = 0
+    private var lastBackdropToken = Int.MIN_VALUE
     private var lastDrawnRelX = Int.MIN_VALUE
     private var lastDrawnRelY = Int.MIN_VALUE
     private var lastInvalidatedRelX = Int.MIN_VALUE
@@ -219,6 +222,16 @@ internal class LiquidGlassCardDrawable(
     }
 
     private fun resolveBackdropSourceLazily(hostView: View): View? {
+        // A transparent tab owns its wallpaper through the enclosing pager, not a sibling image.
+        var pageAncestor = hostView.parent as? View
+        repeat(24) {
+            val candidate = pageAncestor ?: return@repeat
+            if (candidate.background is PagerStripWallpaperDrawable) {
+                backdropSourceRef = WeakReference(candidate)
+                return candidate
+            }
+            pageAncestor = candidate.parent as? View
+        }
         val cached = backdropSourceRef?.get()
         if (cached != null && cached.isAttachedToWindow && cached.width > 0 && cached.height > 0) {
             return cached
@@ -249,6 +262,13 @@ internal class LiquidGlassCardDrawable(
         return resolved
     }
 
+    private fun scheduleBackdropRetry(hostView: View) {
+        hasVisualBackdrop = false
+        if (hostView.isAttachedToWindow && pendingBackdropRetries < 6) {
+            pendingBackdropRetries++
+            hostView.postInvalidateDelayed(80L)
+        }
+    }
     private fun drawBackdropWithOptionalLens(
         canvas: Canvas,
         style: LiquidGlassCardStyle,
@@ -260,14 +280,13 @@ internal class LiquidGlassCardDrawable(
         val hostView = hostViewRef.get() ?: return
         if (!hostView.isAttachedToWindow) return
         val sourceView = resolveBackdropSourceLazily(hostView) ?: run {
-            hasVisualBackdrop = false
+            scheduleBackdropRetry(hostView)
             return
         }
         if (!sourceView.isAttachedToWindow) {
-            hasVisualBackdrop = false
+            scheduleBackdropRetry(hostView)
             return
         }
-
         val blurredSnap = SharedBackdropBlurCache.getBlurredSnapshot(
             sourceView = sourceView,
             blurRadiusDp = style.blurRadiusDp,
@@ -275,12 +294,14 @@ internal class LiquidGlassCardDrawable(
             density = density
         )
         if (blurredSnap == null) {
-            // Pure solid background without wallpaper image: skip backdrop sampling, AGSL shader,
-            // and scroll-invalidation tracking so Android keeps hardware RenderNode caching intact.
-            hasVisualBackdrop = false
+            // Late source attachment and wallpaper layout share one bounded retry budget.
+            // Solid backgrounds stop retrying once that budget is exhausted.
+            scheduleBackdropRetry(hostView)
             return
         }
+        pendingBackdropRetries = 0
         hasVisualBackdrop = true
+        lastBackdropToken = (sourceView.background as? PagerStripWallpaperDrawable)?.backdropToken() ?: 0
         LiquidGlassScrollTracker.track(hostView, this)
 
         hostView.getLocationInWindow(hostLoc)
@@ -345,6 +366,12 @@ internal class LiquidGlassCardDrawable(
         val relX = checkHostLoc[0] - checkSourceLoc[0]
         val relY = checkHostLoc[1] - checkSourceLoc[1]
 
+        val backdropToken = (sourceView.background as? PagerStripWallpaperDrawable)?.backdropToken() ?: 0
+        if (backdropToken != lastBackdropToken) {
+            lastBackdropToken = backdropToken
+            hostView.invalidate()
+            return true
+        }
         if ((relX != lastDrawnRelX || relY != lastDrawnRelY) &&
             (relX != lastInvalidatedRelX || relY != lastInvalidatedRelY)
         ) {
@@ -780,6 +807,7 @@ internal object SharedBackdropBlurCache {
         key = 31 * key + if (isDark) 1 else 0
         key = 31 * key + System.identityHashCode(wallpaperView)
         key = 31 * key + contentToken
+        key = 31 * key + ((wallpaperView.background as? PagerStripWallpaperDrawable)?.backdropToken() ?: 0)
         val currentWallpaper = if (wallpaperView is ImageView) {
             wallpaperView.drawable ?: wallpaperView.background
         } else wallpaperView.background
@@ -889,6 +917,8 @@ internal object SharedBackdropBlurCache {
     }
 
     private fun resolveWallpaperViewCached(sourceView: View, w: Int, h: Int): View? {
+        // A newly mounted pager underlay supersedes any previously cached sibling image.
+        if (sourceView.background is PagerStripWallpaperDrawable) return sourceView
         val now = SystemClock.uptimeMillis()
         val childCount = (sourceView as? ViewGroup)?.childCount ?: 0
         val entry = wallpaperProbeCache[sourceView]
@@ -899,10 +929,8 @@ internal object SharedBackdropBlurCache {
             (now - entry.checkedAtMs) < WALLPAPER_PROBE_TTL_MS
         ) {
             val cached = entry.wallpaperRef?.get()
-            if (cached == null) {
-                return null
-            }
-            if (cached.isAttachedToWindow && cached.visibility == View.VISIBLE) {
+            // A miss must remain retryable: wallpaper may attach before the probe TTL expires.
+            if (cached != null && cached.isAttachedToWindow && cached.visibility == View.VISIBLE) {
                 return cached
             }
         }
@@ -930,6 +958,7 @@ internal object SharedBackdropBlurCache {
      * skipping scrolling message lists and Hchat overlay hosts.
      */
     private fun findWallpaperView(sourceView: View): View? {
+        if (sourceView.background is PagerStripWallpaperDrawable) return sourceView
         val minW = (sourceView.width * 0.65f).roundToInt()
         val minH = (sourceView.height * 0.55f).roundToInt()
 

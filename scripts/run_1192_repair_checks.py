@@ -5,9 +5,15 @@ import subprocess
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 LOG = pathlib.Path("/sdcard/Download/工具箱/glass-port-repair/unified1192-tests.log")
 JOBS = [
+    ["node", "scripts/run_home_startup_attachment_tests.cjs"],
+    ["node", "scripts/run_home_row_stability_tests.cjs"],
+    ["node", "scripts/run_secretfriend_title_anchor_tests.cjs"],
     ["node", "scripts/run_theme_surface_boundary_tests.cjs"],
     ["node", "scripts/run_backdrop_sample_tests.cjs"],
     ["node", "scripts/run_backdrop_readiness_tests.cjs"],
+    ["node", "scripts/run_backdrop_probe_retry_tests.cjs"],
+    ["node", "scripts/run_backdrop_draw_retry_tests.cjs"],
+    ["node", "scripts/run_backdrop_lifecycle_tests.cjs"],
 
     ["node", "scripts/run_conversation_group_home_tests.cjs"],
     ["node", "scripts/run_conversation_tabs_tests.cjs"],
@@ -16,6 +22,7 @@ JOBS = [
     ["node", "scripts/run_conversation_tabs_host_lifecycle_tests.cjs"],
     ["python3", "scripts/run_conversation_group_navigation_tests.py"],
     ["node", "scripts/run_global_menu_sidebar_tests.cjs"],
+    ["node", "scripts/run_tab_query_scope_tests.cjs"],
     ["node", "scripts/run_tab_diagnostic_tests.cjs"],
 ]
 

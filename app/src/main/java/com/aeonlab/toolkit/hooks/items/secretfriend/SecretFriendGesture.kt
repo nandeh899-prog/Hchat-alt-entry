@@ -14,8 +14,8 @@ import com.aeonlab.toolkit.utils.KavaReflector
 import java.lang.ref.WeakReference
 
 /**
- * 密友顶部标题手势，适配 8.0.81：
- *  - Hook `com.tencent.mm.ui.HomeUI#A(Z)V`
+ * 密友顶部标题手势：
+ *  - Hook HomeUI#A(Z)V（8.0.81）或 #w(Z)V（设备 8.0.49 字节码已核对）
  *  - 读取标题字段 `e` 的 TextView
  *  - 长按 2 秒 / 500ms 内双击标题，切换密友的临时显示与隐藏
  *
@@ -24,7 +24,7 @@ import java.lang.ref.WeakReference
 object SecretFriendGesture {
     private const val TAG = "sf-gesture"
     private const val HOME_UI = "com.tencent.mm.ui.HomeUI"
-    private const val TITLE_METHOD = "A"
+    private val TITLE_METHODS = listOf("A", "w")
     private const val TITLE_FIELD = "e"
     private const val LONG_PRESS_MS = 2000L
     private const val DOUBLE_TAP_WINDOW_MS = 500L
@@ -53,8 +53,11 @@ object SecretFriendGesture {
         classLoader = cl
         val fallback = installTitleTouchFallback()
         val homeUi = SecretFriendHooks.loadClass(cl, HOME_UI)
-        val method = homeUi?.let {
-            KavaReflector.findMethodRecursive(it, TITLE_METHOD, Boolean::class.javaPrimitiveType!!)
+        val method = homeUi?.let { owner ->
+            TITLE_METHODS.firstNotNullOfOrNull { name ->
+                KavaReflector.findMethodRecursive(owner, name, Boolean::class.javaPrimitiveType!!)
+                    ?.takeIf { it.returnType == Void.TYPE }
+            }
         }
         if (method == null) {
             check(fallback) { "标题触摸入口与 HomeUI 标题锚点均不可用" }
@@ -75,11 +78,11 @@ object SecretFriendGesture {
                 }
             })
         ) {
-            check(fallback) { "HomeUI#$TITLE_METHOD 挂载失败" }
+            check(fallback) { "HomeUI#${method.name} 挂载失败" }
         }
         installed = true
-        SecretFriendLog.i("$TAG: 挂载 HomeUI#$TITLE_METHOD（长按 2s / 双击切换密友显隐）")
-        return "HomeUI#$TITLE_METHOD"
+        SecretFriendLog.i("$TAG: 挂载 HomeUI#${method.name}（长按 2s / 双击切换密友显隐）")
+        return "HomeUI#${method.name}"
     }
 
     /** Observe delivery without replacing WeChat's own click/touch listeners. */

@@ -46,6 +46,7 @@ import com.aeonlab.toolkit.hooks.items.floatingchatfooter.PopupGlassStyle
 import com.aeonlab.toolkit.hooks.items.floatingchatfooter.PopupMenuGlassSession
 import com.aeonlab.toolkit.ui.miuix.liquid.LiquidGlassCardDrawable
 import com.aeonlab.toolkit.ui.miuix.liquid.LiquidGlassCardStyle
+import com.aeonlab.toolkit.utils.HLog
 import com.aeonlab.toolkit.utils.KavaReflector
 import java.lang.ref.WeakReference
 import java.lang.reflect.Method
@@ -196,15 +197,48 @@ private class HomeListCardRuntime(
         installMeProfileTouchHook()
         mainHandler.post {
             if (!active) return@post
-            val cur = WeChatApis.currentActivity()?.currentActivity() ?: return@post
-            if (isLauncherActivity(cur)) {
-                syncActivity(cur, config)
-            } else if (isContactProfileActivity(cur)) {
-                syncContactProfileActivity(cur, config)
+            val cur = WeChatApis.currentActivity()?.currentActivity()
+            if (cur != null && !cur.isFinishing && !cur.isDestroyed &&
+                (isLauncherActivity(cur) || isContactProfileActivity(cur))
+            ) {
+                syncResumedActivity(cur)
+            } else {
+                attachAlreadyResumedActivities()
             }
         }
     }
 
+    private fun syncResumedActivity(activity: Activity) {
+        if (!active || activity.isFinishing || activity.isDestroyed) return
+        if (isLauncherActivity(activity)) {
+            syncActivity(activity, config)
+        } else if (isContactProfileActivity(activity)) {
+            syncContactProfileActivity(activity, config)
+        }
+    }
+
+    // Installation may run after the first resume. Recover that snapshot once,
+    // on the main thread; future resumes continue through the existing callbacks.
+    private fun attachAlreadyResumedActivities() {
+        if (!active) return
+        runCatching {
+            val threadClass = Class.forName("android.app.ActivityThread")
+            val thread = KavaReflector.findDeclaredMethod(threadClass, "currentActivityThread")
+                ?.invoke(null) ?: return@runCatching
+            val records = KavaReflector.readField(thread, "mActivities") as? Map<*, *>
+                ?: return@runCatching
+            records.values.toList().forEach { record ->
+                if (record == null) return@forEach
+                // Missing lifecycle state must not be interpreted as foreground.
+                if (KavaReflector.readField(record, "paused") != false) return@forEach
+                val activity = KavaReflector.readField(record, "activity") as? Activity
+                    ?: return@forEach
+                syncResumedActivity(activity)
+            }
+        }.onFailure {
+            HLog.e("[HomeListCard] 启动前台页面补挂失败", it)
+        }
+    }
     @Synchronized
     private fun installMeProfileTouchHook() {
         if (!active) return

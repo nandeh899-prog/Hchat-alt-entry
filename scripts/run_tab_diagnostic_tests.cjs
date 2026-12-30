@@ -26,6 +26,57 @@ const end = source.indexOf('    fun setTabFilter', start);
 if (start < 0 || end < 0) throw new Error('Production diagnostic boundary missing');
 let methods = source.slice(start, end).replaceAll('android.os.SystemClock', 'Clock');
 if (process.argv.includes('--mutate')) methods = methods.replace('diagnosticBudget--', '// removed budget decrement');
+const countStart = source.indexOf('                        val count = if (param.hasThrowable())');
+const countEnd = source.indexOf('                        writeTabDiagnostic(', countStart);
+if (countStart < 0 || countEnd < 0) throw new Error('Production cursor diagnostic boundary missing');
+let countBranch = source.slice(countStart, countEnd);
+if (process.argv.includes('--mutate-cursor')) {
+  if (!countBranch.includes('is Array<*>')) throw new Error('Cursor mutation did not match');
+  countBranch = countBranch.replace('is Array<*>', 'is Cursor -> result.count\n                            is Array<*>');
+}
+methods += `
+    interface Cursor { val count: Int }
+    class NativeCursorModel(val rows: Int): Cursor {
+        var enabled = false
+        var cachedCount = -1
+        var cacheReady = false
+        var reads = 0
+        override val count: Int get() {
+            reads++
+            if (cachedCount == -1) {
+                if (enabled) cacheReady = true
+                cachedCount = rows
+            }
+            return cachedCount
+        }
+    }
+    class Param(val failed: Boolean) { fun hasThrowable() = failed }
+    fun observedCount(result: Any?, failed: Boolean = false): Int {
+        val param = Param(failed)
+${countBranch}
+        return count
+    }
+    fun verifyCursorDiagnostics() {
+        for (rows in listOf(0, 31)) {
+            val cursor = NativeCursorModel(rows)
+            check(observedCount(cursor) == -1) { "Diagnostic must not read native Cursor" }
+            check(cursor.reads == 0 && cursor.cachedCount == -1 && !cursor.cacheReady)
+            cursor.enabled = true
+            check(cursor.count == rows && cursor.cacheReady)
+            val oldOrder = NativeCursorModel(rows)
+            oldOrder.count
+            oldOrder.enabled = true
+            oldOrder.count
+            check(!oldOrder.cacheReady) { "Model must reproduce premature-count hazard" }
+        }
+        check(observedCount(arrayOf(1, 2)) == 2)
+        check(observedCount(null) == -1)
+        val failed = NativeCursorModel(0)
+        check(observedCount(failed, true) == -2 && failed.reads == 0)
+        println("Cursor diagnostic initialization: 11 model/production-branch checks passed")
+    }
+    init { verifyCursorDiagnostics() }
+`;
 const output = fs.mkdtempSync(path.join(os.tmpdir(), 'tab-diagnostic-'));
 const fixture = path.join(output, 'Diagnostic.kt');
 fs.writeFileSync(fixture, `

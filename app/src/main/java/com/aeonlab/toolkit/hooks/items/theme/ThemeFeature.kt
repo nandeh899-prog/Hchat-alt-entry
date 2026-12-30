@@ -2082,6 +2082,7 @@ private class ThemeRuntime(private val context: FeatureContext) {
             if (bar is ViewGroup && barW > 0 && barH > 0) {
                 fun walkBar(v: View, d: Int) {
                     if (d > 8) return
+                    if (insideIndependentSurface(v)) return
                     val w = v.width.coerceAtLeast(v.measuredWidth)
                     val h = v.height.coerceAtLeast(v.measuredHeight)
                     val bg = v.background
@@ -2129,6 +2130,7 @@ private class ThemeRuntime(private val context: FeatureContext) {
                 }
                 fun walkTop(v: View, d: Int) {
                     if (d > 18) return
+                    if (insideIndependentSurface(v)) return
                     val w = v.width.coerceAtLeast(v.measuredWidth)
                     val h = v.height.coerceAtLeast(v.measuredHeight)
                     val bg = v.background
@@ -2200,6 +2202,7 @@ private class ThemeRuntime(private val context: FeatureContext) {
                 }.getOrDefault(0).let { if (it > 0) it else (decor.resources.displayMetrics.density * 32f).toInt() }
                 fun walkBand(v: View, d: Int) {
                     if (d > 16) return
+                    if (insideIndependentSurface(v)) return
                     val w = v.width.coerceAtLeast(v.measuredWidth)
                     val h = v.height.coerceAtLeast(v.measuredHeight)
                     val bg = v.background

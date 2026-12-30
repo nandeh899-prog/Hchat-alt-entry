@@ -23,12 +23,12 @@ queries = [
     for line in output.splitlines()
     if line.startswith("PRIVATE_SQL_FIXTURE")
 ]
-assert len(queries) == 3, f"Expected 3 production SQL fixtures, got {len(queries)}"
+assert len(queries) == 7, f"Expected 7 production SQL fixtures, got {len(queries)}"
 db = sqlite3.connect(":memory:")
 db.executescript("""
 CREATE TABLE rconversation (
  username TEXT PRIMARY KEY, parentRef TEXT, conversationTime INTEGER,
- unReadCount INTEGER DEFAULT 0, unReadMuteCount INTEGER DEFAULT 0
+ unReadCount INTEGER DEFAULT 0, unReadMuteCount INTEGER DEFAULT 0, flag INTEGER DEFAULT 0
 );
 CREATE TABLE rcontact (username TEXT PRIMARY KEY, verifyFlag INTEGER);
 """)
@@ -54,9 +54,10 @@ db.executemany(
     "INSERT INTO rcontact(username,verifyFlag) VALUES(?,?)",
     [(u, f) for u, p, t, f in rows if u != "missing_contact"])
 expected = ["alice", "wxid_bob", "missing_contact", "_flag", "virtual_fold_child"]
+db.execute("UPDATE rconversation SET flag=conversationTime")
 before = db.execute("SELECT * FROM rconversation ORDER BY username").fetchall()
 for index, query in enumerate(queries, 1):
     actual = [row[0] for row in db.execute(query)]
     assert actual == expected, (index, actual, expected)
 assert db.execute("SELECT * FROM rconversation ORDER BY username").fetchall() == before
-print("ConversationTabs SQLite: 3 production queries passed; synthetic rows unchanged")
+print("ConversationTabs SQLite: 7 production queries passed (4 with 8.0.49 native structure); synthetic rows unchanged")

@@ -19,6 +19,20 @@ function method(name) {
   }
   return source.slice(start, end);
 }
+// Structural checks complement the production ownership-method JVM checks below.
+// They verify pruning occurs before any geometry/background access or recursion.
+for (const name of ['walkBar', 'walkTop', 'walkBand']) {
+  const start = source.indexOf('fun ' + name + '(v: View, d: Int) {');
+  if (start < 0) throw new Error('Missing recursive walker ' + name);
+  let prefix = source.slice(start, start + 420);
+  if (process.argv.includes('--mutate-' + name)) {
+    prefix = prefix.replace('if (insideIndependentSurface(v)) return', '');
+  }
+  if (!new RegExp('fun ' + name + '\\(v: View, d: Int\\) \\{\\s*if \\(d > \\d+\\) return\\s*if \\(insideIndependentSurface\\(v\\)\\) return\\s*val w =').test(prefix)) {
+    throw new Error('Independent-surface pruning missing or too late: ' + name);
+  }
+}
+console.log('Recursive surface pruning: 3 production-source structural checks passed');
 let scan = method('settingsLikeVisible710');
 let surface = method('insideIndependentSurface');
 let repaint = method('repaintHomeHosts');
