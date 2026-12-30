@@ -154,7 +154,8 @@ private class AeonLabExtraHooker(
         val appliedTop: Int,
         val appliedBottom: Int,
         val originalClipToPadding: Boolean,
-        val clipStates: List<AvatarDetailsClipState>
+        val clipStates: List<AvatarDetailsClipState>,
+        val aboveBaseSpace: Int = -1
     )
 
     private data class AvatarDetailsClipState(
@@ -1577,7 +1578,17 @@ private class AeonLabExtraHooker(
         val originalTop = existing?.originalTop ?: parent.paddingTop
         val originalBottom = existing?.originalBottom ?: parent.paddingBottom
         val reserved = space.coerceAtLeast(0)
-        val appliedTop = originalTop + if (position == AeonLabExtraSettings.POSITION_AVATAR_ABOVE) reserved else 0
+        // Preserve a settled expansion only for the same above-avatar reservation.
+        // A new size/gap, position, or host padding invalidates the previous geometry.
+        val aboveReserved = if (position == AeonLabExtraSettings.POSITION_AVATAR_ABOVE) {
+            if (existing != null && existing.aboveBaseSpace == reserved &&
+                parent.paddingTop == existing.appliedTop &&
+                parent.paddingBottom == existing.appliedBottom
+            ) {
+                (existing.appliedTop - originalTop).coerceAtLeast(reserved)
+            } else reserved
+        } else 0
+        val appliedTop = originalTop + aboveReserved
         val appliedBottom = originalBottom + if (position == AeonLabExtraSettings.POSITION_AVATAR_BELOW) reserved else 0
         val originalClipToPadding = existing?.originalClipToPadding ?: parent.clipToPadding
         val clipStates = existing?.clipStates ?: disableAvatarDetailsClipping(root, parent)
@@ -1593,7 +1604,8 @@ private class AeonLabExtraHooker(
                 appliedTop,
                 appliedBottom,
                 originalClipToPadding,
-                clipStates
+                clipStates,
+                aboveBaseSpace = if (position == AeonLabExtraSettings.POSITION_AVATAR_ABOVE) reserved else -1
             )
         }
     }
