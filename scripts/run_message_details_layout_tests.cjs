@@ -19,10 +19,24 @@ function run(args) {
     if (result.stderr) process.stderr.write(result.stderr);
     if (result.error || result.status !== 0) throw result.error || new Error('JVM check failed: ' + result.status);
 }
+const production = 'app/src/main/java/com/aeonlab/toolkit/hooks/items/aeonlabextra/MessageDetailsLayoutObserver.kt';
+let observerSource = production;
+const mutations = [
+    ['--mutate-host-feedback', 'hostGeometry(currentRoot, it)', 'geometry(currentRoot, currentLabel)'],
+    ['--mutate-host-rebind', 'existing.anchor?.get() === anchor', 'true']
+];
+for (const [flag, before, after] of mutations) {
+    if (!process.argv.includes(flag)) continue;
+    let source = fs.readFileSync(path.join(root, production), 'utf8');
+    if (!source.includes(before)) throw new Error('Missing mutation boundary: ' + flag);
+    source = source.replace(before, after);
+    observerSource = path.join(output, 'MessageDetailsLayoutObserver.kt');
+    fs.writeFileSync(observerSource, source);
+}
 run(['-Xmx256m', '-cp', jars.map(name => path.join(lib, name)).join(path.delimiter),
     'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler', '-no-stdlib', '-no-reflect',
     '-classpath', path.join(lib, stdlib), '-d', jar,
-    'app/src/main/java/com/aeonlab/toolkit/hooks/items/aeonlabextra/MessageDetailsLayoutObserver.kt',
+    observerSource,
     'scripts/tests/message_details_layout/AndroidStub.kt',
     'scripts/tests/message_details_layout/TextViewStub.kt',
     'scripts/tests/message_details_layout/LayoutRegression.kt']);

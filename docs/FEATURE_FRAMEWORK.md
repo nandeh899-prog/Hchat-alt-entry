@@ -2940,8 +2940,45 @@ LayoutListenerView   1240..2480,0-2772   (第 2 页)
 - 保留 1199 参数方向解析、1198 主题过滤、1088 黑屏保护及玻璃效果；聊天页圆 A、通讯录密友显隐、小程序图层问题未混入本轮。后续仅通过 R8 测试工作流构建，不创建 tag/Release；仅允许 user 999 保数据覆盖安装。
 
 
-## 1201 候选：头像上方顶部留白稳定（未真机验收）
+## 1201：已交付，真机验收失败（不得定版）
+
+- 1201 已通过 R8 云构建、验包及 user 999 保数据覆盖安装；下文“待构建/待验收”描述保留为候选开发时的历史记录，不代表当前设备状态。
+- 用户复测：仅头像上方的时间显示仍抖动，头像下方和消息下方正常；聊天页圆 A 缺失、通讯录密友隐藏/放行不同步、下拉小程序多余图层亦未解决。四项联合调查，达到较高完成度后再构建，不直接连续出包。
+- 当前宿主静态核验为微信 8.0.49（2600）。通讯录实际条目为 `kd4.g`，联系人字段 `d` 的类型是 `storage.k4`，但 `storage.a4/y3/k4` 均存在。原安装器独立选择首个存在的模型类，会选到 `a4` 并因字段不匹配中止安装。
+- 本轮候选改为从已选条目的真实字段匹配模型候选及 String 类型的 `field_username`，仅唯一匹配时安装；不更换已验证的主动刷新入口。专项补入共存类后，旧生产代码在字段匹配阶段退出 1；修补后回归结果另行记录。该证据不等同于真机显隐验收，其他宿主版本未在本轮重新验证。
+
+### 1201 失败后的联合排查（未构建、未真机验收）
+- 通讯录候选修补已通过正常、ambiguous、missing 专项；异常形状在安装 Hook 前拒绝，修补后真机隐藏/放行仍待验证。本轮仅核验 8.0.49 宿主，不宣称全版本兼容。
+- `run_joint_repair_checks.py` 首轮 32 组全部退出 0，汇总 `ALL_PASSED=True`；这是 JVM/脚本模型回归，不是 Android 构建或设备验收。
+- 头像专项原有 24 个简化几何场景通过，故障注入命中坐标业务断言。随后追加宿主延迟响应诊断，单跑退出 0：固定头像坐标时允许回退到下方，宿主布局响应后恢复上方，模型标签绝对 top 为 44 → 45。该路径不等于真机根因，不能把这 1 单位变化描述为已复现明显跳动；模型仍未执行 Android 真实测量、绘制及完整调度。
+- 首轮 32 组结果不包含后追加的延迟响应诊断；诊断仅单跑通过，生产头像代码未改。
+- 标题圆 A 的调查对象是 `ConversationGlobalMenu`，不是悬浮插件助手。公共聊天 ENTER 事件可能早于窗口布局完成，不能直接作为标题锚点就绪信号。
+- 小程序多余图层尚无归属证据，不扩大清除原生背景。四项仍未完成；本轮未提交、推送、构建或安装。
+
+- 后追加生产调度函数诊断：正常退出 0；`NEEDS_LAYOUT` 连续返回时共调用 5 次且每次立即布局/显示，fallback 参数依次为 false、false、true、true、true。旧绑定失效、不稳定最终清理、稳定及观察器失效边界通过；删除重试的故障注入命中业务断言并退出 1。这是抽取生产调度函数、桩化定位结果的模型，不是完整 Android 调度或现场复现。
+- 联合跑手追加调度诊断后，33 组重新执行完成：启动器退出码 0、进程结束、日志全部 EXIT=0 且 ALL_PASSED=True。固定头像坐标的重复留白扩展诊断也随本轮通过；该断言记录现有重复增长行为，不代表已修复或已复现真机抖动。
+- 读取结果时发现旧 `.status` 成功值会在新一轮执行期间残留。跑手现改为启动先原子发布 RUNNING，完成发布退出码，捕获异常或中断发布 ABORTED；独立 `run_joint_repair_status_tests.py` 验证旧成功值失效、0/1/125 退出码、异常/中断透传及临时文件清理通过。此跑手修补在 33 组启动后完成，单独验证，不计入该 33 组。
+- 上述均为脚本/JVM 模型结果；四项 1201 真机失败仍未闭环，未提交、推送、构建或安装。
+### 1201 后续锚点与跨帧诊断（候选未接入）
+- 新增 `GlobalMenuChatTitleAnchor.kt`，以唯一可见 `actionbar_up_indicator`、窄标题容器及唯一右侧可点击 ImageView 识别候选锚点；不硬编码现场混淆 ID，不依赖描述或悬浮顶栏开关。全树/标题子树预算分别为 2048/128，歧义、空间不足和预算耗尽均拒绝。16 项 JVM 模型检查通过；放松返回区唯一性并错误选择首项的故障注入明确命中 `AMBIGUOUS_RETURN_MUST_REJECT`。
+- 候选不负责判断聊天生命周期，尚未接入 `ConversationGlobalMenu`。公共聊天状态依赖聊天 Activity 或非空 currentTalker，内嵌聊天退出依赖 Fragment 退出 Hook 清理；本轮没有证明该 Hook 现场失效，也没有证明其状态足以可靠隔离同 root 的首页标题缓存，因此暂停接线。圆 A 大小逻辑未改。
+- 新增 `run_message_details_avatar_frame_tests.cjs`，复用定位夹具并抽取生产调度函数，以队列快照模拟后续帧。测试桩仅按 padding/margin 更新标签坐标，按指定帧数更新头像几何，不执行 Android 测量、布局、绘制和真实 PreDraw 队列。
+- 四种延迟（0/1/3/10 帧）均增加逐帧头像 top、顶部 padding、标签 top、visibility 精确断言，并验证重试队列清空。初始 padding=5、基础预留=20；延迟 0 时标签 top=5 稳定；延迟 1 时可见标签 top 为 45→25；延迟 3 时为 45→65→44→45；延迟 10 时前八帧为 45→65→44 后保持。visibility=0 表示 VISIBLE。顶部 padding 在延迟模型中可从 25 重复增长至 65。
+- 断言版正常运行退出 0，原有 24 项定位/留白场景继续通过；`--mutate-frame` 将测试桩标签布局坐标偏移 1，退出 1 且明确命中 `FRAME_TRACE_MISMATCH`（预期 top=5，实际 top=6）。本轮日志分别为 `avatar-frame-assert.log` 和 `avatar-frame-offset.log`，位于设备开发归档的 `glass-port-repair` 目录。
+- 这些断言刻画现有风险轨迹，不是期望修复后的行为，不得把绿灯写成抖动修复。源码证据为 NEEDS_LAYOUT 时立即布局/显示、上方留白按 extra 累加及后续 fallback；它们与模型路径吻合，但尚未确认为真机完整根因。生产头像代码未改。
+- 后续审查发现节点预算耗尽虽会拒绝结果，但父循环仍枚举剩余子节点；候选现增加循环提前停止。正常锚点模型扩展为 18 项并通过；移除提前停止的故障注入命中 `WIDE_TREE_CHILD_READ_BUDGET: 10005`，仅移除标题子树提前停止的独立注入命中 `TITLE_CHILD_READ_BUDGET: 3009`，均为业务断言失败。唯一返回区故障注入继续命中 `AMBIGUOUS_RETURN_MUST_REJECT`。这不构成 Android 设备性能或深树递归安全验证。
+- 联合跑手状态管理专项重新执行通过；当前文件语法已核验。新增锚点与跨帧正常检查已加入联合跑手，本轮 35 组全部完成：主状态为 0，日志逐项结果均为 0 且 ALL_PASSED=True，跑手进程已结束；该结论来自本轮实际结果，不沿用此前 33 组结论。本轮未进行完整 Android 编译。四项真机失败仍未闭环，未提交、推送、构建或安装新包。
+- 仓库外“上方标签在 NEEDS_LAYOUT 时隐藏、STABLE 时显示”隔离实验首轮退出 1：延迟 0/1/3 帧时可见坐标单一，但延迟 10 帧并未如实验预期持续隐藏，命中 Expected bounded-retry visibility tradeoff missing。该错误预期被结果否定；源码允许下方 fallback 被判为 STABLE，因此不能将 STABLE 等同于宿主布局已经稳定或标签仍位于头像上方。生产逻辑未修改，后续延长至 14 帧观察最终相对位置；实验不等于修复。
+
+### 1201 候选开发时的历史记录
 - 用户位置对照将排查收窄到头像上方。1200重复绑定修补不视为已对症，暂停安装；设备最后确认仍为1199。
 - 方法级模型确认：头像上方定位因负坐标扩大顶部留白后，重复绑定会把它重置为基础留白。候选仅在位置、基础预留量与模块记录的当前padding一致时保留扩展；尺寸/间距、位置或宿主padding变化时重新计算，关闭仍走原恢复逻辑。
 - 专项直接抽取生产状态、apply/expand与恢复方法，验证重复绑定不重写padding、预留量变化、位置切换、关闭恢复裁剪和宿主padding保护；旧代码红灯、候选绿灯、回退故障注入业务断言红灯均已取得，扩展专项通过且故障注入有效红灯；31组完整回归全部退出0，仍待R8云构建与真机验收。
 - 模型不包含真实Android子View布局，尚未证明宿主几何反馈及现场抖动已修复；仅允许R8测试构建，不创建tag/Release，后续安装限user999保数据覆盖。
+### 1201 组合修补（显示门控 + 留白目标值 + 宿主几何观察，脚本层验证完成）
+- 生产补丁已落盘 `AeonLabExtraFeature.kt`：1) `scheduleAvatarDetailsPosition` 新增 `waitForAbove = position == POSITION_AVATAR_ABOVE && !target.hidden`，可见头像上方路径在 NEEDS_LAYOUT/UNAVAILABLE 时保持 INVISIBLE 等待宿主几何，fallback 参数改为 `!waitForAbove && attempt >= 2`（上方路径全程禁用下方回退），STABLE 时手动布局并显示；隐藏头像与头像下方路径保留旧行为。2) `expandAvatarAboveSpacing` 改为按目标值计算：`requiredTop = originalTop + aboveBaseSpace.coerceAtLeast(0) + extra`，`requiredTop <= appliedTop` 时返回 false 不写入，相同坐标缺口不再反复累加顶部留白。3) `positionAvatarDetailsLabel` 负坐标分支在调用 `expandAvatarAboveSpacing` 后无条件返回 NEEDS_LAYOUT 继续等待，不再把“没有新增留白”判为 UNAVAILABLE。
+- 测试标准从“记录旧风险轨迹”改为“断言修复后行为”：position 24 场景 + 固定几何 10 次重试无留白增长/无重复写入（`REPEATED_ABOVE_RESERVE`/`REPEATED_ABOVE_RESERVE_WRITES`）；schedule 上方等待期 INVISIBLE、fallback 全程 false、legacy 路径保留、stable 时 layouts==1；frame 重写为 14 帧模型（延迟 0/1/3/10 帧），断言 padding≤45、宿主未响应前不可见、可见时 `label.top == avatar.top - 20`、最终可见 top 集合唯一；延迟 10 场景 f0-f9 隐藏 padding=45，f10 宿主更新后 f11 起唯一可见 top=25。
+- 新增生产回调专项 `run_message_details_avatar_observer_tests.cjs`：抽取真实 `observeAvatarDetailsLayout`，验证 8 项身份/生命周期/错误场景（重插入、禁用、代次失效、缺绑定、异 root、缺 holder、已脱离、插入失败上报）及 `--mutate-token`/`--mutate-root` 注入。首轮批次因夹具 5 处 Kotlin 可空变量缺初始化编译失败（observer-normal 退出 1），已归档 `avatar-settle-checks-first-attempt.json`；用文件式脚本 `fix_avatar_observer_fixture.py` 修正后重跑通过。该失败为夹具问题，非生产代码问题。
+- rebind 取消断言补齐：`AVATAR_NESTED_BIND_CANCELLED`（嵌套绑定不得取消头像监听）与 `AVATAR_BIND_CANCEL_MISSING`（外层绑定必须取消一次）；normal 退出 0，`--mutate-avatar-cancel` 退出 1 命中预期。
+- 最终验证结果：修正夹具后 10 项专项检查全部完成（状态 0；observer-normal 0 True，7 项变异 frame-offset/gate/fallback、position-reserve、schedule-visible/fallback、observer-token/root 均 1 True 命中预期断言）；36 组联合回归（含 observer 专项）全部完成，状态 0、36/36 EXIT=0、ALL_PASSED=True、进程结束。此前的 35 组结论仅覆盖观察器接入阶段，已被本轮 36 组结果取代。
+- 边界与限制：留白与负坐标处理为共用方法，隐藏头像兼容性经 diff 审查确认路径未改但仍在持续评估；脚本/JVM 模型不执行 Android 真实测量、布局、绘制与 PreDraw 队列，不等于真机修复证明。圆 A 接线因 `ConversationGlobalMenu` 锚点存在首页/聊天页混淆风险且缺聊天生命周期隔离依据，继续暂停。四项真机失败（头像上方抖动、聊天标题圆 A、通讯录密友显隐、小程序下拉图层）均未闭环；未提交、未推送、未构建、未安装。

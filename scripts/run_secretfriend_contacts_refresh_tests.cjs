@@ -36,10 +36,15 @@ object KavaReflector {
 }
 `);
 put('Contact.kt', `package com.tencent.mm.storage
+// 8.0.49 contains all three names; only k4 belongs to kd4.g.
+class a4
+class y3
 class k4(@JvmField var field_username: String)
 `);
+const shape = process.argv.includes('--ambiguous') ? 'ambiguous' :
+ process.argv.includes('--missing') ? 'missing' : 'normal';
 put('Row.kt', `package kd4
-class g(@JvmField val d: com.tencent.mm.storage.k4)
+class g(@JvmField val d: ${shape === 'missing' ? 'Any' : 'com.tencent.mm.storage.k4'}${shape === 'ambiguous' ? ', @JvmField val duplicate: com.tencent.mm.storage.k4 = d' : ''})
 `);
 put('OtherRow.kt', `package st5
 class g(@JvmField val d: com.tencent.mm.storage.k4)
@@ -76,6 +81,7 @@ object SecretFriendLog {
 object SecretFriendHooks {
  var modern = false
  lateinit var callback: XC_MethodHook
+ fun hasCallback() = ::callback.isInitialized
  fun loadClass(cl: ClassLoader, vararg names: String): Class<*>? {
   for (name in names) {
    if (name == "st5.g" && !modern) continue
@@ -97,6 +103,18 @@ fun main(args: Array<String>) {
  fun refresh() { SecretFriendContacts.refresh(); android.os.Handler.drain() }
  val modern = args.firstOrNull() == "unknown"
  SecretFriendHooks.modern = modern
+ if ("${shape}" != "normal" && !modern) {
+  val failure = runCatching {
+   SecretFriendContacts.install(AddressLiveList::class.java.classLoader)
+  }.exceptionOrNull()
+  check(failure is IllegalStateException && failure.message?.contains("联系人字段匹配不唯一或未找到") == true) {
+   "Invalid contact shape did not fail at model selection: " + failure
+  }
+  check(!SecretFriendHooks.hasCallback()) { "Invalid model installed a hook" }
+  refresh()
+  println("Contacts: ${shape} model rejected before hook installation")
+  return
+ }
  SecretFriendContacts.install(AddressLiveList::class.java.classLoader)
  val live = AddressLiveList()
  val raw: List<Any?> = if (modern) listOf(st5.g(k4("alice")), st5.g(k4("hidden"))) else listOf(kd4.g(k4("alice")), kd4.g(k4("hidden")))
@@ -171,3 +189,15 @@ run(['-cp',[artifact,stdlib].join(path.delimiter),'com.aeonlab.toolkit.hooks.ite
 run(['-cp',[artifact,stdlib].join(path.delimiter),'com.aeonlab.toolkit.hooks.items.secretfriend.MainKt','unknown']);
 
 run(['-cp',[artifact,stdlib].join(path.delimiter),'com.aeonlab.toolkit.hooks.items.secretfriend.MainKt','busy']);
+if (shape === 'normal') {
+ for (const flag of ['--ambiguous', '--missing']) {
+  const result = spawnSync(process.execPath, [__filename, flag], {
+   cwd: root, encoding: 'utf8', timeout: 180000, stdio: ['ignore', 'pipe', 'pipe']
+  });
+  process.stdout.write(result.stdout || '');
+  process.stderr.write(result.stderr || '');
+  if (result.error || result.status !== 0) {
+   throw result.error || Error('Contacts boundary failed: ' + flag + ' / ' + result.status);
+  }
+ }
+}

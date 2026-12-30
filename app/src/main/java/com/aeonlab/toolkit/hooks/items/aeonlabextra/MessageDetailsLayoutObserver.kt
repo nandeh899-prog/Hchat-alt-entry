@@ -12,13 +12,25 @@ internal class MessageDetailsLayoutObserver {
     private val entries = WeakHashMap<View, Entry>()
 
     fun observe(root: View, label: TextView, action: (View, TextView) -> Unit) {
+        observeBinding(root, label, null, action)
+    }
+    /**
+     * Observe only the host anchor's coordinate chain, never the injected label.
+     * Callers must not capture any views in action. A replaced anchor is a new binding.
+     */
+    fun observeHostGeometry(root: View, label: TextView, anchor: View, action: (View, TextView) -> Unit) {
+        observeBinding(root, label, anchor, action)
+    }
+    private fun observeBinding(root: View, label: TextView, anchor: View?, action: (View, TextView) -> Unit) {
         val existing = entries[root]
-        if (existing != null && existing.label.get() === label) {
+        if (existing != null && existing.label.get() === label &&
+            existing.hostOnly == (anchor != null) && existing.anchor?.get() === anchor
+        ) {
             existing.action = action
             return
         }
         cancel(root)
-        val entry = Entry(root, label, action)
+        val entry = Entry(root, label, anchor, action)
         entries[root] = entry
         root.addOnAttachStateChangeListener(entry)
         if (root.isAttachedToWindow) entry.onViewAttachedToWindow(root)
@@ -37,10 +49,13 @@ internal class MessageDetailsLayoutObserver {
     private inner class Entry(
         root: View,
         label: TextView,
+        hostAnchor: View?,
         var action: (View, TextView) -> Unit
     ) : View.OnAttachStateChangeListener, ViewTreeObserver.OnGlobalLayoutListener {
         val root = WeakReference(root)
         val label = WeakReference(label)
+        val hostOnly = hostAnchor != null
+        val anchor = hostAnchor?.let { WeakReference(it) }
         private var observer = WeakReference<ViewTreeObserver>(null)
         private var active = true
         private var generation = 0L
@@ -86,7 +101,15 @@ internal class MessageDetailsLayoutObserver {
                     cancel(currentRoot)
                     return@Runnable
                 }
-                val geometry = geometry(currentRoot, currentLabel)
+                val geometry = if (hostOnly) {
+                    val currentAnchor = anchor?.get()
+                    val snapshot = currentAnchor?.let { hostGeometry(currentRoot, it) }
+                    if (snapshot == null) {
+                        cancel(currentRoot)
+                        return@Runnable
+                    }
+                    snapshot
+                } else geometry(currentRoot, currentLabel)
                 if (geometry == previousGeometry) return@Runnable
                 previousGeometry = geometry
                 action(currentRoot, currentLabel)
@@ -120,6 +143,28 @@ internal class MessageDetailsLayoutObserver {
         }
     }
 
+    private fun hostGeometry(root: View, anchor: View): List<Int>? {
+        val result = ArrayList<Int>()
+        var current: View? = anchor
+        // Only walk the ancestry; broad message subtrees and label changes are irrelevant.
+        repeat(64) {
+            val view = current ?: return null
+            result.add(System.identityHashCode(view))
+            result.add(System.identityHashCode(view.parent))
+            result.add(view.visibility)
+            if (view === root) {
+                result.add(view.right - view.left)
+                return result
+            }
+            result.add(view.left)
+            result.add(view.top)
+            // Ancestor height changes caused by the label must not feed back.
+            result.add(view.right - view.left)
+            if (view === anchor) result.add(view.bottom - view.top)
+            current = view.parent as? View
+        }
+        return null
+    }
     private fun geometry(root: View, label: TextView): List<Int> {
         val result = ArrayList<Int>()
         fun record(view: View, depth: Int) {

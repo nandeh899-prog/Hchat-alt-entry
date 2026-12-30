@@ -225,6 +225,7 @@ private class AeonLabExtraHooker(
     private val avatarDetailsSpacings = WeakHashMap<RelativeLayout, AvatarDetailsSpacing>()
     private val messageDetailsAttachCallbacks = MessageDetailsAttachQueue()
     private val messageDetailsLayoutCallbacks = MessageDetailsLayoutObserver()
+    private val messageDetailsAvatarLayoutCallbacks = MessageDetailsLayoutObserver()
     private val messageDetailsRetryListeners = MessageDetailsPreDrawQueue()
     private val messageDetailsPositionListeners = MessageDetailsPreDrawQueue()
     private val messageDetailsColorListeners = MessageDetailsPreDrawQueue()
@@ -392,6 +393,7 @@ private class AeonLabExtraHooker(
         }
         messageDetailsAttachCallbacks.clear()
         messageDetailsLayoutCallbacks.clear()
+        messageDetailsAvatarLayoutCallbacks.clear()
         messageDetailsRetryListeners.clear()
         messageDetailsPositionListeners.clear()
         messageDetailsColorListeners.clear()
@@ -627,6 +629,7 @@ private class AeonLabExtraHooker(
         if (messageDetailsBindStates.get()?.any { it.root === root } == true) return state
         messageDetailsAttachCallbacks.cancel(root)
         messageDetailsLayoutCallbacks.cancel(root)
+        messageDetailsAvatarLayoutCallbacks.cancel(root)
         synchronized(messageDetailsBindTokens) { messageDetailsBindTokens[root] = Any() }
         messageDetailsRetryListeners.cancel(root)
         // Retain geometry only with a positive bind-time identity snapshot.
@@ -1312,6 +1315,13 @@ private class AeonLabExtraHooker(
         }
         if (inserted) {
             rememberMessageDetailsBinding(label, root, nativeTimeLabel, holder, nativeMessage, details)
+            if (avatarAnchor != null && !avatarAnchor.hidden &&
+                position == AeonLabExtraSettings.POSITION_AVATAR_ABOVE
+            ) {
+                observeAvatarDetailsLayout(root, label, avatarAnchor.positionView)
+            } else {
+                messageDetailsAvatarLayoutCallbacks.cancel(root)
+            }
             if (cardMessage && avatarAnchor == null) {
                 observeCardDetailsLayout(root, label)
             } else {
@@ -1321,6 +1331,24 @@ private class AeonLabExtraHooker(
         return inserted
     }
 
+    private fun observeAvatarDetailsLayout(root: View, label: TextView, anchor: View) {
+        val token = messageDetailsBindToken(root)
+        messageDetailsAvatarLayoutCallbacks.observeHostGeometry(root, label, anchor) { currentRoot, currentLabel ->
+            if (!messageDetailsConfig.enabled || !isCurrentMessageDetailsBind(currentRoot, token)) {
+                return@observeHostGeometry
+            }
+            val binding = synchronized(messageDetailsBindings) { messageDetailsBindings[currentLabel] }
+                ?: return@observeHostGeometry
+            if (binding.root !== currentRoot || currentLabel.parent == null) return@observeHostGeometry
+            val holder = binding.holder ?: return@observeHostGeometry
+            runCatching {
+                insertMessageDetailsLabel(
+                    currentRoot, binding.nativeTimeLabel, holder, binding.details,
+                    preferredLabel = currentLabel, nativeMessage = binding.nativeMessage
+                )
+            }.onFailure { logger("消息头像布局恢复失败", it) }
+        }
+    }
     private fun observeCardDetailsLayout(root: View, label: TextView) {
         messageDetailsLayoutCallbacks.observe(root, label) { currentRoot, currentLabel ->
             if (!messageDetailsConfig.enabled) return@observe
@@ -1453,6 +1481,7 @@ private class AeonLabExtraHooker(
                     if (root != null) {
                         messageDetailsAttachCallbacks.cancel(root)
                         messageDetailsLayoutCallbacks.cancel(root)
+                        messageDetailsAvatarLayoutCallbacks.cancel(root)
                         messageDetailsRetryListeners.cancel(root)
                     }
                     removeMessageDetailsLabel(label)
@@ -1536,16 +1565,25 @@ private class AeonLabExtraHooker(
         val token = messageDetailsBindToken(root)
         return messageDetailsPositionListeners.schedule(label, parent) {
             if (!isCurrentMessageDetailsLabel(label, root, parent, token)) return@schedule
-            when (positionAvatarDetailsLabel(label, root, target, content, position, gap, isSelf, attempt >= 2)) {
-                AvatarPositionResult.STABLE -> label.visibility = View.VISIBLE
-                AvatarPositionResult.NEEDS_LAYOUT -> {
-                    layoutAvatarDetailsLabelNow(label, parent)
+            val waitForAbove = position == AeonLabExtraSettings.POSITION_AVATAR_ABOVE && !target.hidden
+            when (positionAvatarDetailsLabel(label, root, target, content, position, gap, isSelf, !waitForAbove && attempt >= 2)) {
+                AvatarPositionResult.STABLE -> {
+                    if (waitForAbove) layoutAvatarDetailsLabelNow(label, parent)
                     label.visibility = View.VISIBLE
+                }
+                AvatarPositionResult.NEEDS_LAYOUT -> {
+                    if (waitForAbove) {
+                        label.visibility = View.INVISIBLE
+                    } else {
+                        layoutAvatarDetailsLabelNow(label, parent)
+                        label.visibility = View.VISIBLE
+                    }
                     if (attempt < MESSAGE_DETAILS_POSITION_MAX_RETRY) {
                         scheduleAvatarDetailsPosition(label, root, target, content, position, gap, isSelf, attempt + 1)
                     }
                 }
                 AvatarPositionResult.UNAVAILABLE -> {
+                    if (waitForAbove) label.visibility = View.INVISIBLE
                     if (attempt < MESSAGE_DETAILS_POSITION_MAX_RETRY) {
                         scheduleAvatarDetailsPosition(label, root, target, content, position, gap, isSelf, attempt + 1)
                     } else {
@@ -1626,7 +1664,11 @@ private class AeonLabExtraHooker(
     private fun expandAvatarAboveSpacing(parent: RelativeLayout, extra: Int): Boolean {
         if (extra <= 0) return false
         val spacing = synchronized(avatarDetailsSpacings) { avatarDetailsSpacings[parent] } ?: return false
-        val updated = spacing.copy(appliedTop = spacing.appliedTop + extra)
+        // A deficit is relative to the base reservation, not an incremental
+        // request: the host may report the same old coordinates for many frames.
+        val requiredTop = spacing.originalTop + spacing.aboveBaseSpace.coerceAtLeast(0) + extra
+        if (requiredTop <= spacing.appliedTop) return false
+        val updated = spacing.copy(appliedTop = requiredTop)
         parent.setPadding(parent.paddingLeft, updated.appliedTop, parent.paddingRight, updated.appliedBottom)
         synchronized(avatarDetailsSpacings) {
             avatarDetailsSpacings[parent] = updated
@@ -1740,11 +1782,10 @@ private class AeonLabExtraHooker(
             }
         }
         if (top < 0 && position == AeonLabExtraSettings.POSITION_AVATAR_ABOVE && !fallbackBelow) {
-            return if (expandAvatarAboveSpacing(parent, -top)) {
-                AvatarPositionResult.NEEDS_LAYOUT
-            } else {
-                AvatarPositionResult.UNAVAILABLE
-            }
+            expandAvatarAboveSpacing(parent, -top)
+            // No new padding write does not mean the anchor is unavailable.
+            // Keep waiting; host geometry observation can resume after retry exhaustion.
+            return AvatarPositionResult.NEEDS_LAYOUT
         }
         val resolvedTop = if (top >= 0) top else avatarBounds.bottom + gap
         val resolvedLeftMargin = left - parent.paddingLeft
@@ -2236,6 +2277,7 @@ private class AeonLabExtraHooker(
     private fun clearExcludedMessageDetails(root: View) {
         messageDetailsAttachCallbacks.cancel(root)
         messageDetailsLayoutCallbacks.cancel(root)
+        messageDetailsAvatarLayoutCallbacks.cancel(root)
         messageDetailsRetryListeners.cancel(root)
         synchronized(messageDetailsBindTokens) { messageDetailsBindTokens[root] = Any() }
         removeTaggedMessageDetailsViews(root)
@@ -2245,7 +2287,8 @@ private class AeonLabExtraHooker(
     private fun removeMessageDetailsLabel(label: TextView) {
         messageDetailsPositionListeners.cancel(label)
         messageDetailsColorListeners.cancel(label)
-        synchronized(messageDetailsBindings) { messageDetailsBindings.remove(label) }
+        val binding = synchronized(messageDetailsBindings) { messageDetailsBindings.remove(label) }
+        binding?.root?.let { messageDetailsAvatarLayoutCallbacks.cancel(it) }
         synchronized(messageDetailsLabels) { messageDetailsLabels.remove(label) }
         (label.parent as? ViewGroup)?.removeView(label)
     }

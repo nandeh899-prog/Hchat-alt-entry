@@ -65,13 +65,19 @@ object SecretFriendContacts {
         // 条目类：dex 里就是顶层包 dp5 的 g（列表 projection 的 check-cast 目标）
         val item = SecretFriendHooks.loadClass(cl, *SecretFriendHostNames.CONTACT_ROW)
             ?: throw IllegalStateException("通讯录条目类 dp5.g 未找到")
-        val contact = SecretFriendHooks.loadClass(cl, *SecretFriendHostNames.CONTACT)
-            ?: throw IllegalStateException("联系人模型 y3 未找到")
-
-        contactField = item.declaredFields.firstOrNull { it.type == contact }?.apply { isAccessible = true }
-            ?: throw IllegalStateException("dp5.g 里没有 y3 字段")
-        usernameField = findField(contact, "field_username")
-            ?: throw IllegalStateException("y3 里没有 field_username")
+        // 多个版本的候选类可能同时存在；必须以实际条目字段为准，
+        // 不能独立取首个可加载的联系人模型（8.0.49 同时包含 a4/y3/k4）。
+        val candidates = item.declaredFields.filter {
+            it.type.name in SecretFriendHostNames.CONTACT &&
+                findField(it.type, "field_username")?.type == String::class.java
+        }
+        val selected = candidates.singleOrNull()
+            ?: throw IllegalStateException("${item.name} 联系人字段匹配不唯一或未找到：${candidates.size}")
+        val contact = selected.type
+        val selectedUsername = findField(contact, "field_username")
+            ?: throw IllegalStateException("${contact.name} 里没有 field_username")
+        contactField = selected.apply { isAccessible = true }
+        usernameField = selectedUsername
 
         // projection: `(List) -> List`（81 `h` / 79 `g`；方法名每版都变，只认签名）
         val m = live.declaredMethods.firstOrNull {

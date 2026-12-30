@@ -12,6 +12,12 @@ const end = source.indexOf('    private fun hookOnce(', start);
 if (start < 0 || end < 0) throw Error('Production capture boundary missing');
 let method = source.slice(start, end);
 if (process.argv.includes('--mutate')) method = method.replace('if (!canRetainMessageDetailsLabel(root, holder, message))', 'if (true)');
+if (process.argv.includes('--mutate-avatar-cancel')) {
+ const target = 'messageDetailsAvatarLayoutCallbacks.cancel(root)';
+ if (!method.includes(target)) throw Error('Avatar cancellation mutation boundary missing');
+ method = method.replace(target, 'Unit');
+}
+// Avatar cancellation is verified independently below.
 if (!source.includes('nativeMessage?.let(::messageId) ?: 0L')) throw Error('Missing bind-time identity snapshot');
 const afterStart = source.indexOf('                        val stack = messageDetailsBindStates.get()', source.indexOf('override fun afterHookedMethod(param: MethodHookParam)', source.indexOf('fun installMessageDetails()')));
 const afterEnd = source.indexOf('\n                    }\n                })', afterStart);
@@ -39,8 +45,9 @@ class Harness {
  val messageDetailsConfig = Config()
  val messageDetailsBindStates = ThreadLocal<java.util.ArrayDeque<MessageDetailsBindState>>()
  val messageDetailsAttachCallbacks = Queue()
- val messageDetailsLayoutCallbacks = Queue()
- val messageDetailsRetryListeners = Queue()
+  val messageDetailsLayoutCallbacks = Queue()
+  val messageDetailsAvatarLayoutCallbacks = Queue()
+  val messageDetailsRetryListeners = Queue()
  val messageDetailsBindTokens = mutableMapOf<View, Any>()
  val messageDetailsBindings = mutableMapOf<View, Binding>()
  val TAG_MESSAGE_DETAILS_VIEW = "label"
@@ -78,6 +85,7 @@ fun main() {
  nested.messageDetailsBindStates.set(java.util.ArrayDeque<MessageDetailsBindState>().apply { add(MessageDetailsBindState(holder, root)) })
  nested.capture(holder, Message(7))
  check(nested.removes == 0 && nested.messageDetailsRetryListeners.cancelled == 0) { "Nested bind must defer cleanup" }
+ check(nested.messageDetailsAvatarLayoutCallbacks.cancelled == 0) { "AVATAR_NESTED_BIND_CANCELLED" }
 
  var checks = 0
  fun scenario(id: Long?, saved: Long = 7, sameHolder: Boolean = true,
@@ -95,6 +103,7 @@ fun main() {
   if (adapter) h.captureAdapter(holder, message) else h.capture(holder, message)
   check(h.removes == expectedRemoves) { "Rebind scenario " + checks + " removal mismatch" }
   check(h.messageDetailsAttachCallbacks.cancelled == 1 && h.messageDetailsLayoutCallbacks.cancelled == 1 && h.messageDetailsRetryListeners.cancelled == 1) { "Old callbacks must be cancelled" }
+  check(h.messageDetailsAvatarLayoutCallbacks.cancelled == 1) { "AVATAR_BIND_CANCEL_MISSING" }
   check(h.messageDetailsBindTokens[root] !== oldToken) { "Old generation must be invalidated" }
   checks++
  }
