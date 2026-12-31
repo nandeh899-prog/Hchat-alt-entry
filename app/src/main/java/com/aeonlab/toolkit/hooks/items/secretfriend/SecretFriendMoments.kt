@@ -3,6 +3,7 @@ package com.aeonlab.toolkit.hooks.items.secretfriend
 import com.aeonlab.toolkit.hooks.items.secretfriend.SecretFriendHostNames
 import com.aeonlab.toolkit.hooks.items.secretfriend.SecretFriendState
 import com.aeonlab.toolkit.xposed.compat.XC_MethodHook
+import com.aeonlab.toolkit.utils.KavaReflector
 import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.util.Collections
@@ -38,6 +39,9 @@ object SecretFriendMoments {
     @Volatile
     private var getUserNameMethod: Method? = null
 
+    @Volatile
+    private var timelineField: Field? = null
+
     private val probeSeen = Collections.synchronizedSet(
         Collections.newSetFromMap(IdentityHashMap<Class<*>, Boolean>()),
     )
@@ -45,19 +49,30 @@ object SecretFriendMoments {
     fun install(cl: ClassLoader): String {
         val mvvmList = SecretFriendHooks.loadClass(cl, "com.tencent.mm.plugin.mvvmlist.MvvmList")
             ?: throw IllegalStateException("MvvmList 未找到")
-        val snsModel = SecretFriendHooks.loadClass(cl, *SecretFriendHostNames.SNS_MODEL)
-            ?: throw IllegalStateException("朋友圈条目模型 dl4.p 未找到")
-        val itemCls = SecretFriendHooks.loadClass(cl, *SecretFriendHostNames.SNS_ITEM)
-            ?: throw IllegalStateException("朋友圈条目 fl4.b 未找到")
-
+        // 按版本配对校验，避免跨版本拼接同名类。8.0.49：vh3.a.d → th3.p → zi.e6。
+        val pairs = SecretFriendHostNames.SNS_ITEM.zip(SecretFriendHostNames.SNS_MODEL) +
+            listOf("vh3.a" to "th3.p")
+        val matches = pairs.mapNotNull { (itemName, modelName) ->
+            val item = SecretFriendHooks.loadClass(cl, itemName) ?: return@mapNotNull null
+            val model = SecretFriendHooks.loadClass(cl, modelName) ?: return@mapNotNull null
+            val field = KavaReflector.declaredFields(item).singleOrNull {
+                !KavaReflector.isStatic(it) && it.type == model
+            } ?: return@mapNotNull null
+            val getter = KavaReflector.findMethodRecursive(model, "getUserName")
+                ?: return@mapNotNull null
+            if (KavaReflector.isStatic(getter) || getter.returnType != String::class.java) return@mapNotNull null
+            Triple(item, field, getter)
+        }
+        val (itemCls, field, getter) = matches.singleOrNull()
+            ?: throw IllegalStateException("朋友圈条目与作者模型匹配数量异常：${matches.size}")
+        val snsModel = field.type
+        field.isAccessible = true
+        timelineField = field
         snsModelClass = snsModel
-        getUserNameMethod = snsModel.methods.firstOrNull {
-            it.name == "getUserName" && it.parameterCount == 0 &&
-                it.returnType == String::class.java
-        } ?: throw IllegalStateException("dl4.p#getUserName 未找到")
-
+        getUserNameMethod = getter
         // projection: `(List) -> List`（81 `h` / 79 `g`；方法名每版都变，只认签名）
-        val g = mvvmList.declaredMethods.firstOrNull {
+        val g = KavaReflector.declaredMethods(mvvmList).singleOrNull {
+            !KavaReflector.isStatic(it) &&
             it.parameterCount == 1 &&
                 List::class.java.isAssignableFrom(it.parameterTypes[0]) &&
                 List::class.java.isAssignableFrom(it.returnType)
@@ -103,25 +118,14 @@ object SecretFriendMoments {
     private fun authorOf(item: Any?): String? {
         if (item == null) return null
         val modelCls = snsModelClass ?: return null
-        var model: Any? = null
-        if (modelCls.isInstance(item)) {
-            model = item
-        } else {
-            var c: Class<*>? = item.javaClass
-            while (c != null && c != Any::class.java && model == null) {
-                val mf = c.declaredFields.firstOrNull { it.type == modelCls }
-                if (mf != null) {
-                    mf.isAccessible = true
-                    model = runCatching { mf.get(item) }.getOrNull()
-                }
-                c = c.superclass
-            }
-        }
-        if (model == null) return null
-        val m = getUserNameMethod ?: return null
-        return runCatching { m.invoke(model) as? String }.getOrNull()
+        val field = timelineField ?: return null
+        val model = when {
+            modelCls.isInstance(item) -> item
+            field.declaringClass.isInstance(item) -> field.get(item)
+            else -> null
+        } ?: return null
+        return KavaReflector.invoke(getUserNameMethod, model) as? String
     }
-
     /** 调试：adapter 类/字段快照（仅在「调试：打印 SQL 形状」打开时打，用来核对锚点有没有漂） */
     private fun installAdapterProbe(cl: ClassLoader) {
         runCatching {

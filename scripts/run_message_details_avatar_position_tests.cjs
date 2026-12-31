@@ -81,7 +81,7 @@ class Harness {
  ${state}
  private val avatarDetailsSpacings=mutableMapOf<RelativeLayout,AvatarDetailsSpacing>()
  private data class AvatarDetailsAnchor(val parent:RelativeLayout,val positionView:View,val hidden:Boolean)
- private enum class AvatarPositionResult { STABLE, NEEDS_LAYOUT, UNAVAILABLE }
+ private enum class AvatarPositionResult { STABLE, ABOVE_PLACED, NEEDS_LAYOUT, UNAVAILABLE }
  private fun restoreAvatarDetailsSpacingsAround(root:View,keep:RelativeLayout) {}
  private fun disableAvatarDetailsClipping(root:View,parent:RelativeLayout)=emptyList<AvatarDetailsClipState>()
  private fun isViewWithinRoot(v:View,r:View):Boolean {

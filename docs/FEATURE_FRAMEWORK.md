@@ -2980,5 +2980,16 @@ LayoutListenerView   1240..2480,0-2772   (第 2 页)
 - 测试标准从“记录旧风险轨迹”改为“断言修复后行为”：position 24 场景 + 固定几何 10 次重试无留白增长/无重复写入（`REPEATED_ABOVE_RESERVE`/`REPEATED_ABOVE_RESERVE_WRITES`）；schedule 上方等待期 INVISIBLE、fallback 全程 false、legacy 路径保留、stable 时 layouts==1；frame 重写为 14 帧模型（延迟 0/1/3/10 帧），断言 padding≤45、宿主未响应前不可见、可见时 `label.top == avatar.top - 20`、最终可见 top 集合唯一；延迟 10 场景 f0-f9 隐藏 padding=45，f10 宿主更新后 f11 起唯一可见 top=25。
 - 新增生产回调专项 `run_message_details_avatar_observer_tests.cjs`：抽取真实 `observeAvatarDetailsLayout`，验证 8 项身份/生命周期/错误场景（重插入、禁用、代次失效、缺绑定、异 root、缺 holder、已脱离、插入失败上报）及 `--mutate-token`/`--mutate-root` 注入。首轮批次因夹具 5 处 Kotlin 可空变量缺初始化编译失败（observer-normal 退出 1），已归档 `avatar-settle-checks-first-attempt.json`；用文件式脚本 `fix_avatar_observer_fixture.py` 修正后重跑通过。该失败为夹具问题，非生产代码问题。
 - rebind 取消断言补齐：`AVATAR_NESTED_BIND_CANCELLED`（嵌套绑定不得取消头像监听）与 `AVATAR_BIND_CANCEL_MISSING`（外层绑定必须取消一次）；normal 退出 0，`--mutate-avatar-cancel` 退出 1 命中预期。
-- 最终验证结果：修正夹具后 10 项专项检查全部完成（状态 0；observer-normal 0 True，7 项变异 frame-offset/gate/fallback、position-reserve、schedule-visible/fallback、observer-token/root 均 1 True 命中预期断言）；36 组联合回归（含 observer 专项）全部完成，状态 0、36/36 EXIT=0、ALL_PASSED=True、进程结束。此前的 35 组结论仅覆盖观察器接入阶段，已被本轮 36 组结果取代。
+- 最终验证结果：修正夹具后 10 项专项检查全部完成（状态 0；observer-normal 0 True，8 项变异 frame-offset/gate/fallback、position-reserve、schedule-visible/fallback、observer-token/root 均 1 True 命中预期断言）；36 组联合回归（含 observer 专项）全部完成，状态 0、36/36 EXIT=0、ALL_PASSED=True、进程结束。此前的 35 组结论仅覆盖观察器接入阶段，已被本轮 36 组结果取代。
 - 边界与限制：留白与负坐标处理为共用方法，隐藏头像兼容性经 diff 审查确认路径未改但仍在持续评估；脚本/JVM 模型不执行 Android 真实测量、布局、绘制与 PreDraw 队列，不等于真机修复证明。圆 A 接线因 `ConversationGlobalMenu` 锚点存在首页/聊天页混淆风险且缺聊天生命周期隔离依据，继续暂停。四项真机失败（头像上方抖动、聊天标题圆 A、通讯录密友显隐、小程序下拉图层）均未闭环；未提交、未推送、未构建、未安装。
+
+### 1202 真机复测与密友通道适配
+- 2e10a844 产物实际为 1202，user 999 覆盖后已按 APK 哈希复核。微信 8.0.49 下通讯录隐藏和放行都能自动刷新，用户实测通过，保留该路径。头像上方仍抖动、聊天标题圆 A 闪现后消失、下拉小程序多余图层约一秒后消失。
+- 1202 新进程仍报会话逐行通知和朋友圈过滤安装失败。后续候选按通知方法签名筛选，8.0.49 为 v4 → z74.y0；仅过滤类型 3 的目标更新。朋友圈校验条目、模型字段及作者方法的配对，8.0.49 为 vh3.a → th3.p。候选冲突时拒绝安装，不改通讯录。
+- run_secretfriend_channels_tests.cjs 和 run_secretfriend_contacts_refresh_tests.cjs 单跑退出 0；前者已加入联合跑手。新补丁尚未在 Android 和其他微信版本验收。
+
+### 1202 复测后的三项界面候选修补
+- 聊天标题圆 A：保留设置页及侧栏关闭动画防透、首页图标尺寸和同一 Activity 复用。真实非虚拟聊天状态与同窗口可见 ChattingUILayout 同时成立时，优先使用聊天标题结构锚点；聊天已可见但标题无有效空位时不借用下层首页按钮。缓存命中仍校验标题与聊天区域的相对位置，属性动画归位后可立即复用。聊天标题 19 个模型用例、侧栏 9 项及首页锚点和生命周期专项通过。尚未确认真机标题在所有聊天类型中均匹配。
+- 下拉小程序：1092 背景清理不能阻止列表 onDraw 直接向 Canvas 绘制壁纸。findPageAncestor 按当前父链拒绝小程序桌面及独立表面，保留普通列表的最近页面归属，避免复用列表把主页壁纸带入桌面。主题边界 27 项检查通过；未修改 710j 延迟重录、1088 聊天保护或原生面板透明度。尚未确认该绘制路径就是一秒叠层的唯一原因。
+- 头像上方时间：新增 ABOVE_PLACED，区分已有合法坐标但刚更新参数和仍缺少顶部空间；前者当前帧摆放并继续有界复核，后者保持隐藏且不回落到头像下方。正常跨帧测试退出 0；将有效坐标重新交给旧等待分支的 --mutate-blink 退出 1，命中 FRAME_VALID_COORDINATE_BLINK delay=0 n=0。模型覆盖 0/1/3/10 帧宿主延迟，以及持续改写横向参数时的可见性，不等同于 Android 真机渲染验收。
+- 本阶段的 37 组首次全部通过记录仅覆盖两项密友修补；包含上述界面改动的联合回归另行核验。通讯录隐藏、放行已由用户在 1202 验收，不改该路径。后续仅限 user 999 的 R8 测试构建与保数据覆盖验证。

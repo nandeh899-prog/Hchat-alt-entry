@@ -9177,13 +9177,18 @@ private class ThemeRuntime(private val context: FeatureContext) {
     }
 
     private fun findPageAncestor(v: View): View? {
+        // 列表类可跨页面复用。直接画到 Canvas 的壁纸不受背景清理约束，按当前父链判断。
+        if (insideIndependentSurface(v)) return null
         var cur: View? = v
-        var guard = 0
-        while (cur != null && guard++ < 24) {
-            if (pageScrim.containsKey(cur)) return cur
+        var page: View? = null
+        var depth = 0
+        while (cur != null && depth < 64) {
+            if (cur.javaClass.simpleName == "AppBrandDesktopContainerView") return null
+            if (depth < 24 && page == null && pageScrim.containsKey(cur)) page = cur
             cur = cur.parent as? View
+            depth++
         }
-        return null
+        return if (cur == null) page else null
     }
 
     private fun collectListLikeViews(root: View, out: MutableList<View>) {

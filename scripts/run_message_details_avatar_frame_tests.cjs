@@ -17,6 +17,13 @@ if(process.argv.includes('--mutate-fallback')) {
  if(!schedule.includes(old)) throw Error('Fallback mutation boundary missing');
  schedule=schedule.replace(old,'attempt >= 2');
 }
+if(process.argv.includes('--mutate-blink')) {
+ const marker='AvatarPositionResult.ABOVE_PLACED -> {';
+ if(!schedule.includes(marker)) throw Error('Missing blink mutation boundary');
+ const next=schedule.indexOf("AvatarPositionResult.NEEDS_LAYOUT -> {",schedule.indexOf(marker));
+ if(next<0) throw Error("Missing waiting branch");
+ schedule=schedule.slice(0,schedule.indexOf(marker))+"AvatarPositionResult.ABOVE_PLACED, "+schedule.slice(next);
+}
 const state=take(`);
 replaceOnce(' var parent: ViewGroup? = null', ` companion object { const val VISIBLE=0; const val INVISIBLE=4 }
  var visibility=INVISIBLE
@@ -66,6 +73,18 @@ class Harness {
   }
   check(messageDetailsPositionListeners.actions.isEmpty()) { "Frame retry failed to terminate" }
   check(label.visibility==View.VISIBLE && visibleTops.size==1) { "FRAME_NEVER_SETTLED_OR_VISIBLE_JUMP delay="+delay }
+  val fixedTop=label.top
+  repeat(10) { n ->
+   val lp=label.layoutParams as RelativeLayout.LayoutParams
+   lp.leftMargin=-100-n
+   if(messageDetailsPositionListeners.actions.isEmpty()) {
+    check(scheduleAvatarDetailsPosition(label,p,anchor,null,"above",4,false,0))
+   }
+   messageDetailsPositionListeners.frame()
+   check(label.visibility==View.VISIBLE && label.top==fixedTop) { "FRAME_VALID_COORDINATE_BLINK delay="+delay+" n="+n }
+  }
+  messageDetailsPositionListeners.frame()
+  check(messageDetailsPositionListeners.actions.isEmpty())
   println("MODEL delay="+delay+" "+trace.joinToString(" | "))
  }
 `);

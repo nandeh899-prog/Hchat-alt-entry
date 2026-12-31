@@ -11,6 +11,72 @@ import android.widget.TextView
  * Ambiguity and insufficient room fail closed. This is not a chat lifecycle detector.
  */
 internal object GlobalMenuChatTitleAnchor {
+    // null 表示没有可见聊天；Scene(null) 表示聊天已可见但标题尚不可用，不能回退到首页。
+    class Scene(val anchor: View?)
+    private var chatRef: java.lang.ref.WeakReference<View>? = null
+    private var iconRef: java.lang.ref.WeakReference<View>? = null
+    private var lastMiss = -1L
+    private var missHost: java.lang.ref.WeakReference<ViewGroup>? = null
+
+    fun invalidate() {
+        chatRef = null
+        iconRef = null
+        missHost = null
+        lastMiss = -1L
+    }
+
+    private fun visibleIn(view: View, host: ViewGroup): Boolean {
+        if (!view.isAttachedToWindow || !view.isShown || view.width <= 0 || view.height <= 0) return false
+        var node: View? = view
+        while (node != null) {
+            if (node.alpha <= 0f) return false
+            if (node === host) return view.getGlobalVisibleRect(android.graphics.Rect())
+            node = node.parent as? View
+        }
+        return false
+    }
+
+    private fun aligns(chat: View, candidate: View, host: ViewGroup): Boolean {
+        val bounds = android.graphics.Rect()
+        val title = android.graphics.Rect()
+        return visibleIn(candidate, host) && chat.getGlobalVisibleRect(bounds) &&
+            candidate.getGlobalVisibleRect(title) && title.left >= bounds.left &&
+            title.right <= bounds.right &&
+            kotlin.math.abs(title.bottom - bounds.top) <= (80 * host.resources.displayMetrics.density).toInt()
+    }
+
+    fun scene(host: ViewGroup, now: Long): Scene? {
+        val oldChat = chatRef?.get()
+        val oldIcon = iconRef?.get()
+        if (oldChat != null && visibleIn(oldChat, host) && oldIcon != null &&
+            oldIcon.isClickable && visibleIn(oldIcon, host)) {
+            // 属性动画不一定触发布局。保留缓存以便归位当帧恢复，不重新遍历窗口。
+            return Scene(oldIcon.takeIf { aligns(oldChat, it, host) })
+        }
+        if (missHost?.get() === host && now - lastMiss in 0L..79L) {
+            return if (oldChat != null && visibleIn(oldChat, host)) Scene(null) else null
+        }
+        var remaining = 2048
+        fun find(v: View): View? {
+            if (--remaining < 0 || !v.isShown || v.alpha <= 0f) return null
+            if (v.javaClass.simpleName == "ChattingUILayout" && visibleIn(v, host)) return v
+            if (v is ViewGroup) {
+                for (i in v.childCount - 1 downTo 0) {
+                    if (remaining <= 0) break
+                    find(v.getChildAt(i))?.let { return it }
+                }
+            }
+            return null
+        }
+        val chat = find(host)
+        val icon = if (chat == null) null else resolve(host)?.takeIf { aligns(chat, it, host) }
+        chatRef = chat?.let { java.lang.ref.WeakReference(it) }
+        iconRef = icon?.let { java.lang.ref.WeakReference(it) }
+        missHost = if (icon == null) java.lang.ref.WeakReference(host) else null
+        lastMiss = now
+        return if (chat == null) null else Scene(icon)
+    }
+
     fun resolve(host: ViewGroup): View? {
         if (!host.isAttachedToWindow || !host.isShown || host.width <= 0) return null
         val returns = ArrayList<View>()

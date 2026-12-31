@@ -195,6 +195,7 @@ private class AeonLabExtraHooker(
 
     private enum class AvatarPositionResult {
         STABLE,
+        ABOVE_PLACED,
         NEEDS_LAYOUT,
         UNAVAILABLE
     }
@@ -1571,6 +1572,14 @@ private class AeonLabExtraHooker(
                     if (waitForAbove) layoutAvatarDetailsLabelNow(label, parent)
                     label.visibility = View.VISIBLE
                 }
+                AvatarPositionResult.ABOVE_PLACED -> {
+                    // 当前帧已有合法上方坐标；参数改变不等于宿主位置不可用。
+                    layoutAvatarDetailsLabelNow(label, parent)
+                    label.visibility = View.VISIBLE
+                    if (attempt < MESSAGE_DETAILS_POSITION_MAX_RETRY) {
+                        scheduleAvatarDetailsPosition(label, root, target, content, position, gap, isSelf, attempt + 1)
+                    }
+                }
                 AvatarPositionResult.NEEDS_LAYOUT -> {
                     if (waitForAbove) {
                         label.visibility = View.INVISIBLE
@@ -1801,6 +1810,9 @@ private class AeonLabExtraHooker(
         params.marginStart = params.leftMargin
         params.topMargin = resolvedTopMargin
         label.layoutParams = params
+        if (position == AeonLabExtraSettings.POSITION_AVATAR_ABOVE && !target.hidden &&
+            !fallbackBelow && top >= 0 && labelWidth > 0 && label.measuredHeight > 0
+        ) return AvatarPositionResult.ABOVE_PLACED
         return AvatarPositionResult.NEEDS_LAYOUT
     }
 

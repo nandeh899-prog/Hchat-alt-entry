@@ -35,6 +35,7 @@ def main():
             "run_secretfriend_sql_scope_tests.cjs",
             "run_secretfriend_private_integration.cjs",
             "run_secretfriend_contacts_refresh_tests.cjs",
+            "run_secretfriend_channels_tests.cjs",
             "run_secretfriend_gesture_delivery_tests.cjs",
             "run_global_menu_anchor_tests.cjs",
             "run_conversation_tabs_filter_restore_tests.cjs",

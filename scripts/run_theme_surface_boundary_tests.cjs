@@ -90,6 +90,8 @@ class AppBrandDesktopContainerView: ViewGroup()
 val cleanedDesktops = ArrayList<View>()
 fun clearDesktopWallpaper1092(view: View) { cleanedDesktops.add(view) }
 ${panels}
+val pageScrim = mutableMapOf<View, Boolean>()
+${method('findPageAncestor')}
 class TextView(val text: String): View()
 class Glass
 class ColorDrawable(val color: Int)
@@ -207,6 +209,26 @@ fun main() {
   cleanedDesktops.clear()
   clearDesktopPanels1092(visibleDesktop)
   expect(cleanedDesktops.single() === visibleDesktop)
+  val homePage = ViewGroup()
+  pageScrim[homePage] = true
+  val reusedList = View()
+  homePage.add(reusedList)
+  expect(findPageAncestor(reusedList) === homePage)
+  homePage.children.remove(reusedList)
+  homePage.add(visibleDesktop)
+  visibleDesktop.add(reusedList)
+  expect(findPageAncestor(reusedList) == null)
+  pageScrim[reusedList] = true
+  expect(findPageAncestor(reusedList) == null)
+  pageScrim.remove(reusedList)
+  visibleDesktop.children.remove(reusedList)
+  homePage.add(reusedList)
+  expect(findPageAncestor(reusedList) === homePage)
+  val side = HomeSidebarPanel()
+  homePage.add(side)
+  val sideList = View()
+  side.add(sideList)
+  expect(findPageAncestor(sideList) == null)
   println("Theme surface boundary: $checks production-method checks passed")
 }
 `);

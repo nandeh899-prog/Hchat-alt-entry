@@ -35,6 +35,12 @@ open class View {
  var x = 0
  var y = 0
  var visible = true
+ var alpha = 1f
+ var onScreen = true
+ fun getGlobalVisibleRect(r: android.graphics.Rect): Boolean {
+  r.left=x; r.right=x+width; r.top=y; r.bottom=y+height
+  return onScreen && isShown && isAttachedToWindow
+ }
  var attached = true
  var isClickable = false
  val isShown: Boolean get() = visible && (parent?.isShown ?: true)
@@ -58,6 +64,7 @@ fs.writeFileSync(path.join(dir, 'Checks.kt'), `
 package com.aeonlab.toolkit.hooks.items.conversationgroup
 import android.view.*
 import android.widget.*
+class ChattingUILayout: ViewGroup()
 class Tree {
  val host = ViewGroup().apply { width = 1240; height = 2772 }
  val bar = ViewGroup().apply { width = 1216; height = 149; x = 12; y = 151 }
@@ -99,10 +106,42 @@ fun main() {
   check(it.resolve() == null)
   check(ViewGroup.childReads <= 1700) { "TITLE_CHILD_READ_BUDGET: "+ViewGroup.childReads }
  }
+ verify { tree ->
+  val api = GlobalMenuChatTitleAnchor
+  val chat = ChattingUILayout().apply { width=1240; height=2400; y=300 }
+  tree.host.add(chat)
+  chat.onScreen=false
+  check(api.scene(tree.host, 0L) == null)
+  chat.onScreen=true
+  check(api.scene(tree.host, 100L)?.anchor === tree.icon)
+  ViewGroup.childReads=0
+  check(api.scene(tree.host, 101L)?.anchor === tree.icon)
+  chat.y=1200
+  val moved=api.scene(tree.host, 102L)
+  check(moved != null && moved.anchor == null) { "STALE_CHAT_TITLE" }
+  chat.y=300
+  check(api.scene(tree.host, 102L)?.anchor === tree.icon)
+  check(ViewGroup.childReads==0)
+  tree.icon.visible=false
+  val pending=api.scene(tree.host, 102L)
+  check(pending != null && pending.anchor == null)
+  tree.icon.visible=true
+  api.invalidate()
+  check(api.scene(tree.host, 103L)?.anchor === tree.icon)
+  check(api.scene(Tree().host, 104L) == null)
+  chat.alpha=0f
+  check(api.scene(tree.host, 105L) == null)
+  chat.alpha=1f
+  chat.y=1200
+  api.invalidate()
+  val detachedBar=api.scene(tree.host, 106L)
+  check(detachedBar != null && detachedBar.anchor == null)
+ }
  println("Chat title anchor: " + checks + " production-helper model checks passed")
 }
 `);
-const inputs = ['Candidate.kt', 'Views.kt', 'Widgets.kt', 'Checks.kt'].map(f => path.join(dir, f));
+fs.writeFileSync(path.join(dir, 'Rect.kt'), 'package android.graphics\nclass Rect { var left=0; var right=0; var top=0; var bottom=0 }');
+const inputs = ['Rect.kt', 'Candidate.kt', 'Views.kt', 'Widgets.kt', 'Checks.kt'].map(f => path.join(dir, f));
 const jarOut = path.join(dir, 'check.jar');
 function run(args) {
  const r = spawnSync('java', args, {cwd: root, encoding: 'utf8', timeout: 60000});

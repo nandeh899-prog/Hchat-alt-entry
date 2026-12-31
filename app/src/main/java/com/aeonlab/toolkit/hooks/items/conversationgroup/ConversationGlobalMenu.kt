@@ -386,9 +386,14 @@ internal object ConversationGlobalMenu {
         if (entryGuardActivity?.get() === activity && entryGuardRoot?.get() === root) return
         entryGuardActivity = java.lang.ref.WeakReference(activity)
         entryGuardRoot = java.lang.ref.WeakReference(root)
+        GlobalMenuChatTitleAnchor.invalidate()
         val observer = root.viewTreeObserver ?: return
+        observer.addOnGlobalLayoutListener {
+            if (entryGuardRoot?.get() === root) GlobalMenuChatTitleAnchor.invalidate()
+        }
         observer.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
+                if (entryGuardRoot?.get() !== root) return true
                 val current = entryGuardActivity?.get()
                 val host = entryGuardRoot?.get() as? ViewGroup
                 if (current != null && host != null) {
@@ -711,6 +716,15 @@ internal object ConversationGlobalMenu {
 
     /** 覆盖层入口的定位锚点：标题栏右侧「更多功能按钮」，退化时用「搜索」。 */
     private fun resolveOverlayAnchor(host: ViewGroup): View? {
+        // 聊天页与首页可能共用 decor。先判断实际聊天区域，不复用下层首页按钮。
+        val page = WeChatApis.chatPage()
+        val talker = if (page?.isInChatPage() == true) page.currentTalker().orEmpty() else ""
+        if (talker.isNotBlank() && !ConversationGroupRuntime.isVirtualTalker(talker)) {
+            val scene = GlobalMenuChatTitleAnchor.scene(host, SystemClock.elapsedRealtime())
+            if (scene != null) return scene.anchor
+        } else {
+            GlobalMenuChatTitleAnchor.invalidate()
+        }
         val cached = overlayAnchor?.get()
         if (cached != null && cached.rootView === host.rootView && cached.isAttachedToWindow && cached.isShown) return cached
         val found = findViewByDesc(host, "更多功能按钮") ?: findViewByDesc(host, "搜索")
