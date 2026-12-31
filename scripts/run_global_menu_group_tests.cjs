@@ -47,10 +47,12 @@ object GlobalMenuChatTitleAnchor {
  class Scene(val anchor:View?)
  var host:ViewGroup? = null
  var ready=false
- fun scene(h:ViewGroup,t:Long)=if(h===host) Scene(if(ready) View() else null) else null
+ fun scene(h:ViewGroup,t:Long,groupWindow:Boolean)=if(groupWindow && h===host) Scene(if(ready) View() else null) else null
  fun invalidate(){}
 }
+object HLog { fun i(msg:String) {} }
 object Menu {
+ const val TAG="menu"
  fun buildEntryView(a:Activity)=View(a)
  fun resolveOverlayAnchor(h:ViewGroup):View?=error("group borrowed home anchor")
  fun positionOverlayEntry(a:Activity,host:ViewGroup,entry:View){

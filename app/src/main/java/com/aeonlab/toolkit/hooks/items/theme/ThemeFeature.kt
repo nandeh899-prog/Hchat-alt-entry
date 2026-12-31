@@ -3587,7 +3587,45 @@ private class ThemeRuntime(private val context: FeatureContext) {
         return true
     }
 
-    private fun refreshEnteringDesktop(decor: ViewGroup) {
+    private val desktopRetryTokens = WeakHashMap<ViewGroup, Any>()
+
+    private fun desktopRetryAllowed(attempt: Int, open: Boolean, busy: Boolean): Boolean {
+        return open && busy && attempt in 0..2
+    }
+
+    private fun retryDesktopHosts(activity: Activity, decor: ViewGroup, token: Any,
+        pending: List<View>, attempt: Int) {
+        if (!desktopRetryAllowed(attempt, desktopRetryTokens[decor] === token, pending.isNotEmpty())) return
+        mainHandler.postDelayed({
+            runCatching {
+                if (desktopRetryTokens[decor] !== token || !canRefreshTheme(activity, decor) ||
+                    activity.window?.decorView !== decor || gateWrite702() || wallpaperHidden ||
+                    settingsLikeHidden710.get() || chatPausedDecors1088.contains(decor)) return@runCatching
+                val snapshot = ThemeSettings.snapshot(context.hostContext())
+                if (!snapshot.enabled || !snapshot.backgroundEnabled || snapshot.pagePaths().firstOrNull().isNullOrBlank()) return@runCatching
+                val open = desktopOpenStates.any { (panel, active) ->
+                    active && panel.rootView === decor && panel.isAttachedToWindow && panel.isShown &&
+                        panel.alpha > 0f && !insideIndependentSurface(panel) && !inChatTree1088(panel) &&
+                        panel.getGlobalVisibleRect(desktopViewport) && desktopViewport.height() * 5 >= minOf(panel.height, decor.height) * 3
+                }
+                if (!open) return@runCatching
+                val next = ArrayList<View>()
+                var count = 0
+                for (host in pending) {
+                    val drawable = homeImageDrawables[host] ?: continue
+                    if (host.rootView !== decor || !host.isShown || host.background !== drawable ||
+                        insideIndependentSurface(host) || inChatTree1088(host)) continue
+                    val drift = drawable.driftNow()
+                    if (drift > 2) next.add(host)
+                    else if (drift >= 0 && drawable.forceReRecord()) count++
+                }
+                HLog.i("$TAG 小程序展开复核: 轮次=$attempt 重录=$count 待稳定=${next.size}")
+                retryDesktopHosts(activity, decor, token, next, attempt + 1)
+            }.onFailure { HLog.e("$TAG 小程序展开复核失败", it) }
+        }, 80L)
+    }
+
+    private fun refreshEnteringDesktop(activity: Activity, decor: ViewGroup) {
         var entered = false
         for (panel in desktopOpenStates.keys) {
             if (panel.rootView !== decor || !panel.isAttachedToWindow) continue
@@ -3600,12 +3638,18 @@ private class ThemeRuntime(private val context: FeatureContext) {
             entered = true
         }
         if (!entered) return
+        val token = Any()
+        desktopRetryTokens[decor] = token
+        val pending = ArrayList<View>()
         var count = 0
         for ((host, drawable) in homeImageDrawables.entries.toList()) {
             if (host.rootView !== decor || !host.isShown || host.background !== drawable ||
                 insideIndependentSurface(host) || inChatTree1088(host)) continue
-            if (drawable.driftNow() in 0..2 && drawable.forceReRecord()) count++
+            val drift = drawable.driftNow()
+            if (drift > 2) pending.add(host)
+            else if (drift >= 0 && drawable.forceReRecord()) count++
         }
+        retryDesktopHosts(activity, decor, token, pending, 0)
         HLog.i("$TAG 小程序桌面进入视口: 稳定壁纸重录=$count")
     }
 
@@ -3642,7 +3686,7 @@ private class ThemeRuntime(private val context: FeatureContext) {
         }
         if (!paths.firstOrNull().isNullOrBlank()) {
             if (layoutChanged) clearDesktopPanels1092(decor)
-            refreshEnteringDesktop(decor)
+            refreshEnteringDesktop(activity, decor)
         }
     }
 
@@ -8484,6 +8528,7 @@ private class ThemeRuntime(private val context: FeatureContext) {
         }
         homeImageHosts.clear()
         homeImageDrawables.clear()
+        desktopRetryTokens.clear()
         desktopOpenStates.clear()
         originalVisibilities.forEach { (view, visibility) ->
             runCatching { view.visibility = visibility }

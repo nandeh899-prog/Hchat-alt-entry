@@ -348,6 +348,14 @@ internal object ConversationGlobalMenu {
     private class GroupChatEntry(val target: String, list: View?) {
         val listRef = list?.let { java.lang.ref.WeakReference(it) }
         var confirmed = false
+        private var lastReason = ""
+        private var remaining = 10
+        fun trace(reason: String) {
+            if (reason == lastReason || remaining <= 0) return
+            lastReason = reason
+            remaining--
+            runCatching { HLog.i("$TAG 分组圆A状态=$reason") }
+        }
     }
 
     private fun groupChatAnchor(host: ViewGroup, state: GroupChatEntry): View? {
@@ -359,14 +367,25 @@ internal object ConversationGlobalMenu {
                 !ConversationGroupRuntime.isVirtualTalker(current)
             val list = state.listRef?.get()
             if (other || list == null || !list.isAttachedToWindow || list.isShown) {
+                state.trace(when {
+                    other -> "other"
+                    list == null -> "list-missing"
+                    !list.isAttachedToWindow -> "list-detached"
+                    else -> "list-shown"
+                })
                 state.confirmed = false
                 return null
             }
             if (!state.confirmed) return null
         }
-        val scene = GlobalMenuChatTitleAnchor.scene(host, SystemClock.elapsedRealtime())
+        val scene = GlobalMenuChatTitleAnchor.scene(host, SystemClock.elapsedRealtime(), groupWindow = true)
         if (scene == null) state.confirmed = false
         if (matched && scene?.anchor != null) state.confirmed = true
+        state.trace(when {
+            scene == null -> "no-chat"
+            scene.anchor == null -> "no-title"
+            else -> "ready"
+        })
         return scene?.anchor
     }
 

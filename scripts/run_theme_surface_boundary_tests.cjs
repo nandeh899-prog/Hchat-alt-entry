@@ -91,6 +91,7 @@ val cleanedDesktops = ArrayList<View>()
 fun clearDesktopWallpaper1092(view: View) { cleanedDesktops.add(view) }
 val desktopOpenStates = java.util.WeakHashMap<View, Boolean>()
 ${method("desktopEntered")}
+${method("desktopRetryAllowed")}
 ${panels}
 val pageScrim = mutableMapOf<View, Boolean>()
 ${method('findPageAncestor')}
@@ -212,6 +213,10 @@ fun main() {
   clearDesktopPanels1092(visibleDesktop)
   expect(cleanedDesktops.single() === visibleDesktop)
   expect(desktopOpenStates.size == 2)
+  expect((0..5).count { desktopRetryAllowed(it,true,true) } == 3)
+  expect(!desktopRetryAllowed(0,false,true))
+  expect(!desktopRetryAllowed(0,true,false))
+  expect(!desktopRetryAllowed(3,true,true))
   expect(!desktopEntered(offscreenDesktop, 288, 2700))
   expect(desktopEntered(visibleDesktop, 1620, 2700))
   clearDesktopPanels1092(visibleDesktop)

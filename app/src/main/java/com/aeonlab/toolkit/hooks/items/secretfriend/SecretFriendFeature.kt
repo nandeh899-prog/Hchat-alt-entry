@@ -33,7 +33,7 @@ class SecretFriendFeature : BaseFeature() {
             .onSuccess { channels++ }
             .onFailure { logError("密友 SQL 通道安装失败", it) }
 
-        runCatching { SecretFriendNotify.install(classLoader) }
+        runCatching { SecretFriendNotify.install(classLoader, runCatching { context.hostContext().packageManager.getPackageInfo("com.tencent.mm", 0).versionCode }.getOrDefault(-1), push = false) }
             .onSuccess { channels++ }
             .onFailure { logError("密友通知抑制安装失败", it) }
 

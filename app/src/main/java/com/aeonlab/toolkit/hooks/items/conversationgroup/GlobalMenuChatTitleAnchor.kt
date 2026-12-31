@@ -65,7 +65,7 @@ internal object GlobalMenuChatTitleAnchor {
             kotlin.math.abs(title.bottom - bounds.top) <= (80 * host.resources.displayMetrics.density).toInt()
     }
 
-    fun scene(host: ViewGroup, now: Long): Scene? {
+    fun scene(host: ViewGroup, now: Long, groupWindow: Boolean = false): Scene? {
         val oldChat = chatRef?.get()
         val oldIcon = iconRef?.get()
         if (oldChat != null && visibleIn(oldChat, host) && oldIcon != null &&
@@ -89,7 +89,7 @@ internal object GlobalMenuChatTitleAnchor {
             return null
         }
         val chat = find(host)
-        val icon = if (chat == null) null else resolve(host)?.takeIf { aligns(chat, it, host) }
+        val icon = if (chat == null) null else resolve(host, if (groupWindow) chat else null)?.takeIf { aligns(chat, it, host) }
         chatRef = chat?.let { java.lang.ref.WeakReference(it) }
         iconRef = icon?.let { java.lang.ref.WeakReference(it) }
         missHost = if (icon == null) java.lang.ref.WeakReference(host) else null
@@ -97,7 +97,7 @@ internal object GlobalMenuChatTitleAnchor {
         return if (chat == null) null else Scene(icon)
     }
 
-    fun resolve(host: ViewGroup): View? {
+    fun resolve(host: ViewGroup, groupChat: View? = null): View? {
         if (!host.isAttachedToWindow || !host.isShown || host.width <= 0) return null
         val returns = ArrayList<View>()
         var budget = 2048
@@ -115,6 +115,20 @@ internal object GlobalMenuChatTitleAnchor {
             }
         }
         visit(host)
+        // The covered conversation list may retain a separate action bar.
+        // Only a unique visible return inside the active chat wins a tie.
+        if (budget >= 0 && groupChat != null && returns.size > 1) {
+            val visible = returns.filter { visibleIn(it, host) }
+            val own = visible.filter { back ->
+                var node: View? = back
+                while (node != null && node !== host && node !== groupChat) {
+                    node = node.parent as? View
+                }
+                node === groupChat
+            }
+            returns.clear()
+            returns.addAll(if (own.isNotEmpty()) own else visible)
+        }
         if (budget < 0 || returns.size != 1) return null
         val back = returns.single()
         val hostXY = IntArray(2).also(host::getLocationOnScreen)

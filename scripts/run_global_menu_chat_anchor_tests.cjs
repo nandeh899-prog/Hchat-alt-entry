@@ -149,6 +149,24 @@ fun main() {
   check(tree.resolve() === tree.icon)
   check(api.preferredPosition(tree.icon,74) == null)
  }
+ verify { tree ->
+  val api=GlobalMenuChatTitleAnchor
+  val chat=ChattingUILayout().apply {width=1240;height=2400;y=151}
+  tree.host.children.remove(tree.bar)
+  chat.add(tree.bar);tree.host.add(chat)
+  val other=View().apply {id=1;width=90;height=100;x=12;y=151}
+  tree.host.add(other)
+  check(tree.resolve() == null)
+  check(api.resolve(tree.host,chat) === tree.icon) { "GROUP_ACTIVE_RETURN" }
+  chat.add(View().apply {id=1;width=90;height=100;x=12;y=151})
+  check(api.resolve(tree.host,chat) == null) { "GROUP_AMBIGUOUS_RETURN" }
+ }
+ verify { tree ->
+  val chat=ChattingUILayout().apply {width=1240;height=2400;y=300}
+  tree.host.add(chat)
+  tree.host.add(View().apply {id=1;width=90;height=100;x=12;y=151})
+  check(GlobalMenuChatTitleAnchor.resolve(tree.host,chat) == null)
+ }
  println("Chat title anchor: " + checks + " production-helper model checks passed")
 }
 `);

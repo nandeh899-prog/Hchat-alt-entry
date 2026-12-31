@@ -11,12 +11,12 @@ import com.aeonlab.toolkit.hooks.core.HookRegistry
  * 消息通知抑制必须同时挂在 :push 进程；这里只安装这一个最小通道。
  */
 object SecretFriendPushEntry {
-    private const val TAG = "[Hchat:SecretFriendPush]"
+    private const val TAG = "[AeonLab:secret_friend:push]"
 
     @JvmStatic
     fun install(lpparam: XC_LoadPackage.LoadPackageParam) {
         val process = lpparam.processName ?: return
-        if (!process.contains(":push")) return
+        if (process != "com.tencent.mm:push") return
         val classLoader = lpparam.classLoader ?: return
         runCatching {
             val onCreate = KavaReflector.findMethodRecursive(Application::class.java, "onCreate")
@@ -28,7 +28,7 @@ object SecretFriendPushEntry {
                             val app = param.thisObject as? Application ?: return
                             runCatching {
                                 SecretFriendRuntime.init(app)
-                                SecretFriendNotify.install(classLoader)
+                                SecretFriendNotify.install(classLoader, runCatching { app.packageManager.getPackageInfo("com.tencent.mm", 0).versionCode }.getOrDefault(-1), push = true)
                             }.onFailure {
                                 SecretFriendLog.e("$TAG 通知抑制安装失败", it)
                             }

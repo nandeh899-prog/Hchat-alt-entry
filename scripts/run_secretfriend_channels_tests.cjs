@@ -7,7 +7,7 @@ const harness = fs.readFileSync(path.join(__dirname, 'run_global_menu_sidebar_te
 eval(harness.slice(harness.indexOf('const cache ='), harness.indexOf('const source =')).replaceAll('const ', 'var '));
 const dir = fs.mkdtempSync(path.join(os.tmpdir(),'sf-channels-'));
 const pkg = 'com.aeonlab.toolkit.hooks.items.secretfriend';
-const sources = ['SecretFriendDetailLikes','SecretFriendRowNotify','SecretFriendMoments','SecretFriendHostNames'].map(n =>
+const sources = ['SecretFriendNotify','SecretFriendDetailLikes','SecretFriendRowNotify','SecretFriendMoments','SecretFriendHostNames'].map(n =>
  path.join(root,'app/src/main/java',pkg.replaceAll('.','/'),n+'.kt'));
 function put(n,s) {
  const p = path.join(dir,n+'.kt'); fs.writeFileSync(p,s); sources.push(p);
@@ -33,6 +33,21 @@ put('Like',`package f64
 class ya5(val d:String)`);
 put('Detail',`package com.tencent.mm.plugin.sns.ui
 class SnsCommentDetailUI { fun p7(items:List<*>,refresh:Boolean)=items.isNotEmpty() }`);
+put('NotifyLogger',`package com.aeonlab.toolkit.utils
+object HLog { val entries=mutableListOf<String>(); fun i(s:String){entries.add(s)} }`);
+put('NotifyCommand',`package f64
+class x3`);
+put('NotifyHost',`package com.tencent.mm.booter.notification
+class q {
+ companion object {
+  @JvmStatic fun d(owner:q,id:String,body:String,type:Int,flags:Int,revoke:Boolean) {}
+  @JvmStatic fun d(owner:q,id:String,body:String,type:Int,flags:Int) {}
+ }
+}
+class w {
+ fun g(mid:Long,id:String,nick:String,body:String,avatar:String,data:Map<String,String>,cmd:f64.x3) {}
+ fun g(mid:Long,id:String,nick:String,body:String,avatar:String,data:Map<String,String>,cmd:String) {}
+}`);
 put('Base',`package z74
 open class y0 { fun b(e:Int,s:y0,t:Any) {} }
 class Other:y0()`);
@@ -60,14 +75,14 @@ object SecretFriendLog {
 object SecretFriendKeys { const val SF_DEBUG_SQL="debug" }
 object SecretFriendPrefs { fun getBool(k:String,b:Boolean)=b }
 object SecretFriendState {
- enum class Surface { CONVERSATIONS,MOMENTS }
+ enum class Surface { CONVERSATIONS,MOMENTS,NOTIFY }
  var shown=false
  var enabled=true
  var surface=true
  fun masterOn()=enabled
  fun isTemporarilyShown()=shown
  fun active()=enabled && !shown
- fun surfaceOn(s:Surface)=surface
+ fun surfaceOn(s:Surface)=enabled && surface
  fun hidden()=setOf("hidden")
  fun isHiddenNow(t:String)=active() && t in hidden()
 }
@@ -143,6 +158,32 @@ fun main() {
   enabled=true; surface=false; check(!blocked() && filter(input)===input)
   surface=true; check(blocked() && filter(input)==listOf(normal,null,other,blank))
  }
+ check(runCatching { SecretFriendNotify.install(cl,9999,false) }.isFailure)
+ for(push in listOf(false,true)) {
+  val status=SecretFriendNotify.install(cl,2600,push)
+  check(status.contains("normal=true light=true"))
+  for(name in listOf("d","g")) {
+   val cb=hooks.entries.single { it.key.name==name && it.key.declaringClass.name.startsWith("com.tencent.mm.booter.notification.") }.value
+   fun muted(id:String?,body:String):Boolean {
+    val args=if(name=="d") arrayOf<Any?>(com.tencent.mm.booter.notification.q(),id,body,1,0,false) else arrayOf<Any?>(1L,id,"hidden",body,"avatar",emptyMap<String,String>(),f64.x3())
+    val param=MethodHookParam(args,true)
+    cb.beforeHookedMethod(param)
+    return param.result == null
+   }
+   check(muted("hidden","sample"))
+   check(!muted("normal","hidden"))
+   check(!muted("room@chatroom","hidden"))
+   check(!muted(null,"hidden"))
+   with(SecretFriendState) {
+    shown=true;check(!muted("hidden","sample"));shown=false
+    enabled=false;check(!muted("hidden","sample"));enabled=true
+    surface=false;check(!muted("hidden","sample"));surface=true
+    check(muted("hidden","sample"))
+   }
+  }
+ }
+ check(com.aeonlab.toolkit.utils.HLog.entries.none { it.contains("hidden") || it.contains("sample") })
+ println("PASS notification routes: main, push, exact identity, bypass, restore, missing routes, log privacy")
  println("PASS: ambiguous candidates rejected, 8.0.49 channels, row scope, timeline scope, temporary show, disable and restore")
 }`);
 function run(args) {
