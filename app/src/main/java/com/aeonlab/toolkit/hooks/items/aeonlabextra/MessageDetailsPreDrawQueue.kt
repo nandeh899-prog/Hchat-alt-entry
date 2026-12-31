@@ -13,11 +13,14 @@ internal class MessageDetailsPreDrawQueue {
         val listener: ViewTreeObserver.OnPreDrawListener
     ) : View.OnAttachStateChangeListener {
         var active = true
+        var detached = false
 
         override fun onViewAttachedToWindow(view: View) {
             if (!active) return
             val current = view.viewTreeObserver
-            if (observer !== current) {
+            // Detach removed the listener even if recycling returns to the same window.
+            if (detached || observer !== current) {
+                detached = false
                 if (observer.isAlive) observer.removeOnPreDrawListener(listener)
                 // Attachment may already have migrated this listener to the window.
                 current.removeOnPreDrawListener(listener)
@@ -27,6 +30,7 @@ internal class MessageDetailsPreDrawQueue {
         }
 
         override fun onViewDetachedFromWindow(view: View) {
+            detached = true
             if (observer.isAlive) observer.removeOnPreDrawListener(listener)
             val current = view.viewTreeObserver
             if (current !== observer && current.isAlive) current.removeOnPreDrawListener(listener)
@@ -42,6 +46,7 @@ internal class MessageDetailsPreDrawQueue {
         lateinit var entry: Pending
         val listener = ViewTreeObserver.OnPreDrawListener {
             // Removal cannot retract a callback already in a dispatch snapshot.
+            if (entry.detached) return@OnPreDrawListener true
             val current = pending[key]?.get() === entry
             if (current) pending.remove(key)
             removeListener(entry)

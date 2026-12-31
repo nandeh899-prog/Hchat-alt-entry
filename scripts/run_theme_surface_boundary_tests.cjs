@@ -89,6 +89,8 @@ class HomeSidebarPanel: ViewGroup()
 class AppBrandDesktopContainerView: ViewGroup()
 val cleanedDesktops = ArrayList<View>()
 fun clearDesktopWallpaper1092(view: View) { cleanedDesktops.add(view) }
+val desktopOpenStates = java.util.WeakHashMap<View, Boolean>()
+${method("desktopEntered")}
 ${panels}
 val pageScrim = mutableMapOf<View, Boolean>()
 ${method('findPageAncestor')}
@@ -209,6 +211,16 @@ fun main() {
   cleanedDesktops.clear()
   clearDesktopPanels1092(visibleDesktop)
   expect(cleanedDesktops.single() === visibleDesktop)
+  expect(desktopOpenStates.size == 2)
+  expect(!desktopEntered(offscreenDesktop, 288, 2700))
+  expect(desktopEntered(visibleDesktop, 1620, 2700))
+  clearDesktopPanels1092(visibleDesktop)
+  expect(!desktopEntered(visibleDesktop, 2700, 2700))
+  expect(!desktopEntered(visibleDesktop, 1400, 2700))
+  expect(!desktopEntered(visibleDesktop, 1800, 2700))
+  expect(!desktopEntered(visibleDesktop, 0, 2700))
+  expect(desktopEntered(visibleDesktop, 2700, 2700))
+  expect(desktopEntered(offscreenDesktop, 2700, 2700))
   val homePage = ViewGroup()
   pageScrim[homePage] = true
   val reusedList = View()

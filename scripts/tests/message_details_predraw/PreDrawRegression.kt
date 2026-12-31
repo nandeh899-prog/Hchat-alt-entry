@@ -17,6 +17,25 @@ private fun attach(view: View): ViewTreeObserver {
 }
 
 fun main() {
+    checkCase("same window restores pending avatar positioning exactly once") {
+        val queue = MessageDetailsPreDrawQueue()
+        val parent = View()
+        val label = View()
+        var calls = 0
+        val window = attach(parent)
+        check(queue.schedule(label, parent) { calls++ })
+        val stale = window.snapshot()
+        parent.detached()
+        window.dispatch(stale)
+        check(calls == 0 && window.listenerCount == 0)
+        parent.viewTreeObserver.mergeInto(window)
+        parent.viewTreeObserver = window
+        parent.attached()
+        check(window.listenerCount == 1) { "SAME_WINDOW_POSITION_LOST" }
+        window.dispatch()
+        window.dispatch()
+        check(calls == 1 && parent.attachListenerCount == 0 && window.listenerCount == 0)
+    }
     checkCase("cached row reattachment revalidates once without rebinding") {
         val queue = MessageDetailsAttachQueue()
         val view = View()

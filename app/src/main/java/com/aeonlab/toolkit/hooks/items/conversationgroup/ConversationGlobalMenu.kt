@@ -344,6 +344,51 @@ internal object ConversationGlobalMenu {
     // ------------------------------------------------------------------ 入口挂载
 
     /** 是不是微信首页那个 Activity（`LauncherUI`，四 Tab 共用容器）。 */
+    // 分组窗口独立持有入口；不改首页 guard、菜单引用或回调所属 Activity。
+    private class GroupChatEntry(var target: String)
+
+    private fun groupChatAnchor(host: ViewGroup, expected: String): View? {
+        val page = WeChatApis.chatPage() ?: return null
+        if (!page.isInChatPage() || expected.isBlank() ||
+            ConversationGroupRuntime.isVirtualTalker(expected) ||
+            page.currentTalker()?.trim() != expected) return null
+        return GlobalMenuChatTitleAnchor.scene(host, SystemClock.elapsedRealtime())?.anchor
+    }
+
+    fun ensureGroupChatEntry(activity: Activity, talker: String) {
+        if (activity.isFinishing || activity.isDestroyed || talker.isBlank() ||
+            ConversationGroupRuntime.isVirtualTalker(talker)) return
+        val host = activity.window?.decorView as? ViewGroup ?: return
+        for (i in 0 until host.childCount) {
+            val child = host.getChildAt(i)
+            val state = child.tag as? GroupChatEntry ?: continue
+            if (child.context !== activity) return
+            state.target = talker
+            child.visibility = View.INVISIBLE
+            host.invalidate()
+            return
+        }
+        val entry = buildEntryView(activity)
+        entry.tag = GroupChatEntry(talker)
+        entry.visibility = View.INVISIBLE
+        host.addView(entry, ViewGroup.LayoutParams(1, 1))
+        val observer = host.viewTreeObserver
+        observer.addOnGlobalLayoutListener {
+            if (host.hasWindowFocus()) GlobalMenuChatTitleAnchor.invalidate()
+        }
+        observer.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (activity.isFinishing || activity.isDestroyed || !host.hasWindowFocus() ||
+                    activity.window?.decorView !== host || entry.parent !== host) {
+                    entry.visibility = View.INVISIBLE
+                    return true
+                }
+                positionOverlayEntry(activity, host, entry)
+                return true
+            }
+        })
+    }
+
     private fun isLauncherActivity(activity: Activity): Boolean =
         activity.javaClass.name.endsWith(".ui.LauncherUI")
 
@@ -658,7 +703,8 @@ internal object ConversationGlobalMenu {
             if (entry.visibility != View.INVISIBLE) entry.visibility = View.INVISIBLE
             return
         }
-        val anchor = resolveOverlayAnchor(host)
+        val group = entry.tag as? GroupChatEntry
+        val anchor = if (group == null) resolveOverlayAnchor(host) else groupChatAnchor(host, group.target)
         if (anchor == null) {
             if (entry.visibility != View.INVISIBLE) entry.visibility = View.INVISIBLE
             return

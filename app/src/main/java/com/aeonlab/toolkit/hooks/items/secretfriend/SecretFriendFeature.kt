@@ -50,15 +50,24 @@ class SecretFriendFeature : BaseFeature() {
             .onFailure { logError("密友三击手势安装失败", it) }
 
         runCatching { SecretFriendRowNotify.install(classLoader) }
-            .onSuccess { channels++ }
+            .onSuccess {
+                channels++
+                runCatching { com.aeonlab.toolkit.utils.HLog.i("[AeonLab:secret_friend] 密友逐行通知抑制安装成功") }
+            }
             .onFailure { logError("密友逐行通知抑制安装失败", it) }
 
         runCatching { SecretFriendContacts.install(classLoader) }
-            .onSuccess { channels++ }
+            .onSuccess {
+                channels++
+                runCatching { com.aeonlab.toolkit.utils.HLog.i("[AeonLab:secret_friend] 密友通讯录列表过滤安装成功") }
+            }
             .onFailure { logError("密友通讯录列表过滤安装失败", it) }
 
         runCatching { SecretFriendMoments.install(classLoader) }
-            .onSuccess { channels++ }
+            .onSuccess {
+                channels++
+                runCatching { com.aeonlab.toolkit.utils.HLog.i("[AeonLab:secret_friend] 密友朋友圈时间线过滤安装成功") }
+            }
             .onFailure { logError("密友朋友圈时间线过滤安装失败", it) }
 
         if (channels == 0) {

@@ -51,6 +51,7 @@ def main():
             "run_message_details_avatar_frame_tests.cjs",
             "run_message_details_avatar_observer_tests.cjs",
             "run_global_menu_chat_anchor_tests.cjs",
+            "run_global_menu_group_tests.cjs",
 
         ]
     ]

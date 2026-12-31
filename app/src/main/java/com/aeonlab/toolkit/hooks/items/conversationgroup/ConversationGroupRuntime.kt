@@ -758,9 +758,12 @@ object ConversationGroupRuntime {
                         // 打开子会话前先把页面打开时被隐藏的聊天层恢复出来，否则微信把聊天页
                         // 渲染进同一层 ChattingUILayout 也是不可见的（“点不进去”）。
                         showChattingLayer(activity)
-                        if (!openNativeGroupConversation(fragment, talker) &&
-                            WeChatApis.conversations()?.openChat(talker) != true
-                        ) {
+                        if (openNativeGroupConversation(fragment, talker)) {
+                            if (activity.javaClass.name == NATIVE_GROUP_ACTIVITY && !isVirtualTalker(talker)) {
+                                runCatching { ConversationGlobalMenu.ensureGroupChatEntry(activity, talker) }
+                                    .onFailure { HLog.e("$TAG 分组聊天入口挂载失败", it) }
+                            }
+                        } else if (WeChatApis.conversations()?.openChat(talker) != true) {
                             if (protectedHere) realChatActivities.remove(activity)
                             HLog.e("$TAG 打开分组内会话失败: talker=$talker")
                         }

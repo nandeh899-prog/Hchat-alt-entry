@@ -3573,10 +3573,47 @@ private class ThemeRuntime(private val context: FeatureContext) {
         walk(panel)
     }
 
+    // 仅在原布局扫描时登记实例。属性动画不一定触发布局，用可见高度滞回避免反复刷新。
+    private val desktopOpenStates = WeakHashMap<View, Boolean>()
+    private val desktopViewport = android.graphics.Rect()
+
+    private fun desktopEntered(panel: View, visibleHeight: Int, fullHeight: Int): Boolean {
+        if (fullHeight <= 0 || visibleHeight <= fullHeight / 4) {
+            desktopOpenStates[panel] = false
+            return false
+        }
+        if (desktopOpenStates[panel] == true || visibleHeight * 5 < fullHeight * 3) return false
+        desktopOpenStates[panel] = true
+        return true
+    }
+
+    private fun refreshEnteringDesktop(decor: ViewGroup) {
+        var entered = false
+        for (panel in desktopOpenStates.keys) {
+            if (panel.rootView !== decor || !panel.isAttachedToWindow) continue
+            val visible = if (panel.isShown && panel.alpha > 0f && panel.getGlobalVisibleRect(desktopViewport))
+                desktopViewport.height() else 0
+            if (!desktopEntered(panel, visible, minOf(panel.height, decor.height))) continue
+            if (insideIndependentSurface(panel) || inChatTree1088(panel)) continue
+            clearDesktopWallpaper1092(panel)
+            panel.invalidate()
+            entered = true
+        }
+        if (!entered) return
+        var count = 0
+        for ((host, drawable) in homeImageDrawables.entries.toList()) {
+            if (host.rootView !== decor || !host.isShown || host.background !== drawable ||
+                insideIndependentSurface(host) || inChatTree1088(host)) continue
+            if (drawable.driftNow() in 0..2 && drawable.forceReRecord()) count++
+        }
+        HLog.i("$TAG 小程序桌面进入视口: 稳定壁纸重录=$count")
+    }
+
     /** 同一窗口可能保留多个桌面实例；不能让首个屏外实例遮蔽后续实例。 */
     private fun clearDesktopPanels1092(root: View) {
         if (insideIndependentSurface(root)) return
         if (root.javaClass.simpleName == "AppBrandDesktopContainerView") {
+            if (!desktopOpenStates.containsKey(root)) desktopOpenStates[root] = false
             clearDesktopWallpaper1092(root)
             return
         }
@@ -3603,8 +3640,9 @@ private class ThemeRuntime(private val context: FeatureContext) {
             if (page.x + page.width <= left || page.x >= right) continue
             prepPageNow(activity, page, index, "可见页绘制前", beforeDraw = true, contentChanged = layoutChanged)
         }
-        if (layoutChanged && !paths.firstOrNull().isNullOrBlank()) {
-            clearDesktopPanels1092(decor)
+        if (!paths.firstOrNull().isNullOrBlank()) {
+            if (layoutChanged) clearDesktopPanels1092(decor)
+            refreshEnteringDesktop(decor)
         }
     }
 
@@ -8446,6 +8484,7 @@ private class ThemeRuntime(private val context: FeatureContext) {
         }
         homeImageHosts.clear()
         homeImageDrawables.clear()
+        desktopOpenStates.clear()
         originalVisibilities.forEach { (view, visibility) ->
             runCatching { view.visibility = visibility }
         }
