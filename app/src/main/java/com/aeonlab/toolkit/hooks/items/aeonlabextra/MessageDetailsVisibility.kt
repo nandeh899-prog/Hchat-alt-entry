@@ -2,6 +2,13 @@ package com.aeonlab.toolkit.hooks.items.aeonlabextra
 
 /** Only controls Hchat's extra label; native message rows and time separators remain intact. */
 internal object MessageDetailsVisibility {
+    fun excludedAccount(talker: String, official: Set<String> = emptySet()): Boolean {
+        val id = talker.trim()
+        if (id.endsWith("@chatroom") || id.endsWith("@im.chatroom")) return false
+        return (id.isNotEmpty() && id in official) || id.startsWith("gh_") || id.endsWith("@app") ||
+            id == "newsapp" || id == "officialaccounts" || id == "service_officialaccounts"
+    }
+
     fun shouldShow(type: Int): Boolean = when (type) {
         // Native system-message predicates, verified across WeChat 8.0.49–8.0.77.
         10000, 10002, 570425393, 64, 603979825,

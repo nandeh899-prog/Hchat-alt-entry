@@ -11,7 +11,7 @@ const runtime = fs.readFileSync(path.join(base,'ConversationGroupRuntime.kt'),'u
 const start = source.indexOf('    private class GroupChatEntry');
 const end = source.indexOf('    private fun isLauncherActivity',start);
 const routing = source.match(/        val group = entry.tag as\? GroupChatEntry\n        val anchor = .*/);
-if(start < 0 || end < 0 || !routing || !runtime.includes('ConversationGlobalMenu.ensureGroupChatEntry(activity, talker)')) throw Error('missing group entry path');
+if(start < 0 || end < 0 || !routing || !runtime.includes('ConversationGlobalMenu.ensureGroupChatEntry(activity, talker, adapter)')) throw Error('missing group entry path');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(),'group-menu-'));
 const fixture = path.join(dir,'Group.kt');
 fs.writeFileSync(fixture,`
@@ -19,7 +19,7 @@ class Activity { var isFinishing=false; var isDestroyed=false; val window=Window
 class Window { var decorView:View?=ViewGroup() }
 open class View(val context:Activity? = null) {
  companion object { const val INVISIBLE=4 }
- var visibility=0; var tag:Any? = null; var parent:ViewGroup? = null
+ var isAttachedToWindow=true; var isShown=false; var visibility=0; var tag:Any? = null; var parent:ViewGroup? = null
 }
 class ViewTreeObserver {
  interface OnPreDrawListener { fun onPreDraw():Boolean }
@@ -63,7 +63,7 @@ ${source.slice(start,end)}
 fun main(){
  val a=Activity();val h=a.window.decorView as ViewGroup
  Menu.ensureGroupChatEntry(a,"virtual1");check(h.childCount==0)
- Menu.ensureGroupChatEntry(a,"friend")
+ val list=View(a)\n Menu.ensureGroupChatEntry(a,"friend",list)
  val v=h.children.single()
  fun expect(show:Boolean){h.viewTreeObserver.draw();check((v.visibility==0)==show)}
  expect(false)
@@ -71,6 +71,12 @@ fun main(){
  GlobalMenuChatTitleAnchor.host=h;expect(false)
  p.active=true;expect(false)
  GlobalMenuChatTitleAnchor.ready=true;expect(true)
+ p.active=false;p.id=null;repeat(120){expect(true)}
+ p.id="virtual1";expect(true)
+ list.isShown=true;expect(false);list.isShown=false;expect(false)
+ p.active=true;p.id="friend";expect(true)
+ p.id="unrelated";expect(false)
+ p.id="friend";expect(true)
  Menu.ensureGroupChatEntry(a,"other");expect(false)
  check(h.childCount==1 && h.viewTreeObserver.guards.size==1)
  p.id="other";expect(true)

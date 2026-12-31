@@ -137,6 +137,18 @@ fun main() {
   val detachedBar=api.scene(tree.host, 106L)
   check(detachedBar != null && detachedBar.anchor == null)
  }
+ verify { tree ->
+  val api=GlobalMenuChatTitleAnchor
+  api.rememberHome(tree.host,850,188,74)
+  check(tree.resolve() === tree.icon)
+  check(api.preferredPosition(tree.icon,74)==(850 to 188))
+  tree.title.width=620
+  check(tree.resolve() === tree.icon)
+  check(api.preferredPosition(tree.icon,74) == null)
+  tree.title.width=500;tree.host.width=1260
+  check(tree.resolve() === tree.icon)
+  check(api.preferredPosition(tree.icon,74) == null)
+ }
  println("Chat title anchor: " + checks + " production-helper model checks passed")
 }
 `);

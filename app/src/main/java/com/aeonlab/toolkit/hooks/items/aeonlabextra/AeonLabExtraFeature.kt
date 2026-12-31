@@ -379,6 +379,8 @@ private class AeonLabExtraHooker(
     }
 
     fun destroy() {
+        officialClosed = true
+        officialIds = emptySet()
         forwardedRecordTypes.destroy()
         prefs.unregisterOnSharedPreferenceChangeListener(messageDetailsPrefsListener)
         hideAvatarPrefs.unregisterOnSharedPreferenceChangeListener(hideAvatarPrefsListener)
@@ -551,7 +553,48 @@ private class AeonLabExtraHooker(
         return hooked
     }
 
+    private val officialLoading = java.util.concurrent.atomic.AtomicBoolean()
+    @Volatile private var officialClosed = false
+    @Volatile private var officialRefreshAt = 0L
+    @Volatile private var officialIds: Set<String> = emptySet()
+
+    private fun refreshOfficialIds() {
+        if (officialClosed || !messageDetailsConfig.enabled ||
+            android.os.SystemClock.elapsedRealtime() < officialRefreshAt ||
+            !officialLoading.compareAndSet(false, true)) return
+        officialRefreshAt = android.os.SystemClock.elapsedRealtime() + 30000L
+        runCatching {
+            android.os.AsyncTask.THREAD_POOL_EXECUTOR.execute {
+                try {
+                    if (officialClosed) return@execute
+                    val contacts = WeChatApis.contacts() ?: return@execute
+                    val ids = contacts.getPickerOfficialAccounts().mapNotNullTo(hashSetOf()) {
+                        it.wxId.trim().takeIf(String::isNotEmpty)
+                    }
+                    if (officialClosed) return@execute
+                    if (ids.isNotEmpty()) officialRefreshAt = android.os.SystemClock.elapsedRealtime() + 300000L
+                    if (ids == officialIds) return@execute
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        if (officialClosed) return@post
+                        officialIds = ids
+                        val bindings = synchronized(messageDetailsBindings) { messageDetailsBindings.values.toList() }
+                        bindings.forEach { binding ->
+                            if (MessageDetailsVisibility.excludedAccount(binding.details.talker, ids)) {
+                                binding.root?.let(::clearExcludedMessageDetails)
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                    logger("消息时间公众号分类刷新失败", e)
+                } finally {
+                    officialLoading.set(false)
+                }
+            }
+        }.onFailure { officialLoading.set(false) }
+    }
+
     fun installMessageDetails(): Boolean {
+        refreshOfficialIds()
         val itemBind = locateMessageViewBindMethod()
         val adapterBinds = locateChattingAdapterBindMethods()
         val adapterClass = locateChattingDataAdapterClass()
@@ -1141,6 +1184,12 @@ private class AeonLabExtraHooker(
             return true
         }
         val details = messageDetails(nativeMessage, knownType = messageType)
+        // Do not change native time listeners on excluded rows.
+        refreshOfficialIds()
+        if (MessageDetailsVisibility.excludedAccount(details.talker, officialIds)) {
+            clearExcludedMessageDetails(root)
+            return true
+        }
         val viewTag = holderRoot.tag?.takeIf { isMessageDetailsHolder(it, root) }
             ?: capturedHolder?.takeIf { isMessageDetailsHolder(it, root) }
             ?: holder
@@ -1228,7 +1277,9 @@ private class AeonLabExtraHooker(
         nativeMessage: Any? = null
     ): Boolean {
         // Preference refreshes and deferred layout/attachment callbacks use this entry too.
-        if (!MessageDetailsVisibility.shouldShow(details.type)) {
+        refreshOfficialIds()
+        if (!MessageDetailsVisibility.shouldShow(details.type) ||
+            MessageDetailsVisibility.excludedAccount(details.talker, officialIds)) {
             clearExcludedMessageDetails(root)
             return true
         }
@@ -2543,11 +2594,8 @@ private class AeonLabExtraHooker(
         } else {
             ""
         }
-        val talker = if (includeContent || "talker" in tokens) {
-            readMessageString(message, "getTalker", "field_talker", "talker")
-        } else {
-            ""
-        }
+        // Account scope applies even when the label template contains only time.
+        val talker = readMessageString(message, "getTalker", "field_talker", "talker")
         val msgSource = if (needsAtUsers) {
             readMessageString(message, "getMsgSource", "field_msgSource", "msgSource")
                 .ifBlank { readMessageSourceFromLvBuffer(message) }

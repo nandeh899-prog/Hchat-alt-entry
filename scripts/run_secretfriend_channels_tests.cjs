@@ -7,7 +7,7 @@ const harness = fs.readFileSync(path.join(__dirname, 'run_global_menu_sidebar_te
 eval(harness.slice(harness.indexOf('const cache ='), harness.indexOf('const source =')).replaceAll('const ', 'var '));
 const dir = fs.mkdtempSync(path.join(os.tmpdir(),'sf-channels-'));
 const pkg = 'com.aeonlab.toolkit.hooks.items.secretfriend';
-const sources = ['SecretFriendRowNotify','SecretFriendMoments','SecretFriendHostNames'].map(n =>
+const sources = ['SecretFriendDetailLikes','SecretFriendRowNotify','SecretFriendMoments','SecretFriendHostNames'].map(n =>
  path.join(root,'app/src/main/java',pkg.replaceAll('.','/'),n+'.kt'));
 function put(n,s) {
  const p = path.join(dir,n+'.kt'); fs.writeFileSync(p,s); sources.push(p);
@@ -21,6 +21,7 @@ open class XC_MethodHook {
 put('Reflect',`package com.aeonlab.toolkit.utils
 import java.lang.reflect.*
 object KavaReflector {
+ fun readField(f:Field,r:Any?)=f.get(r)
  fun declaredMethods(c:Class<*>)=c.declaredMethods.toList()
  fun declaredFields(c:Class<*>)=c.declaredFields.toList()
  fun isStatic(m:Member)=Modifier.isStatic(m.modifiers)
@@ -28,6 +29,10 @@ object KavaReflector {
  fun findMethodRecursive(c:Class<*>,n:String):Method?=c.methods.firstOrNull{it.name==n && it.parameterCount==0}
  fun invoke(m:Method?,r:Any?)=m?.invoke(r)
 }`);
+put('Like',`package f64
+class ya5(val d:String)`);
+put('Detail',`package com.tencent.mm.plugin.sns.ui
+class SnsCommentDetailUI { fun p7(items:List<*>,refresh:Boolean)=items.isNotEmpty() }`);
 put('Base',`package z74
 open class y0 { fun b(e:Int,s:y0,t:Any) {} }
 class Other:y0()`);
@@ -88,6 +93,24 @@ fun main() {
  SecretFriendMoments.install(cl)
  val hooks=SecretFriendHooks.callbacks
  check(hooks.size==2)
+ SecretFriendDetailLikes.install(cl)
+ val detail=hooks.entries.single{it.key.name=="p7"}.value
+ val a=f64.ya5("hidden");val b=f64.ya5("other")
+ val original=listOf(a,b,a,"unknown")
+ fun render(src:List<*>):Any? {
+  val args=arrayOf<Any?>(src,true)
+  detail.beforeHookedMethod(MethodHookParam(args,null))
+  check(args[1]==true)
+  return args[0]
+ }
+ check(render(original)==listOf(b,"unknown") && original.size==4)
+ check(render(listOf(a))==emptyList<Any>())
+ val clean=listOf(b);check(render(clean)===clean)
+ SecretFriendState.shown=true;check(render(original)===original);SecretFriendState.shown=false
+ SecretFriendState.surface=false;check(render(original)===original);SecretFriendState.surface=true
+ SecretFriendState.enabled=false;check(render(original)===original);SecretFriendState.enabled=true
+ check(render(original)==listOf(b,"unknown"))
+ println("PASS detail likes: mixed, all hidden, identity, bypass, restore")
  val row=hooks.entries.single{it.key.declaringClass==z74.y0::class.java && it.key.name=="b"}.value
  val sns=hooks.entries.single{it.key.name=="d"}.value
  val storage=com.tencent.mm.storage.v4()

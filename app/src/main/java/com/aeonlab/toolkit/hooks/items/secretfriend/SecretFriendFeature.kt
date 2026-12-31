@@ -70,6 +70,16 @@ class SecretFriendFeature : BaseFeature() {
             }
             .onFailure { logError("密友朋友圈时间线过滤安装失败", it) }
 
+        @Suppress("DEPRECATION")
+        val version = runCatching { context.hostContext().packageManager.getPackageInfo(packageName, 0) }.getOrNull()
+        if (version?.versionName == "8.0.49" && version.versionCode == 2600) {
+            runCatching { SecretFriendDetailLikes.install(classLoader) }
+                .onSuccess {
+                    channels++
+                    runCatching { com.aeonlab.toolkit.utils.HLog.i("[AeonLab:secret_friend] 密友详情点赞过滤安装成功") }
+                }
+                .onFailure { logError("密友详情点赞过滤安装失败", it) }
+        }
         if (channels == 0) {
             logError("密友功能所有通道都未安装", null)
         }

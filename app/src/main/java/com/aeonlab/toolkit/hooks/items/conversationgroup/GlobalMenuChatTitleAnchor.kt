@@ -18,7 +18,27 @@ internal object GlobalMenuChatTitleAnchor {
     private var lastMiss = -1L
     private var missHost: java.lang.ref.WeakReference<ViewGroup>? = null
 
+    private data class HomeSlot(val width: Int, val density: Float, val cx: Int, val cy: Int)
+    private var home: HomeSlot? = null
+    private var positioned: java.lang.ref.WeakReference<View>? = null
+    private var touchSize = 0
+    private var preferred: Pair<Int, Int>? = null
+
+    fun rememberHome(host: ViewGroup, x: Int, y: Int, size: Int) {
+        if (host.width <= 0 || x < host.width / 2 || x + size > host.width || y < 0) return
+        val next = HomeSlot(host.width, host.resources.displayMetrics.density, x + size / 2, y + size / 2)
+        if (next != home) {
+            home = next
+            invalidate()
+        }
+    }
+
+    fun preferredPosition(icon: View, size: Int): Pair<Int, Int>? =
+        if (positioned?.get() === icon && touchSize == size) preferred else null
+
     fun invalidate() {
+        positioned = null
+        preferred = null
         chatRef = null
         iconRef = null
         missHost = null
@@ -142,11 +162,26 @@ internal object GlobalMenuChatTitleAnchor {
                 if (left < backXY[0] + back.width || left < xy[0] ||
                     left + size > xy[0] + group.width ||
                     top < xy[1] || top + size > xy[1] + group.height) return null
-                for (text in texts) {
-                    val textXY = IntArray(2).also(text::getLocationOnScreen)
-                    if (textXY[0] < left + size && textXY[0] + text.width > left &&
-                        textXY[1] < top + size && textXY[1] + text.height > top) return null
+                fun clear(x: Int, y: Int): Boolean = texts.none { text ->
+                    val pos = IntArray(2).also(text::getLocationOnScreen)
+                    pos[0] < x + size && pos[0] + text.width > x &&
+                        pos[1] < y + size && pos[1] + text.height > y
                 }
+                positioned = null
+                preferred = null
+                val slot = home
+                if (slot != null && slot.width == host.width && slot.density == density) {
+                    val x = hostXY[0] + slot.cx - size / 2
+                    val y = hostXY[1] + slot.cy - size / 2
+                    if (x >= maxOf(xy[0], backXY[0] + back.width) && x + size <= at[0] &&
+                        y >= xy[1] && y + size <= xy[1] + group.height && clear(x, y)) {
+                        positioned = java.lang.ref.WeakReference(anchor)
+                        touchSize = size
+                        preferred = (x - hostXY[0]) to (y - hostXY[1])
+                        return anchor
+                    }
+                }
+                if (!clear(left, top)) return null
                 return anchor
             }
             bar = group.parent as? ViewGroup

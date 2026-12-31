@@ -760,7 +760,7 @@ object ConversationGroupRuntime {
                         showChattingLayer(activity)
                         if (openNativeGroupConversation(fragment, talker)) {
                             if (activity.javaClass.name == NATIVE_GROUP_ACTIVITY && !isVirtualTalker(talker)) {
-                                runCatching { ConversationGlobalMenu.ensureGroupChatEntry(activity, talker) }
+                                runCatching { ConversationGlobalMenu.ensureGroupChatEntry(activity, talker, adapter) }
                                     .onFailure { HLog.e("$TAG 分组聊天入口挂载失败", it) }
                             }
                         } else if (WeChatApis.conversations()?.openChat(talker) != true) {

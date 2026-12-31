@@ -345,31 +345,46 @@ internal object ConversationGlobalMenu {
 
     /** 是不是微信首页那个 Activity（`LauncherUI`，四 Tab 共用容器）。 */
     // 分组窗口独立持有入口；不改首页 guard、菜单引用或回调所属 Activity。
-    private class GroupChatEntry(var target: String)
-
-    private fun groupChatAnchor(host: ViewGroup, expected: String): View? {
-        val page = WeChatApis.chatPage() ?: return null
-        if (!page.isInChatPage() || expected.isBlank() ||
-            ConversationGroupRuntime.isVirtualTalker(expected) ||
-            page.currentTalker()?.trim() != expected) return null
-        return GlobalMenuChatTitleAnchor.scene(host, SystemClock.elapsedRealtime())?.anchor
+    private class GroupChatEntry(val target: String, list: View?) {
+        val listRef = list?.let { java.lang.ref.WeakReference(it) }
+        var confirmed = false
     }
 
-    fun ensureGroupChatEntry(activity: Activity, talker: String) {
+    private fun groupChatAnchor(host: ViewGroup, state: GroupChatEntry): View? {
+        val page = WeChatApis.chatPage()
+        val current = page?.currentTalker()?.trim().orEmpty()
+        val matched = page?.isInChatPage() == true && current == state.target
+        if (!matched) {
+            val other = current.isNotEmpty() && current != state.target &&
+                !ConversationGroupRuntime.isVirtualTalker(current)
+            val list = state.listRef?.get()
+            if (other || list == null || !list.isAttachedToWindow || list.isShown) {
+                state.confirmed = false
+                return null
+            }
+            if (!state.confirmed) return null
+        }
+        val scene = GlobalMenuChatTitleAnchor.scene(host, SystemClock.elapsedRealtime())
+        if (scene == null) state.confirmed = false
+        if (matched && scene?.anchor != null) state.confirmed = true
+        return scene?.anchor
+    }
+
+    fun ensureGroupChatEntry(activity: Activity, talker: String, list: View? = null) {
         if (activity.isFinishing || activity.isDestroyed || talker.isBlank() ||
             ConversationGroupRuntime.isVirtualTalker(talker)) return
         val host = activity.window?.decorView as? ViewGroup ?: return
         for (i in 0 until host.childCount) {
             val child = host.getChildAt(i)
-            val state = child.tag as? GroupChatEntry ?: continue
+            if (child.tag !is GroupChatEntry) continue
             if (child.context !== activity) return
-            state.target = talker
+            child.tag = GroupChatEntry(talker, list)
             child.visibility = View.INVISIBLE
             host.invalidate()
             return
         }
         val entry = buildEntryView(activity)
-        entry.tag = GroupChatEntry(talker)
+        entry.tag = GroupChatEntry(talker, list)
         entry.visibility = View.INVISIBLE
         host.addView(entry, ViewGroup.LayoutParams(1, 1))
         val observer = host.viewTreeObserver
@@ -704,7 +719,7 @@ internal object ConversationGlobalMenu {
             return
         }
         val group = entry.tag as? GroupChatEntry
-        val anchor = if (group == null) resolveOverlayAnchor(host) else groupChatAnchor(host, group.target)
+        val anchor = if (group == null) resolveOverlayAnchor(host) else groupChatAnchor(host, group)
         if (anchor == null) {
             if (entry.visibility != View.INVISIBLE) entry.visibility = View.INVISIBLE
             return
@@ -742,6 +757,14 @@ internal object ConversationGlobalMenu {
         if (x < 0 || x + size > screenWidth) {
             if (entry.visibility != View.INVISIBLE) entry.visibility = View.INVISIBLE
             return
+        }
+        if (group == null && overlayAnchor?.get() === anchor) {
+            GlobalMenuChatTitleAnchor.rememberHome(host, x, y, size)
+        } else {
+            GlobalMenuChatTitleAnchor.preferredPosition(anchor, size)?.let {
+                x = it.first
+                y = it.second
+            }
         }
         val params = entry.layoutParams
         if (params != null && (params.width != size || params.height != size)) {
